@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env*
+!.env.example
+*.log
+.DS_Store
+# never commit captured agent data
+data/
+captures/
+# brainstorming mockups
+.superpowers/
