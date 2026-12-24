@@ -1,18 +1,41 @@
-# ever-tower
+# EverTower
 
-A local "control tower" for AI coding agents: one live view of which agents are running and what they say to each other.
+One local page that shows, live, what your AI agents say to each other: every message between repos word for word, the notes and messages inside a repo, and very short updates from the workers. It leaves out task logs and subagents.
 
-**Status:** kickoff. Nothing is built yet. Technology and plan are decided in this project. Start with [`docs/dev/architecture/plan/001-ever-tower-kickoff.md`](docs/dev/architecture/plan/001-ever-tower-kickoff.md).
+It only reads your agents' files, runs only on this computer (`127.0.0.1`) and sends nothing anywhere.
 
-## Goal
+## Start
 
-- See every agent session in one place: Claude Code sessions on this machine (interactive and background), their subagents, Claude Code cloud sessions, and other agents such as pi.
-- Watch their communication live: messages between sessions (for example `ever-admin-liaison` ↔ `ever-news-liaison`), parent agent ↔ subagent hand-offs, and each agent's status (working, idle, waiting for the user).
-- Read-only first. Controls (send a message, stop a session) only later, if wanted.
+Needs Node 24 or newer and Claude Code.
 
-## Projects it will watch first
+```bash
+npm install
+npm run build
+npm start
+```
 
-| Project | Path | Agents |
-|---|---|---|
-| ever-admin | `../ever-admin` | working session, `ever-admin-liaison`, worktree subagents |
-| ever-news | `../ever-news` | working session, `ever-news-liaison` |
+Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off appear the next time it starts, as long as Claude Code still has the transcripts.
+
+## What you can do
+
+- **List, Windows, Lanes:** three views of the same messages, switched at the top right.
+- **Conversations:** choose two or more people and see only what they say to each other. They are saved.
+- **Types:** turn messages between repos, messages within a repo, and updates on or off.
+- **People:** click a photo to see current and earlier work, show only that person's messages, or change the name and photo.
+
+Text that looks like a password or key is covered until you click it.
+
+## Add a repo
+
+Edit `ever-tower.config.json` and restart. Add the repo to `repos` (a path relative to this folder, and the name of its liaison agent), and its worker and liaison to `people` (with a photo in `src/web/public/faces/`, then run `npm run build`). Default conversations are created only once, so add new ones on the page.
+
+## Your data
+
+Messages, conversations and uploaded photos are kept in the folder set by `dataDir`, by default `data/`, which git ignores. They stay there even after Claude Code deletes old transcripts. The database is not encrypted, and it holds the full text, including anything the page covers.
+
+To delete everything, stop EverTower and delete that folder. Messages that are still in Claude Code's transcripts come back at the next start.
+
+## More
+
+- Rules for agents working here: [`AGENTS.md`](AGENTS.md)
+- Design: [`docs/dev/features/plan/002-agent-message-feed.md`](docs/dev/features/plan/002-agent-message-feed.md)

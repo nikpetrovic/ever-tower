@@ -14,6 +14,21 @@ A local, read-only (for now) live dashboard of AI agent sessions and the message
 - **Read-only towards agents:** never write into another tool's data folders (`~/.claude`, `~/.pi`, sockets) unless a spec says so and the user approved it.
 - **Tests first** (TDD), 80%+ coverage for the event parsing and merging code.
 
+## Layout
+
+- `src/server/`: `tail` (new lines of a file) → `transcript` and `inbox` (parse) → `store` (SQLite, raw facts) → `join` (one item per message) → `collector` (polls files and status) → `http` (page, API, live events). `main` starts it.
+- `src/shared/`: types, and pure logic used by the page (`select`, `mask`, `profile`).
+- `src/web/`: the React page. Photos are in `src/web/public/faces/`.
+- Claude Code's transcript format is internal and can change. Everything that knows it is in `transcript.ts` and `status.ts`. Unknown records are skipped; broken ones become a warning on the page.
+
+## Commands
+
+- `npm start`, or `npm run dev` for the page with live reload (needs `npm start` running too)
+- `npm test`, `npm test -- --coverage`, `npm run typecheck`
+- `npm run build && npm run test:e2e` (uses the installed Chrome)
+
+Test records in `tests/fixtures.ts` are invented. Never paste real transcript content there.
+
 ## Related projects
 
 - `../ever-admin` (ever-admin-services, ever-news-services, admin UI) and `../ever-news` (mobile app). Their agents communicate per `../ever-admin/docs/guides/ever-news-contract.md` ("How the agents communicate").
