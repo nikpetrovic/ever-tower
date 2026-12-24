@@ -1,0 +1,42 @@
+import { shorten, shortText } from './short.ts'
+import type { Item, Person } from './types.ts'
+
+/** A tag that is being typed: where its "@" is, and what follows up to the cursor. */
+export interface TypedTag { start: number; query: string }
+
+const LONGEST_QUERY = 40
+const QUOTE_LENGTH = 80
+
+/** An "@" only starts a tag at the beginning of a word, so e-mail addresses don't. */
+export function findTag(text: string, caret: number): TypedTag | null {
+  const match = /(?:^|[\s(])@([^@\n]*)$/.exec(text.slice(0, caret))
+  const query = match?.[1]
+  if (query === undefined || query.length > LONGEST_QUERY) return null
+  return { start: caret - query.length - 1, query }
+}
+
+/** People with a word in their name, repo or role that begins like the query. */
+export function matchPeople(people: Person[], query: string): Person[] {
+  const wanted = query.toLowerCase()
+  return people.filter((p) => [p.name, p.repo.replaceAll('-', ' '), p.role].some((words) => ` ${words.toLowerCase()}`.includes(` ${wanted}`)))
+}
+
+export function insertTag(text: string, tag: TypedTag, name: string): { text: string; caret: number } {
+  const before = `${text.slice(0, tag.start)}@${name}`
+  const after = text.slice(tag.start + 1 + tag.query.length)
+  const space = /^\s/.test(after) ? '' : ' '
+  return { text: before + space + after, caret: (before + space).length }
+}
+
+/** Everyone whose whole name follows an "@" in the text. */
+export function taggedPeople(text: string, people: Person[]): Person[] {
+  const longestFirst = people.toSorted((a, b) => b.name.length - a.name.length)
+  const tagged = [...text.matchAll(/(?<![\p{L}\p{N}._-])@/gu)].map(({ index }) => longestFirst.find(({ name }) => {
+    const end = index + 1 + name.length
+    return text.startsWith(name, index + 1) && !/^[\p{L}\p{N}]/u.test(text.slice(end))
+  }))
+  return people.filter((p) => tagged.includes(p))
+}
+
+/** The beginning of a message, so that its author knows which one is answered. */
+export const quoteOf = (item: Item): string => `> ${shorten(shortText(item) ?? item.text, QUOTE_LENGTH).replace(/\s+/g, ' ').trim()}\n\n`

@@ -13,12 +13,14 @@
 .outside { --tint: #f4f5f7; --name: #43525f; }
 .worker { --tint: var(--worker-tint); }
 .update { --tint: #fff8e0; }
+/* The user's own messages */
+.mine { --tint: #eef4f9; --name: var(--ink); }
 /* Only for open notes to the user, so that they stand out. */
 .for-you { --tint: #ffedd6; }
 
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--ink); background: #fff; font: 15.5px/1.5 var(--body-font); }
-button, input { font: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 h1, h2, p { margin: 0; }
@@ -152,11 +154,24 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .to-you { position: relative; flex: none; display: flex; flex-direction: column; width: 340px; padding-top: 20px; border-left: 1px solid var(--line); }
 .to-you h1 { padding: 0 20px 12px; border-bottom: 1px solid var(--line); font-size: 20px; line-height: 1.3; }
 .note { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 2px 10px; justify-items: start; padding: 11px 16px 11px 20px; border-bottom: 1px solid var(--line); }
+.note.mine { background: var(--tint); }
 .note > :not(.person, .stranger) { grid-column: 2; }
 .note > .person, .note > .stranger { grid-row: 1 / span 2; }
 .note-head { display: flex; justify-content: space-between; gap: 8px; width: 100%; }
 .note-head b { font-weight: 600; }
 .note-head time { color: var(--soft); font-size: 14px; }
+.composer { position: relative; flex: none; padding: 12px 16px 14px 20px; border-top: 1px solid var(--line); background: #fff; }
+.composer textarea { display: block; width: 100%; max-height: 40vh; padding: 8px 10px; border: 1px solid var(--strong-line); border-radius: 6px; resize: vertical; }
+.composer .actions { align-items: center; margin-top: 8px; }
+.composer .error { margin-top: 6px; }
+.receivers { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.receivers li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; max-width: 100%; padding: 2px 10px; border-radius: 14px; background: var(--chosen); font-size: 14px; font-weight: 600; }
+.receivers .error { width: 100%; margin: 0; font-weight: 400; }
+.receivers select { max-width: 100%; padding: 1px 4px; border: 1px solid var(--strong-line); border-radius: 4px; background: #fff; font-weight: 400; }
+.tag-box { position: relative; }
+.tag-box ul { position: absolute; right: 0; bottom: calc(100% + 4px); left: 0; z-index: 5; max-height: 260px; margin: 0; padding: 4px; overflow: auto; border: 1px solid var(--strong-line); border-radius: 8px; background: #fff; box-shadow: 0 6px 20px #1b2f4226; list-style: none; }
+.tag-box li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.tag-box li[aria-selected="true"] { background: var(--chosen); }
 .to-you summary { padding: 14px 20px 8px; font-weight: 600; color: var(--soft); cursor: pointer; }
 
 /* Movement, only for people who haven't turned it off in their system settings */

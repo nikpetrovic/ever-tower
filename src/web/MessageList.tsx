@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Item } from '../shared/types.ts'
 
@@ -60,6 +60,14 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     setHighlighted(target)
     onTargetShown?.()
   }, [target, onTargetShown])
+
+  // The list gets smaller when the text box below it grows.
+  useEffect(() => {
+    if (!following || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(toBottom)
+    observer.observe(box.current!)
+    return () => observer.disconnect()
+  }, [following])
 
   const onScroll = () => {
     const { scrollTop, clientHeight, scrollHeight } = box.current!

@@ -3,6 +3,7 @@ import { selectItems } from '../shared/select.ts'
 import type { Filters } from '../shared/select.ts'
 import type { Conversation, Item, TowerState } from '../shared/types.ts'
 import { ConversationDialog } from './ConversationDialog.tsx'
+import { EMPTY_DRAFT } from './draft.ts'
 import { LanesView } from './LanesView.tsx'
 import { Logo } from './Logo.tsx'
 import { Message } from './Message.tsx'
@@ -34,6 +35,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [onlyFrom, setOnlyFrom] = useState<string | null>(null)
   const [dialog, setDialog] = useState<{ editing: Conversation | null } | null>(null)
   const [toYou, setToYou] = useStored('toYou', 'open')
+  // Kept here, so that it survives closing the panel.
+  const [draft, setDraft] = useState(EMPTY_DRAFT)
   const [target, setTarget] = useState<string | null>(null)
   const [profileId, setProfileId] = useState<string | null>(null)
 
@@ -99,7 +102,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} items={shown} people={people.filter((p) => conversation.members === 'all' || conversation.members.includes(p.id))} repos={repos} />}
         </main>
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
-        {toYou === 'open' && !profile && <ToYouPanel items={forYou} onClose={() => setToYou('closed')} onShow={showInList} />}
+        {toYou === 'open' && !profile && <ToYouPanel items={forYou} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
         {profile && <Profile key={profile.id} person={profile} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} />}
       </div>
     </DirectoryContext>

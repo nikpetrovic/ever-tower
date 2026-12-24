@@ -20,3 +20,12 @@ export const createConversation = async (conversation: Omit<Conversation, 'id'>)
 export async function sendPhoto(personId: string, file: File): Promise<void> {
   await check(await fetch(`/api/people/${personId}/photo`, { method: 'PUT', headers: { 'content-type': file.type }, body: file }))
 }
+
+export interface OutgoingMessage { id: string; to: { personId: string; session: string }[]; text: string; urgent: boolean; answers: string | null }
+
+export async function sendMessage(message: OutgoingMessage): Promise<void> {
+  const response = await fetch('/api/messages', json('POST', message)).catch(() => {
+    throw new Error('EverTower is not reachable. Your text is still here: try again when it is back.')
+  })
+  await check(response)
+}

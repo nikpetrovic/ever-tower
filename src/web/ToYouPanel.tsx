@@ -1,23 +1,30 @@
 import { useMemo } from 'react'
+import type { ReactNode } from 'react'
 import { formatTime } from '../shared/profile.ts'
 import type { Item } from '../shared/types.ts'
+import { Composer } from './Composer.tsx'
+import { withAnswer, withOldMessage } from './draft.ts'
+import type { Draft } from './draft.ts'
 import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
+import { OutgoingState } from './OutgoingState.tsx'
 import { PartyFace, useParty } from './people.tsx'
 
-interface Props { items: Item[]; onClose: () => void; onShow: (id: string) => void }
+interface Props { items: Item[]; draft: Draft; onDraft: (draft: Draft) => void; onClose: () => void; onShow: (id: string) => void }
 
-function Note({ item, onShow }: { item: Item; onShow: (id: string) => void }) {
+function Note({ item, actions }: { item: Item; actions: ReactNode }) {
   const from = useParty(item.from)
   const to = useParty(item.to)
+  const colour = item.forYou === 'open' ? ' for-you' : item.outgoing ? ' mine' : ''
   return (
-    <div className={item.forYou === 'open' ? 'note for-you' : 'note'}>
+    <div className={`note${colour}`}>
       <PartyFace party={item.from} size={32} />
       <div className="note-head">
         <span><b>{from.name}</b>{item.to?.type === 'person' && ` to ${to.name}`}</span>
         {!item.dateOnly && <time dateTime={item.at}>{formatTime(item.at)}</time>}
       </div>
-      <MessageBody item={item} actions={<button type="button" onClick={() => onShow(item.id)}>Show in list</button>} />
+      {item.outgoing && <OutgoingState item={item} outgoing={item.outgoing} />}
+      <MessageBody item={item} actions={actions} />
     </div>
   )
 }
@@ -25,20 +32,29 @@ function Note({ item, onShow }: { item: Item; onShow: (id: string) => void }) {
 const isFinishedNote = (i: Item) => i.via === 'note' && i.forYou === 'done'
 
 /** The conversation between the user and the agents, newest at the bottom. */
-export function ToYouPanel({ items, onClose, onShow }: Props) {
+export function ToYouPanel({ items, draft, onDraft, onClose, onShow }: Props) {
   const finished = useMemo(() => items.filter(isFinishedNote), [items])
   const current = useMemo(() => items.filter((i) => !isFinishedNote(i) && i.forYou !== 'replaced'), [items])
+  const isLost = (i: Item) => i.outgoing?.state === 'failed' || i.outgoing?.state === 'unknown'
+  const note = (i: Item) => (
+    <Note key={i.id} item={i} actions={<>
+      {i.from.type === 'person' && <button type="button" onClick={() => onDraft(withAnswer(draft, i))}>Answer</button>}
+      {isLost(i) && <button type="button" onClick={() => onDraft(withOldMessage(draft, i))}>Write again</button>}
+      <button type="button" onClick={() => onShow(i.id)}>Show in list</button>
+    </>} />
+  )
   const header = finished.length > 0 && (
     <details>
       <summary>Done ({finished.length})</summary>
-      {finished.map((i) => <Note key={i.id} item={i} onShow={onShow} />)}
+      {finished.map(note)}
     </details>
   )
   return (
     <aside className="to-you" aria-label="To you">
       <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
       <h1>To you</h1>
-      <MessageList items={current} label="Messages for you" empty="Nothing is waiting for you." header={header} render={(i) => <Note item={i} onShow={onShow} />} />
+      <MessageList items={current} label="Messages for you" empty="Nothing is waiting for you." header={header} render={note} />
+      <Composer draft={draft} onDraft={onDraft} />
     </aside>
   )
 }
