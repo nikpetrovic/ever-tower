@@ -29,6 +29,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Types:** turn messages between repos, messages within a repo, and updates on or off.
 - **Who is working:** a green "Working" label in the people list, with the name of the session. Click the person to see how to open its console.
 - **People:** click a photo to see current and earlier work, show only that person's messages, or change the name and photo.
+- **Your own picture:** save it as `you.png`, `you.jpg` or `you.webp` in `data/photos/` and reload the page.
 
 Text that looks like a password or key is covered until you click it.
 

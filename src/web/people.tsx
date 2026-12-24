@@ -2,8 +2,8 @@ import { createContext, useContext } from 'react'
 import { STATUS_TEXT } from '../shared/profile.ts'
 import type { Party, Person, PersonState } from '../shared/types.ts'
 
-export interface Directory { people: Person[]; states: PersonState[]; openPerson: (id: string) => void }
-export const DirectoryContext = createContext<Directory>({ people: [], states: [], openPerson: () => {} })
+export interface Directory { people: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void }
+export const DirectoryContext = createContext<Directory>({ people: [], states: [], yourPhoto: null, openPerson: () => {} })
 
 export function useParty(party: Party | null): { person: Person | undefined; name: string } {
   const { people } = useContext(DirectoryContext)
@@ -30,6 +30,8 @@ export function PersonButton({ person, size }: { person: Person; size: number })
 
 export function PartyFace({ party, size }: { party: Party; size: number }) {
   const { person, name } = useParty(party)
+  const { yourPhoto } = useContext(DirectoryContext)
   if (person) return <PersonButton person={person} size={size} />
+  if (party.type === 'you' && yourPhoto) return <span className="face stranger"><img src={yourPhoto} alt="" width={size} height={size} /></span>
   return <span className="face stranger" style={{ width: size, height: size }} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
 }

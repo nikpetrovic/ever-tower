@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import fastifyStatic from '@fastify/static'
 import Fastify from 'fastify'
@@ -118,6 +118,16 @@ function addMessages(app: FastifyInstance, { config, outbox }: Deps): void {
   })
 }
 
+/** The user's own picture is a file the user puts there: you.png, you.jpg or you.webp. */
+function findYourPhoto(photosDir: string): string | null {
+  for (const { extension } of Object.values(IMAGES)) {
+    const file = statSync(join(photosDir, `you.${extension}`), { throwIfNoEntry: false })
+    // The time makes the browser load a new picture.
+    if (file) return `/photos/you.${extension}?v=${Math.floor(file.mtimeMs)}`
+  }
+  return null
+}
+
 export function buildServer(deps: Deps): FastifyInstance {
   const { config, store, collector } = deps
   const photosDir = join(config.dataDir, 'photos')
@@ -139,6 +149,7 @@ export function buildServer(deps: Deps): FastifyInstance {
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
       people: store.people(), states: collector.states(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
+      yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)
   })
