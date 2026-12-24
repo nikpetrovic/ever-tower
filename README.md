@@ -41,4 +41,4 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 ## More
 
 - Rules for agents working here: [`AGENTS.md`](AGENTS.md)
-- Design: [`docs/dev/features/plan/002-agent-message-feed.md`](docs/dev/features/plan/002-agent-message-feed.md)
+- Design: [`docs/dev/features/complete/002-agent-message-feed.md`](docs/dev/features/complete/002-agent-message-feed.md)

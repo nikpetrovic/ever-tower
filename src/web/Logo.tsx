@@ -1,4 +1,4 @@
-/** The round tower with its lamp. Same drawing as docs/dev/features/plan/assets/evertower-icon.svg. */
+/** The round tower with its lamp. Same drawing as docs/dev/features/complete/assets/evertower-icon.svg. */
 const TOWER = 'M34 17V6Q36.600 5.100 39.200 4.400V8.900L43.400 8V3.500Q46.200 3.100 49 2.900V7.400H55V2.900Q57.800 3.100 60.600 3.500V8L64.800 8.900V4.400Q67.400 5.100 70 6V17Q52 10.600 34 17ZM39 15.500V33M65 15.500V33'
 
 export function Logo() {

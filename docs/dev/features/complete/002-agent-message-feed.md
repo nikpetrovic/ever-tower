@@ -1,6 +1,6 @@
 # 002 — Agent message feed
 
-Status: **approved by the user on 2026-12-24**. Follows from [001 kickoff](../../architecture/plan/001-ever-tower-kickoff.md).
+Status: **complete** (EVRTWR-002-FEAT, approved and built on 2026-12-24). Follows from [001 kickoff](../../architecture/plan/001-ever-tower-kickoff.md).
 
 Markers: **[user]** = decided by the user. **[call]** = proposed by the agent, open to correction.
 
