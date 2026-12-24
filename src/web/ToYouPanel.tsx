@@ -10,6 +10,7 @@ import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
 import { PartyFace, useParty } from './people.tsx'
+import { ResizablePanel } from './ResizablePanel.tsx'
 
 interface Props { items: Item[]; /** Everything in the feed. */ feed: Item[]; draft: Draft; onDraft: (draft: Draft) => void; onClose: () => void; onShow: (id: string) => void }
 
@@ -51,11 +52,11 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
     </details>
   )
   return (
-    <aside className="to-you" aria-label="To you">
+    <ResizablePanel className="to-you" label="To you" storageKey="toYouWidth">
       <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
       <h1>To you</h1>
       <MessageList items={current} label="Messages for you" empty="Nothing is waiting for you." header={header} render={note} />
       <Composer feed={feed} draft={draft} onDraft={onDraft} />
-    </aside>
+    </ResizablePanel>
   )
 }

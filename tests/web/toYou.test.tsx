@@ -30,6 +30,49 @@ describe('short messages', () => {
   })
 })
 
+describe('the width of the panel', () => {
+  const edge = () => panel().getByRole('separator', { name: 'Width of the panel' })
+  const width = () => screen.getByRole('complementary', { name: 'To you' }).style.width
+  const drag = (from: number, to: number) => {
+    fireEvent.pointerDown(edge(), { button: 0, clientX: from, pointerId: 1 })
+    fireEvent.pointerMove(edge(), { clientX: to, pointerId: 1 })
+    fireEvent.pointerUp(edge(), { clientX: to, pointerId: 1 })
+  }
+  beforeEach(() => { Object.assign(window, { innerWidth: 1440 }) })
+  it('follows the edge when it is dragged, and is remembered', () => {
+    const { unmount } = show()
+    expect(width()).toBe('340px')
+    drag(1100, 1000)
+    expect(width()).toBe('440px')
+    fireEvent.pointerMove(edge(), { clientX: 700, pointerId: 1 })
+    expect(width()).toBe('440px')
+    unmount()
+    show()
+    expect(width()).toBe('440px')
+  })
+  it('leaves room for the messages, and never gets too narrow to read', () => {
+    show()
+    drag(1100, 0)
+    expect(width()).toBe('780px')
+    drag(600, 1440)
+    expect(width()).toBe('280px')
+  })
+  it('can be changed with the arrow keys, and goes back with a double click', async () => {
+    show()
+    edge().focus()
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowRight}')
+    expect(width()).toBe('360px')
+    expect(edge().getAttribute('aria-valuenow')).toBe('360')
+    await userEvent.dblClick(edge())
+    expect(width()).toBe('340px')
+  })
+  it('ignores a broken stored value', () => {
+    localStorage.setItem('toYouWidth', 'wide')
+    show()
+    expect(width()).toBe('340px')
+  })
+})
+
 describe('to you', () => {
   it('marks open notes in the list and in the panel, and says why the others need nothing', () => {
     show(note('Old version', 'replaced'), note('Open one', 'open'), note('Finished', 'done'), item())
