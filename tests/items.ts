@@ -1,4 +1,4 @@
-import type { Item, Party, TowerState } from '../src/shared/types.ts'
+import type { Item, Outgoing, Party, TowerState } from '../src/shared/types.ts'
 import { testConfig } from './config.ts'
 
 export const person = (personId: string): Party => ({ type: 'person', personId })
@@ -8,11 +8,13 @@ export const item = (o: Partial<Omit<Item, 'from' | 'to'>> & { from?: string | P
   const party = (p: string | Party) => (typeof p === 'string' ? person(p) : p)
   return {
     id: `i${++n}`, kind: 'cross', via: 'message', at: '2026-01-02T10:00:00.000Z', dateOnly: false, from: party(from), to: to === null ? null : party(to),
-    text: 'Hello', summary: null, delivery: 'confirmed', edited: false, forYou: null, ...rest,
+    text: 'Hello', summary: null, delivery: 'confirmed', edited: false, forYou: null, outgoing: null, ...rest,
   }
 }
 export const update = (from: string, text: string, at?: string) => item({ from, to: null, kind: 'update', via: 'recap', delivery: null, text, ...(at && { at }) })
 export const noteToYou = (from: string, text = 'Decide') => item({ from, to: { type: 'you' }, kind: 'within', via: 'note', delivery: null, text })
+export const reply = (to: string, text = 'Yes', outgoing: Partial<Outgoing> = {}) =>
+  item({ from: { type: 'you' }, to, kind: 'within', via: 'reply', delivery: null, text, outgoing: { state: 'sent', reason: null, urgent: false, answers: null, ...outgoing } })
 
 export const towerState = (o: Partial<TowerState> = {}): TowerState => ({
   people: testConfig.people,

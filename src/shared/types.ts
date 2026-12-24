@@ -14,10 +14,20 @@ export type Party =
   | { type: 'you' }
   | { type: 'outside'; name: string }
 
+/** How a message from the user is doing. "read" means it is in the receiver's transcript. */
+export interface Outgoing {
+  state: 'sending' | 'sent' | 'read' | 'failed' | 'unknown'
+  /** Why it failed, or what the user should know about it. */
+  reason: string | null
+  urgent: boolean
+  /** The item it answers. */
+  answers: string | null
+}
+
 export interface Item {
   id: string
   kind: 'cross' | 'within' | 'update'
-  via: 'message' | 'note' | 'recap'
+  via: 'message' | 'note' | 'recap' | 'reply'
   /** ISO time */
   at: string
   /** True for inbox bullets that existed on the first run: only their date is known. */
@@ -30,8 +40,10 @@ export interface Item {
   /** Null unless `via` is 'message'. */
   delivery: 'confirmed' | 'unconfirmed' | 'failed' | null
   edited: boolean
-  /** For notes to the user: still waiting, finished, or replaced by a newer version. Null for everything else. */
+  /** For notes and answers to the user: still waiting, finished, or replaced by a newer version. Null for everything else. */
   forYou: 'open' | 'done' | 'replaced' | null
+  /** Null unless the user wrote it in EverTower. */
+  outgoing: Outgoing | null
 }
 
 export interface Conversation {

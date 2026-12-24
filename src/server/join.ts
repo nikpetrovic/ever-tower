@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Item, Party } from '../shared/types.ts'
 import { repoForPath } from './config.ts'
+import { HELPER_NAME } from './courier.ts'
 import type { Config } from './config.ts'
 import { isDone, parseInbox, start } from './inbox.ts'
 import type { InboxNote } from './inbox.ts'
-import type { Facts, NoteRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
+import type { Facts, NoteRow, OutgoingRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
 import { shortUpdate } from './transcript.ts'
 import type { RawEvent } from './transcript.ts'
 
@@ -79,6 +80,59 @@ function pairCopies(sends: SendRow[], receipts: ReceiptRow[], d: Directory): Map
   return pairs
 }
 
+/** What is really sent: agents recognise an urgent message by its first line. */
+export const sentText = ({ text, urgent }: Pick<OutgoingRow, 'text' | 'urgent'>) => (urgent ? `URGENT\n${text}` : text)
+
+/** Finds the received copies of the user's own messages. A name alone proves nothing: any session can call itself EverTower. */
+function pairReplies({ outgoing, receipts }: Facts, d: Directory): Map<ReceiptRow, OutgoingRow> {
+  const pairs = new Map<ReceiptRow, OutgoingRow>()
+  const taken = new Set<OutgoingRow>()
+  const isSame = (o: OutgoingRow, r: ReceiptRow) => {
+    if (o.msgId) return o.msgId === r.msgId
+    // The copy can arrive before the helper has told us the id.
+    return (o.state === 'sending' || o.state === 'unknown') && d.personForSession(r.sessionId) === o.to
+      && sentText(o).trim() === r.text.trim() && Math.abs(time(r.at) - time(o.at)) <= SAME_MESSAGE_MS
+  }
+  for (const r of receipts.filter((x) => x.fromName === HELPER_NAME)) {
+    const match = outgoing.find((o) => !taken.has(o) && isSame(o, r))
+    if (match) { pairs.set(r, match); taken.add(match) }
+  }
+  return pairs
+}
+
+function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>): Item[] {
+  const read = new Set(replies.values())
+  return facts.outgoing.map((o): Item => {
+    const { urgent, answers } = o
+    // Once it is read, only a warning about a message that was sent still matters.
+    const outgoing = read.has(o) ? { state: 'read' as const, reason: o.state === 'sent' ? o.reason : null } : { state: o.state, reason: o.reason }
+    return {
+      id: o.id, kind: 'within', via: 'reply', at: o.at, dateOnly: false, from: { type: 'you' }, to: { type: 'person', personId: o.to },
+      text: o.text, summary: null, delivery: null, edited: false, forYou: null, outgoing: { ...outgoing, urgent, answers },
+    }
+  })
+}
+
+/** Agents answer whoever wrote to them. The helper is gone by then, but the answer is meant for the user. */
+function answersToYou({ sends }: Facts, replies: Map<ReceiptRow, OutgoingRow>): Set<SendRow> {
+  return new Set(sends.filter((s) => [...replies.keys()].some((r) =>
+    r.sessionId === s.sessionId && time(r.at) <= time(s.at) && (s.to === r.fromAddress || s.to.replace(/ \[[^\]]+\]$/, '') === HELPER_NAME))))
+}
+
+function answerItems(facts: Facts, answers: Set<SendRow>, d: Directory): Item[] {
+  const sorted = [...answers]
+  return sorted.map((s, index): Item => {
+    const from = d.partyFor(s.sessionId)
+    const isAfter = (at: string) => time(at) > time(s.at)
+    const isFinished = sorted.slice(index + 1).some((x) => isDeepStrictEqual(d.partyFor(x.sessionId), from))
+      || facts.outgoing.some((o) => o.answers === s.toolUseId || (isAfter(o.at) && from.type === 'person' && o.to === from.personId))
+    return {
+      id: s.toolUseId, kind: 'within', via: 'message', at: s.at, dateOnly: false, from, to: { type: 'you' },
+      text: s.text, summary: s.summary, delivery: 'confirmed', edited: false, forYou: isFinished ? 'done' : 'open', outgoing: null,
+    }
+  })
+}
+
 function messageItems(facts: Facts, d: Directory): Item[] {
   const sends = facts.sends.filter((s) => !SUBAGENT_ID.test(s.to) && !facts.subagents.has(`${s.sessionId} ${s.to}`))
   const pairs = pairCopies(sends, facts.receipts, d)
@@ -89,7 +143,7 @@ function messageItems(facts: Facts, d: Directory): Item[] {
     const sameRepo = isPerson(from) && isPerson(to) && d.repoOf(from) === d.repoOf(to)
     return {
       id: s?.toolUseId ?? r!.key, kind: sameRepo ? 'within' : 'cross', via: 'message', at: s?.at ?? r!.at, dateOnly: false, from, to,
-      text: r?.text ?? s!.text, summary: s?.summary ?? null, delivery: r ? 'confirmed' : s!.ok === false ? 'failed' : 'unconfirmed', edited: false, forYou: null,
+      text: r?.text ?? s!.text, summary: s?.summary ?? null, delivery: r ? 'confirmed' : s!.ok === false ? 'failed' : 'unconfirmed', edited: false, forYou: null, outgoing: null,
     }
   }
   const fromSends = sends.map((s) => {
@@ -122,7 +176,7 @@ function noteItem(n: NoteRow, facts: Facts, d: Directory, current: InboxNote[] |
   return [{
     id: n.id, kind: 'within', via: 'note', at: n.at, dateOnly: n.dateOnly, from: { type: 'person', personId: author },
     to: isForUser ? { type: 'you' } : { type: 'person', personId: worker },
-    text: n.text, summary: null, delivery: null, edited: n.edited, forYou: isForUser ? forYouState(n, facts.notes, current) : null,
+    text: n.text, summary: null, delivery: null, edited: n.edited, forYou: isForUser ? forYouState(n, facts.notes, current) : null, outgoing: null,
   }]
 }
 
@@ -134,7 +188,7 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
     const text = shortUpdate(r.text)
     if (previous.get(personId) === text) return []
     previous.set(personId, text)
-    return [{ id: r.recordId, kind: 'update', via: 'recap', at: r.at, dateOnly: false, from: { type: 'person', personId }, to: null, text, summary: null, delivery: null, edited: false, forYou: null }]
+    return [{ id: r.recordId, kind: 'update', via: 'recap', at: r.at, dateOnly: false, from: { type: 'person', personId }, to: null, text, summary: null, delivery: null, edited: false, forYou: null, outgoing: null }]
   })
 }
 
@@ -142,7 +196,7 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
 export function createJoiner(store: Store, config: Config) {
   let shown = new Map<string, Item>()
   let changed = true
-  let directory = createDirectory(config, { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [] })
+  let directory = createDirectory(config, { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [], outgoing: [] })
 
   const derive = (): Item[] => {
     const facts = store.facts()
@@ -152,7 +206,10 @@ export function createJoiner(store: Store, config: Config) {
       const text = store.inboxText(r.name)
       return [r.name, text === null ? null : parseInbox(text)] as const
     }))
-    return [...messageItems(facts, d), ...facts.notes.flatMap((n) => noteItem(n, facts, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config)]
+    const replies = pairReplies(facts, d)
+    const answers = answersToYou(facts, replies)
+    const others = { ...facts, receipts: facts.receipts.filter((r) => !replies.has(r)), sends: facts.sends.filter((s) => !answers.has(s)) }
+    return [...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(facts, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config)]
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const save = (e: RawEvent): boolean => {
@@ -177,6 +234,10 @@ export function createJoiner(store: Store, config: Config) {
     },
     /** Call after saving a new inbox text: notes may be finished or moved without a new one. */
     inboxChanged(): void {
+      changed = true
+    },
+    /** Call after saving a message from the user. */
+    outgoingChanged(): void {
       changed = true
     },
     /** Works out the items again and says what is different since the last call. */

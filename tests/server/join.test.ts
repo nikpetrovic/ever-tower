@@ -37,7 +37,7 @@ describe('messages', () => {
       for (const line of order) { feed(line); joiner.flush() }
       expect(joiner.items()).toEqual([{
         id: 't1', kind: 'cross', via: 'message', at: at(0), dateOnly: false, from: person('admin-liaison'), to: person('news-liaison'),
-        text: 'Hello', summary: 'Short', delivery: 'confirmed', edited: false, forYou: null }])
+        text: 'Hello', summary: 'Short', delivery: 'confirmed', edited: false, forYou: null, outgoing: null }])
     })
   }
   it('reports what changed and what was replaced', () => {

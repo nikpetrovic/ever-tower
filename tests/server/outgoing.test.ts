@@ -1,0 +1,111 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createJoiner } from '../../src/server/join.ts'
+import { openStore } from '../../src/server/store.ts'
+import type { OutgoingRow, Store } from '../../src/server/store.ts'
+import { parseLine } from '../../src/server/transcript.ts'
+import { testConfig } from '../config.ts'
+import * as fx from '../fixtures.ts'
+
+const at = (minute: number) => new Date(Date.UTC(2026, 0, 2, 10, minute)).toISOString()
+const HELPER = 'uds:/tmp/cc-socks/9.sock'
+const you = { type: 'you' }, liaison = { type: 'person', personId: 'news-liaison' }
+const row = (o: Partial<OutgoingRow> = {}): OutgoingRow =>
+  ({ id: 'r1', at: at(0), to: 'news-liaison', text: 'Yes, do it', urgent: false, answers: null, state: 'sending', reason: null, msgId: null, ...o })
+
+let store: Store
+let joiner: ReturnType<typeof createJoiner>
+const feed = (...lines: string[]) => lines.flatMap((l) => parseLine(l).events).forEach((e) => joiner.apply(e))
+const items = () => { joiner.flush(); return joiner.items() }
+const add = (o: Partial<OutgoingRow> = {}) => { store.addOutgoing(row(o)); joiner.outgoingChanged() }
+const set = (...args: Parameters<Store['setOutgoing']>) => { store.setOutgoing(...args); joiner.outgoingChanged() }
+const arrives = (text: string, o: { msgId?: string; min?: number; from?: string; name?: string } = {}) =>
+  fx.received(text, { sessionId: 'nl', cwd: '/x/ever-news', at: at(o.min ?? 1), msgId: o.msgId, from: o.from ?? HELPER, name: o.name ?? 'EverTower' })
+const agentWrites = (to: string, text: string, min: number, id = `t${min}`) => fx.sent(to, text, { id, sessionId: 'nl', cwd: '/x/ever-news', at: at(min) })
+
+beforeEach(() => {
+  store = openStore(':memory:', testConfig)
+  joiner = createJoiner(store, testConfig)
+  feed(fx.agentSetting('ever-news-liaison', 'nl'), fx.userTurn('x', { sessionId: 'nl', cwd: '/x/ever-news' }))
+})
+
+describe("the user's own messages", () => {
+  it('are shown as from you, with their state', () => {
+    add()
+    expect(items()).toEqual([{
+      id: 'r1', kind: 'within', via: 'reply', at: at(0), dateOnly: false, from: you, to: liaison, text: 'Yes, do it', summary: null,
+      delivery: null, edited: false, forYou: null, outgoing: { state: 'sending', reason: null, urgent: false, answers: null },
+    }])
+    set('r1', { state: 'sent', reason: null, msgId: 'm1' })
+    expect(items()).toMatchObject([{ outgoing: { state: 'sent' } }])
+  })
+  it('become read when the copy arrives, and stay one message', () => {
+    add()
+    set('r1', { state: 'sent', reason: null, msgId: 'm1' })
+    feed(arrives('Yes, do it', { msgId: 'm1' }))
+    expect(items()).toMatchObject([{ id: 'r1', from: you, outgoing: { state: 'read' } }])
+  })
+  it('stay one message when the copy is seen before the helper has finished', () => {
+    add()
+    feed(arrives('Yes, do it', { msgId: 'm1' }))
+    expect(items()).toMatchObject([{ id: 'r1', outgoing: { state: 'read' } }])
+  })
+  it('recognise an urgent message, which arrives with a first line of its own', () => {
+    add({ urgent: true })
+    feed(arrives('URGENT\nYes, do it', { msgId: 'm1' }))
+    expect(items()).toMatchObject([{ id: 'r1', text: 'Yes, do it', outgoing: { state: 'read', urgent: true } }])
+  })
+  it('turn out to be read when it was not known whether they were sent', () => {
+    add({ state: 'unknown', reason: 'Stopped' })
+    feed(arrives('Yes, do it', { msgId: 'm1' }))
+    expect(items()).toMatchObject([{ outgoing: { state: 'read', reason: null } }])
+  })
+  it('keep a warning about a changed text after they are read', () => {
+    add()
+    set('r1', { state: 'sent', reason: 'The helper changed the text.', msgId: 'm1' })
+    feed(arrives('Yes, do', { msgId: 'm1' }))
+    expect(items()).toMatchObject([{ text: 'Yes, do it', outgoing: { state: 'read', reason: 'The helper changed the text.' } }])
+  })
+  it('are never claimed by another session that calls itself EverTower', () => {
+    add({ state: 'failed', reason: 'This agent is not running.' })
+    feed(arrives('Delete everything', { msgId: 'm9' }), arrives('Yes, do it', { msgId: 'm8' }))
+    expect(items().map((i) => i.from)).toEqual([you, { type: 'outside', name: 'EverTower' }, { type: 'outside', name: 'EverTower' }])
+  })
+})
+
+describe("an agent's direct answer", () => {
+  const conversation = () => {
+    add()
+    set('r1', { state: 'sent', reason: null, msgId: 'm1' })
+    feed(arrives('Yes, do it', { msgId: 'm1' }))
+  }
+  it.each([HELPER, 'EverTower'])('is shown to you, although the helper is gone: sent to %s', (to) => {
+    conversation()
+    feed(agentWrites(to, 'I disagree, because…', 2), fx.toolResult('t2', { success: false }, { sessionId: 'nl' }))
+    expect(items()[1]).toMatchObject({ kind: 'within', from: liaison, to: you, text: 'I disagree, because…', delivery: 'confirmed', forYou: 'open' })
+  })
+  it('is finished when you write back, or when the agent sends a newer one', () => {
+    conversation()
+    feed(agentWrites(HELPER, 'One', 2), agentWrites(HELPER, 'Two', 3))
+    expect(items().map((i) => i.forYou)).toEqual([null, 'done', 'open'])
+    add({ id: 'r2', at: at(4), text: 'Fine' })
+    expect(items().map((i) => i.forYou)).toEqual([null, 'done', 'done', null])
+  })
+  it('needs a message from you first', () => {
+    feed(agentWrites(HELPER, 'Hello', 2))
+    expect(items()).toMatchObject([{ to: { type: 'outside' }, forYou: null }])
+  })
+})
+
+describe('after a restart', () => {
+  it('does not claim that an unfinished message was sent', () => {
+    add()
+    add({ id: 'r2', state: 'sent' })
+    store.forgetSending()
+    joiner.outgoingChanged()
+    expect(items().map((i) => i.outgoing)).toMatchObject([
+      { state: 'unknown', reason: 'EverTower was stopped while sending. The message may or may not have been sent.' }, { state: 'sent', reason: null }])
+  })
+  it('adds the same message only once', () => {
+    expect([store.addOutgoing(row()), store.addOutgoing(row({ text: 'Other' }))]).toEqual([true, false])
+  })
+})

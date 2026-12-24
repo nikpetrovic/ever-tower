@@ -12,6 +12,7 @@ function belongs(item: Item, { members, updates }: Conversation): boolean {
   const isMember = (p: Party | null) => members === 'all' || (p?.type === 'person' && members.includes(p.personId))
   if (item.kind === 'update') return updates !== 'none' && isMember(item.from)
   if (updates === 'only') return false
+  if (item.from.type === 'you') return isMember(item.to)
   // Notes for the user always go with their author, so they are never hidden by accident.
   return isMember(item.from) && (item.to?.type === 'you' || isMember(item.to))
 }
