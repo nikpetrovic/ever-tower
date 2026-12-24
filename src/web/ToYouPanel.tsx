@@ -10,7 +10,7 @@ import { MessageList } from './MessageList.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
 import { PartyFace, useParty } from './people.tsx'
 
-interface Props { items: Item[]; draft: Draft; onDraft: (draft: Draft) => void; onClose: () => void; onShow: (id: string) => void }
+interface Props { items: Item[]; /** Everything in the feed. */ feed: Item[]; draft: Draft; onDraft: (draft: Draft) => void; onClose: () => void; onShow: (id: string) => void }
 
 function Note({ item, actions }: { item: Item; actions: ReactNode }) {
   const from = useParty(item.from)
@@ -32,7 +32,7 @@ function Note({ item, actions }: { item: Item; actions: ReactNode }) {
 const isFinishedNote = (i: Item) => i.via === 'note' && i.forYou === 'done'
 
 /** The conversation between the user and the agents, newest at the bottom. */
-export function ToYouPanel({ items, draft, onDraft, onClose, onShow }: Props) {
+export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Props) {
   const finished = useMemo(() => items.filter(isFinishedNote), [items])
   const current = useMemo(() => items.filter((i) => !isFinishedNote(i) && i.forYou !== 'replaced'), [items])
   const isLost = (i: Item) => i.outgoing?.state === 'failed' || i.outgoing?.state === 'unknown'
@@ -54,7 +54,7 @@ export function ToYouPanel({ items, draft, onDraft, onClose, onShow }: Props) {
       <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
       <h1>To you</h1>
       <MessageList items={current} label="Messages for you" empty="Nothing is waiting for you." header={header} render={note} />
-      <Composer draft={draft} onDraft={onDraft} />
+      <Composer feed={feed} draft={draft} onDraft={onDraft} />
     </aside>
   )
 }

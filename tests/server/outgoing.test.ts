@@ -87,12 +87,24 @@ describe("an agent's direct answer", () => {
     conversation()
     feed(agentWrites(HELPER, 'One', 2), agentWrites(HELPER, 'Two', 3))
     expect(items().map((i) => i.forYou)).toEqual([null, 'done', 'open'])
-    add({ id: 'r2', at: at(4), text: 'Fine' })
-    expect(items().map((i) => i.forYou)).toEqual([null, 'done', 'done', null])
+    add({ id: 'r3', at: at(4), text: 'Fine', state: 'failed' })
+    expect(items().map((i) => i.forYou)).toEqual([null, 'done', 'open', null])
+    add({ id: 'r2', at: at(5), text: 'Fine' })
+    expect(items().map((i) => i.forYou)).toEqual([null, 'done', 'done', null, null])
   })
   it('needs a message from you first', () => {
     feed(agentWrites(HELPER, 'Hello', 2))
     expect(items()).toMatchObject([{ to: { type: 'outside' }, forYou: null }])
+  })
+})
+
+describe('a note you answered', () => {
+  const note = { section: 'user' as const, text: 'Pick a colour', date: null, edited: false }
+  it.each([['sending', 'done'], ['sent', 'done'], ['failed', 'open'], ['unknown', 'open']] as const)('with a message that is %s is %s', (state, forYou) => {
+    joiner.applyNote('ever-news', note, at(0), false)
+    const [{ id } = { id: '' }] = items()
+    add({ answers: id, at: at(1), state })
+    expect(items().find((i) => i.id === id)).toMatchObject({ forYou })
   })
 })
 

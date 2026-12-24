@@ -19,9 +19,14 @@ function useIsLate(at: string): boolean {
 }
 
 /** How a message from the user is doing. */
-export function OutgoingState({ item, outgoing: { state, reason } }: { item: Item; outgoing: Outgoing }) {
+export function OutgoingState({ item, outgoing: { state, reason, urgent } }: { item: Item; outgoing: Outgoing }) {
   const isLate = useIsLate(item.at)
   const words = state === 'sent' && isLate ? LATE : WORDS[state]
   const isWrong = state === 'failed' || state === 'unknown'
-  return <span className={isWrong ? 'tag failed' : 'tag'}>{words}{reason && `${/[.…]$/.test(words) ? '' : '.'} ${reason}`}</span>
+  return (
+    <span>
+      {urgent && <><span className="urgent-tag">Urgent</span>{' '}</>}
+      <span className={isWrong ? 'tag failed' : 'tag'}>{words}{reason && `${/[.…]$/.test(words) ? '' : '.'} ${reason}`}</span>
+    </span>
+  )
 }

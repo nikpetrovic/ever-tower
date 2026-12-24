@@ -125,7 +125,7 @@ function answerItems(facts: Facts, answers: Set<SendRow>, d: Directory): Item[] 
     const from = d.partyFor(s.sessionId)
     const isAfter = (at: string) => time(at) > time(s.at)
     const isFinished = sorted.slice(index + 1).some((x) => isDeepStrictEqual(d.partyFor(x.sessionId), from))
-      || facts.outgoing.some((o) => o.answers === s.toolUseId || (isAfter(o.at) && from.type === 'person' && o.to === from.personId))
+      || facts.outgoing.some((o) => isUnderWay(o) && (o.answers === s.toolUseId || (isAfter(o.at) && from.type === 'person' && o.to === from.personId)))
     return {
       id: s.toolUseId, kind: 'within', via: 'message', at: s.at, dateOnly: false, from, to: { type: 'you' },
       text: s.text, summary: s.summary, delivery: 'confirmed', edited: false, forYou: isFinished ? 'done' : 'open', outgoing: null,
@@ -155,6 +155,9 @@ function messageItems(facts: Facts, d: Directory): Item[] {
   return [...fromSends, ...receiptsOnly].filter((i) => i !== null)
 }
 
+/** A message that didn't reach the agent settles nothing. */
+const isUnderWay = (o: OutgoingRow) => o.state === 'sending' || o.state === 'sent'
+
 /** Where a note for the user stands. Without a saved inbox only its own text can tell. */
 function forYouState(n: NoteRow, notes: NoteRow[], current: InboxNote[] | null): Item['forYou'] {
   const now = current?.find((c) => c.text === n.text)
@@ -164,6 +167,7 @@ function forYouState(n: NoteRow, notes: NoteRow[], current: InboxNote[] | null):
 }
 
 function noteItem(n: NoteRow, facts: Facts, d: Directory, current: InboxNote[] | null): Item[] {
+  const isAnswered = facts.outgoing.some((o) => o.answers === n.id && isUnderWay(o))
   const worker = d.personIn(n.repo, 'worker')
   const liaison = d.personIn(n.repo, 'liaison')
   if (!worker || !liaison) return []
@@ -176,7 +180,7 @@ function noteItem(n: NoteRow, facts: Facts, d: Directory, current: InboxNote[] |
   return [{
     id: n.id, kind: 'within', via: 'note', at: n.at, dateOnly: n.dateOnly, from: { type: 'person', personId: author },
     to: isForUser ? { type: 'you' } : { type: 'person', personId: author === worker ? liaison : worker },
-    text: n.text, summary: null, delivery: null, edited: n.edited, forYou: isForUser ? forYouState(n, facts.notes, current) : null, outgoing: null,
+    text: n.text, summary: null, delivery: null, edited: n.edited, forYou: isForUser ? (isAnswered ? 'done' : forYouState(n, facts.notes, current)) : null, outgoing: null,
   }]
 }
 

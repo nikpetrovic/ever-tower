@@ -102,7 +102,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} items={shown} people={people.filter((p) => conversation.members === 'all' || conversation.members.includes(p.id))} repos={repos} />}
         </main>
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
-        {toYou === 'open' && !profile && <ToYouPanel items={forYou} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
+        {toYou === 'open' && !profile && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
         {profile && <Profile key={profile.id} person={profile} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} />}
       </div>
     </DirectoryContext>

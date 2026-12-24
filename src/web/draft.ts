@@ -32,12 +32,14 @@ export function withOldMessage(draft: Draft, { text, outgoing, to }: Item): Draf
   return { ...draft, text: [text, draft.text].filter((t) => t !== '').join('\n\n'), answers, urgent: outgoing?.urgent ?? false }
 }
 
+export function receiverFor(person: Person, draft: Draft, states: PersonState[]): DraftReceiver {
+  const sessions = [...new Set(states.find((s) => s.personId === person.id)?.sessions ?? [])]
+  const chosen = draft.sessions[person.id]
+  return { person, sessions, session: sessions.length === 1 ? sessions[0]! : sessions.find((s) => s === chosen) ?? null }
+}
+
 /** The author of the answered note and everyone tagged, with the session that gets the message. */
 export function receiversOf(draft: Draft, people: Person[], states: PersonState[]): DraftReceiver[] {
-  const tagged = taggedPeople(draft.text, people)
-  return people.filter((p) => tagged.includes(p) || p.id === draft.answers?.personId).map((person) => {
-    const sessions = [...new Set(states.find((s) => s.personId === person.id)?.sessions ?? [])]
-    const chosen = draft.sessions[person.id]
-    return { person, sessions, session: sessions.length === 1 ? sessions[0]! : sessions.find((s) => s === chosen) ?? null }
-  })
+  const tagged = taggedPeople(ownText(draft), people)
+  return people.filter((p) => tagged.includes(p) || p.id === draft.answers?.personId).map((p) => receiverFor(p, draft, states))
 }

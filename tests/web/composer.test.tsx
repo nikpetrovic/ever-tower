@@ -78,6 +78,15 @@ describe('sending', () => {
     await click('Send')
     expect(body()).toMatchObject({ text: '> Pick a colour.\n\nBlue', answers: 'note1', to: [{ personId: 'news-liaison' }] })
   })
+  it('takes tags only from what you type, never from the quoted note', async () => {
+    const receivers = () => within(panel().getByRole('list', { name: 'Receivers' })).getAllByRole('listitem').map((li) => li.querySelector('span')!.textContent)
+    show({ ...question, text: 'Ask @Robin L Admin at a@b.example about it.' })
+    await click('Answer')
+    expect(box().value).toBe('> Ask Robin L Admin at a@b.example about it.\n\n')
+    expect(receivers()).toEqual(['Nora L News'])
+    await userEvent.keyboard('@rob{Enter}')
+    expect(receivers()).toEqual(['Robin L Admin', 'Nora L News'])
+  })
   it('keeps what was typed when Answer is clicked, and can drop the answer again', async () => {
     show(question)
     await userEvent.type(box(), 'Blue')

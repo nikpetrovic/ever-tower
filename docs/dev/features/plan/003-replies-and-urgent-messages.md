@@ -38,7 +38,7 @@ The user reads in EverTower what the agents need, but has to find the right term
 ### Writing
 
 - A text box at the bottom of the panel. **Answer** on a note fills in its author and quotes its first line.
-- `@` opens a list of the people with their status. Several can be tagged. Without a tag, an answer goes to the note's author; a new message needs at least one tag **[call]**.
+- `@` opens a list of the people with their status. Several can be tagged. An answer goes to the note's author and everyone tagged; a new message needs at least one tag **[call]**. Tags in the quoted note don't count.
 - `@` only chooses who receives the text. The text itself is sent unchanged, tags included.
 - If a person has two open sessions, EverTower asks which one. If they aren't running, it says so, sends nothing and keeps the text **[call]**.
 - Text that looks like a password or key asks for confirmation before sending **[call]**.
@@ -50,6 +50,7 @@ The user reads in EverTower what the agents need, but has to find the right term
 - The message appears in the feed and the panel as "You to Nora L News", with its state: sending, sent, read, or failed with the reason. "Read" means it is in the receiver's transcript, which EverTower already watches. If it isn't read after a minute: "Not read yet. It may be waiting for your OK in Nora's terminal."
 - EverTower compares what the helper sent with what the user wrote, and warns if they differ.
 - An agent that answers the message directly is shown too: the helper is gone by then, but the answer is in the agent's transcript. It counts as open until the user writes back or a newer answer arrives **[call]**.
+- A note counts as done once the user's answer is on its way **[call]**.
 - Agents answer through "Needs the user" in the liaison's inbox, because the helper session is already closed. The answer then appears in the panel.
 
 ### Urgent

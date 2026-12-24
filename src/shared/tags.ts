@@ -6,6 +6,7 @@ export interface TypedTag { start: number; query: string }
 
 const LONGEST_QUERY = 40
 const QUOTE_LENGTH = 80
+const TAG_MARK = /(?<![\p{L}\p{N}._-])@/gu
 
 /** An "@" only starts a tag at the beginning of a word, so e-mail addresses don't. */
 export function findTag(text: string, caret: number): TypedTag | null {
@@ -31,12 +32,15 @@ export function insertTag(text: string, tag: TypedTag, name: string): { text: st
 /** Everyone whose whole name follows an "@" in the text. */
 export function taggedPeople(text: string, people: Person[]): Person[] {
   const longestFirst = people.toSorted((a, b) => b.name.length - a.name.length)
-  const tagged = [...text.matchAll(/(?<![\p{L}\p{N}._-])@/gu)].map(({ index }) => longestFirst.find(({ name }) => {
+  const tagged = [...text.matchAll(TAG_MARK)].map(({ index }) => longestFirst.find(({ name }) => {
     const end = index + 1 + name.length
     return text.startsWith(name, index + 1) && !/^[\p{L}\p{N}]/u.test(text.slice(end))
   }))
   return people.filter((p) => tagged.includes(p))
 }
 
-/** The beginning of a message, so that its author knows which one is answered. */
-export const quoteOf = (item: Item): string => `> ${shorten(shortText(item) ?? item.text, QUOTE_LENGTH).replace(/\s+/g, ' ').trim()}\n\n`
+/** The beginning of a message, so that its author knows which one is answered. Its tags are taken out: only the user decides who gets a message. */
+export function quoteOf(item: Item): string {
+  const line = shorten(shortText(item) ?? item.text, QUOTE_LENGTH).replace(/\s+/g, ' ').trim()
+  return `> ${line.replace(TAG_MARK, '')}\n\n`
+}
