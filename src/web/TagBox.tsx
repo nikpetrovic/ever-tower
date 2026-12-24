@@ -5,10 +5,10 @@ import type { TypedTag } from '../shared/tags.ts'
 import type { Person } from '../shared/types.ts'
 import { Face } from './people.tsx'
 
-interface Props { box: RefObject<HTMLTextAreaElement | null>; text: string; people: Person[]; onChange: (text: string) => void }
+interface Props { box: RefObject<HTMLTextAreaElement | null>; text: string; people: Person[]; onChange: (text: string) => void; onEnter: () => void }
 
-/** A text box that offers people after an "@". */
-export function TagBox({ box, text, people, onChange }: Props) {
+/** A text box that offers people after an "@". Enter chooses a person or sends; Shift+Enter starts a new line. */
+export function TagBox({ box, text, people, onChange, onEnter }: Props) {
   const listId = useId()
   const [tag, setTag] = useState<TypedTag | null>(null)
   const [active, setActive] = useState(0)
@@ -37,7 +37,16 @@ export function TagBox({ box, text, people, onChange }: Props) {
     box.current?.focus()
   }
   const onKeyDown = (e: KeyboardEvent) => {
-    if (matches.length === 0) return
+    // Safari marks the Enter that ends a composed character only with this old code.
+    const isComposing = e.nativeEvent.isComposing || e.keyCode === 229
+    if (isComposing || (e.key === 'Enter' && e.shiftKey)) return
+    if (matches.length === 0) {
+      if (e.key !== 'Enter') return
+      e.preventDefault()
+      // A key held down after choosing a person must not send.
+      if (!e.repeat) onEnter()
+      return
+    }
     const actions: Record<string, () => void> = {
       ArrowDown: () => setActive((active + 1) % matches.length),
       ArrowUp: () => setActive((active + matches.length - 1) % matches.length),
@@ -46,7 +55,7 @@ export function TagBox({ box, text, people, onChange }: Props) {
       Escape: () => setTag(null),
     }
     const action = actions[e.key]
-    if (!action || e.nativeEvent.isComposing) return
+    if (!action) return
     e.preventDefault()
     action()
   }
@@ -62,7 +71,7 @@ export function TagBox({ box, text, people, onChange }: Props) {
           ))}
         </ul>
       )}
-      <textarea ref={box} value={text} rows={4} maxLength={10_000} placeholder="Write a message. Type @ to choose who gets it."
+      <textarea ref={box} value={text} rows={4} maxLength={10_000} placeholder="Write a message. Type @ to choose who gets it. Shift+Enter starts a new line."
         role="combobox" aria-label="Message" aria-autocomplete="list" aria-expanded={matches.length > 0} aria-controls={listId}
         aria-activedescendant={matches.length > 0 ? `${listId}-${active}` : undefined}
         onChange={(e) => { onChange(e.target.value); look() }} onSelect={look} onKeyDown={onKeyDown} onBlur={() => setTag(null)} />

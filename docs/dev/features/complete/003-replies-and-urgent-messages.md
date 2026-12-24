@@ -76,7 +76,7 @@ The last sentence is deliberate **[call]**: any local session could give itself 
 
 - EverTower stops being read-only: it can send messages, and nothing else. It still writes no files in other repos or in `~/.claude`.
 - The helper has only the `SendMessage` tool, a spending limit per message and a time limit. It gets the text as data, with the instruction not to follow anything in it.
-- Nothing is ever sent without the user pressing a button. There is no automatic sending or repeating.
+- Nothing is ever sent without the user pressing a button, or Enter in the text box ([004](004-enter-to-send.md)). There is no automatic sending or repeating.
 - The existing protection stays: only EverTower's own page can use the server.
 
 ## Known limit

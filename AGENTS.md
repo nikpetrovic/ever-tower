@@ -13,7 +13,7 @@ A local live dashboard of AI agent sessions and the messages between them. The u
 - **Branches:** work on `feature/NNN-slug` (or `fix/…`, `chore/…`), never on `develop` or `main` directly. Every branch starts from an up-to-date `develop`, and only after the previous branch is merged.
 - **Going ahead:** once the user has approved a plan, commit, push, open the pull request and merge into `develop` without asking again, unless the user says otherwise. Merge only when all checks pass. `main` still needs the user's go-ahead.
 - **Privacy and secrets:** agent transcripts contain code, file contents, tokens and personal data. ever-tower runs on this machine only, binds to `127.0.0.1`, never sends transcript content to any outside service, and redacts obvious secrets in the view. Never commit sample transcripts without scrubbing them.
-- **Read-only towards agents:** never write into another tool's data folders (`~/.claude`, `~/.pi`, sockets) unless a spec says so and the user approved it. The one thing ever-tower does towards agents is send the user's own messages (spec 003), and only after a click. Never send to the user's agents while testing: use throwaway sessions or the stand-in in `tests/e2e/fakeClaude.mjs`.
+- **Read-only towards agents:** never write into another tool's data folders (`~/.claude`, `~/.pi`, sockets) unless a spec says so and the user approved it. The one thing ever-tower does towards agents is send the user's own messages (spec 003), and only after they press Enter or a button. Never send to the user's agents while testing: use throwaway sessions or the stand-in in `tests/e2e/fakeClaude.mjs`.
 - **Tests first** (TDD), 80%+ coverage for the event parsing and merging code.
 
 ## Layout

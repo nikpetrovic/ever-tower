@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Item, PersonState } from '../../src/shared/types.ts'
@@ -50,6 +50,54 @@ describe('tagging', () => {
     await userEvent.keyboard('{Escape}')
     expect(options()).toEqual([])
     expect(box().value).toBe('a@b @')
+  })
+})
+
+describe('the Enter key', () => {
+  it('sends the message, and Shift+Enter starts a new line', async () => {
+    show()
+    await userEvent.type(box(), '@nora{Enter}one{Shift>}{Enter}{/Shift}two')
+    expect(fetched).not.toHaveBeenCalled()
+    expect(box().value).toBe('@Nora L News one\ntwo')
+    await userEvent.keyboard('{Enter}')
+    expect(fetched).toHaveBeenCalledTimes(1)
+    expect(body().text).toBe('@Nora L News one\ntwo')
+    expect(box().value).toBe('')
+  })
+  it('with Shift starts a new line even while people are offered', async () => {
+    show()
+    await userEvent.type(box(), '@rob{Shift>}{Enter}{/Shift}')
+    expect(box().value).toBe('@rob\n')
+  })
+  it('sends nothing when held down after choosing a person', async () => {
+    show()
+    await userEvent.type(box(), 'hello @rob')
+    await userEvent.keyboard('{Enter>3/}')
+    expect(fetched).not.toHaveBeenCalled()
+    expect(box().value).toBe('hello @Robin L Admin ')
+  })
+  it('sends nothing while a character is being composed', async () => {
+    show()
+    await userEvent.type(box(), '@nora{Enter}hello')
+    fireEvent.keyDown(box(), { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(box(), { key: 'Enter', keyCode: 229 })
+    expect(fetched).not.toHaveBeenCalled()
+  })
+  it('says what is missing when nobody is chosen', async () => {
+    show()
+    await userEvent.type(box(), 'hello{Enter}')
+    expect(fetched).not.toHaveBeenCalled()
+    expect(box().value).toBe('hello')
+    expect(panel().getByText('Type @ to choose who gets it.')).toBeTruthy()
+    await userEvent.type(box(), ' @nora{Enter}')
+    expect(panel().queryByText('Type @ to choose who gets it.')).toBeNull()
+  })
+  it('never confirms sending a password; only the button does', async () => {
+    show()
+    await userEvent.type(box(), '@nora{Enter}password: abc12345678{Enter}{Enter}')
+    expect(fetched).not.toHaveBeenCalled()
+    await click('Send anyway')
+    expect(fetched).toHaveBeenCalledTimes(1)
   })
 })
 
