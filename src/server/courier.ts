@@ -68,6 +68,12 @@ function readAttempts(output: string): Attempt[] {
     .map((b) => ({ ...(isObject(b.input) ? { to: b.input.to, message: b.input.message } : { to: null, message: null }), result: results.get(b.id) ?? null }))
 }
 
+/** What Claude Code itself says went wrong, such as a reached limit. */
+function failureOf(output: string): string | null {
+  const last = output.split('\n').map(parseObject).findLast((r) => r?.type === 'result')
+  return last?.is_error === true && typeof last.result === 'string' && last.result !== '' ? last.result : null
+}
+
 function explain(message: string, to: string): string {
   if (message.startsWith('No agent named')) return 'This agent is not running.'
   if (/^\d+ agents are named/.test(message)) return `Two sessions share the name “${to}”. Rename one with /rename and send again.`
@@ -89,6 +95,8 @@ function outcomeOf({ output, error, cutOff }: HelperRun, to: string, text: strin
   }
   const refused = attempts.at(-1)
   if (refused) return { ok: false, reason: explain(String(refused.result?.message ?? ''), to), unknown: false }
+  const failure = failureOf(output)
+  if (failure) return { ok: false, reason: `Claude Code could not send it: ${failure}`, unknown: false }
   return { ok: false, reason: error ? `The helper could not start: ${error}` : 'The helper did not send the message.', unknown: false }
 }
 
@@ -103,7 +111,8 @@ export function createCourier(run: RunHelper): Courier {
 /** Starts Claude Code without a shell. The text goes in as input: other programs can read a command line. */
 export const runClaude = (cwd: string, program = 'claude', timeLimit = TIME_LIMIT_MS): RunHelper => (args, input) => new Promise((resolve) => {
   const child = execFile(program, args, { cwd, timeout: timeLimit, maxBuffer: MAX_OUTPUT_BYTES }, (error, stdout, stderr) => {
-    const reason = error && (error.code === 'ENOENT' ? 'Claude Code was not found.' : stderr.trim().split('\n').at(-1) || error.message)
+    // Never the message of the error: it repeats the whole command.
+    const reason = error && (error.code === 'ENOENT' ? 'Claude Code was not found.' : stderr.trim().split('\n').at(-1) || 'Claude Code ended with an error.')
     resolve({ output: stdout, error: reason, cutOff: error?.killed === true })
   })
   // The helper may end before it has read everything. Its result says so, and an unhandled error here would end the server.

@@ -45,6 +45,10 @@ describe('courier', () => {
     expect(await courierWith(lines(done))('news', 'Hello')).toEqual({ ok: false, reason: 'The helper did not send the message.', unknown: false })
     expect(await courierWith('', 'claude not found')('news', 'Hello')).toEqual({ ok: false, reason: 'The helper could not start: claude not found', unknown: false })
   })
+  it('gives the reason Claude Code itself reports, and never the command', async () => {
+    const limit = lines({ type: 'result', subtype: 'success', is_error: true, result: 'You have hit your usage limit.' })
+    expect(await courierWith(limit, 'Claude Code ended with an error.')('news', 'Hello')).toEqual({ ok: false, reason: 'Claude Code could not send it: You have hit your usage limit.', unknown: false })
+  })
   it('does not claim to know the result when the helper was cut off while sending', async () => {
     expect(await courierWith(`${lines(call('news', 'Hello'))}\n{"type":"us`, 'time limit')('news', 'Hello')).toMatchObject({ ok: false, unknown: true })
   })
@@ -87,6 +91,9 @@ describe('starting the helper', () => {
   it('stops a helper that takes too long, and keeps what it said', async () => {
     const result = await runClaude(tmpdir(), process.execPath, 300)(['-e', 'process.stdout.write("half"); setInterval(() => {}, 1000)'], 'x')
     expect(result).toMatchObject({ output: 'half', cutOff: true })
+  })
+  it('never shows the command line as the reason', async () => {
+    expect((await runClaude(tmpdir(), process.execPath)(['-e', 'process.exit(1)', 'my instructions'], 'x')).error).toBe('Claude Code ended with an error.')
   })
   it('survives a helper that ends without reading', async () => {
     expect(await runClaude(tmpdir(), process.execPath)(['-e', 'console.error("a\\nbad login"); process.exit(1)'], 'x'.repeat(500_000))).toMatchObject({ error: 'bad login' })

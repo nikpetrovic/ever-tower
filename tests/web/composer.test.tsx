@@ -14,7 +14,7 @@ const states: PersonState[] = [
   { personId: 'news-worker', status: 'idle', sessions: ['Build widgets', 'Fix rain'] },
 ]
 const question = { ...noteToYou('news-liaison', 'Pick a colour.'), id: 'note1', forYou: 'open' as const }
-const tower = (items: Item[]) => <Tower state={towerState({ items, states })} connected reload={async () => {}} />
+const tower = (items: Item[], now = states) => <Tower state={towerState({ items, states: now })} connected reload={async () => {}} />
 const show = (...items: Item[]) => render(tower(items))
 const panel = () => within(screen.getByRole('complementary', { name: 'To you' }))
 const box = () => panel().getByRole<HTMLTextAreaElement>('combobox', { name: 'Message' })
@@ -108,6 +108,44 @@ describe('sending', () => {
     await userEvent.selectOptions(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
     await click('Send')
     expect(body().to).toEqual([{ personId: 'news-worker', session: 'Fix rain' }])
+  })
+  it('never switches to another session when the chosen one closes', async () => {
+    const { rerender } = show()
+    await userEvent.type(box(), '@sam{Enter}hello')
+    await userEvent.selectOptions(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
+    rerender(tower([], states.map((s) => (s.personId === 'news-worker' ? { ...s, sessions: ['Build widgets'] } : s))))
+    expect(sendButton().disabled).toBe(true)
+    expect(panel().getByText('“Fix rain” is closed. Choose another session.')).toBeTruthy()
+    await userEvent.selectOptions(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Build widgets')
+    await click('Send')
+    expect(body().to).toEqual([{ personId: 'news-worker', session: 'Build widgets' }])
+  })
+  it('does not take a double click for a yes to sending a password', async () => {
+    show()
+    await userEvent.type(box(), '@nora{Enter}password: abc12345678')
+    await userEvent.dblClick(sendButton())
+    expect(fetched).not.toHaveBeenCalled()
+    expect(panel().getByRole('button', { name: 'Send anyway' })).toBeTruthy()
+  })
+  it('keeps what is typed while the message is on its way', async () => {
+    let finish!: (r: Response) => void
+    fetched.mockImplementation(() => new Promise((done) => { finish = done }))
+    show()
+    await userEvent.type(box(), '@nora{Enter}hello')
+    await click('Send')
+    await userEvent.type(box(), ' more')
+    await act(async () => finish(new Response(null, { status: 202 })))
+    expect(box().value).toBe('@Nora L News hello more')
+  })
+  it('does not send twice when tried again after opening a profile', async () => {
+    fetched.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    show(question)
+    await userEvent.type(box(), '@nora{Enter}hello')
+    await click('Send')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Open profile of Nora L News' })[0]!)
+    await userEvent.click(within(screen.getByRole('complementary', { name: 'Profile of Nora L News' })).getByRole('button', { name: 'Close' }))
+    await click('Send')
+    expect(body(1).id).toBe(body(0).id)
   })
   it('asks before sending something that looks like a password', async () => {
     show()

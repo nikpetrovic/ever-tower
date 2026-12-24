@@ -1,7 +1,7 @@
 # 003: Replies, @ tags and urgent messages
 
-**Status:** design approved by the user on 24 December 2026. Build plan: [003 build](003-replies-and-urgent-messages-build.md).
-**Builds on:** [002](../complete/002-agent-message-feed.md) (feed and "To you" panel).
+**Status:** complete (EVRTWR-003-FEAT, built on 24 December 2026). Still open: the rule for the agents, which needs the user's approval in ever-admin and ever-news. Build plan: [003 build](003-replies-and-urgent-messages-build.md).
+**Builds on:** [002](002-agent-message-feed.md) (feed and "To you" panel).
 
 Marks: **[user]** decided by the user, **[call]** decided by the builder and open to correction.
 
@@ -82,6 +82,12 @@ The last sentence is deliberate **[call]**: any local session could give itself 
 ## Known limit
 
 The helper is a language model. In 30 tries with awkward texts it copied 28 exactly and dropped a full stop after nonsense tags twice. EverTower compares every message with what was sent and shows a warning.
+
+## Left for later
+
+- "Write again" preselects everyone tagged, also those who already got the message.
+- After an urgent message the keyboard focus isn't returned to the text box, and Tab can leave the dialog.
+- Notes stored by the previous version get no recovered time. Deleting the data folder fixes that.
 
 ## Settled by a second test (four throwaway sessions)
 

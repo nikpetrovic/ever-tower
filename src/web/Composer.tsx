@@ -1,4 +1,5 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { findSecrets } from '../shared/mask.ts'
 import type { Item } from '../shared/types.ts'
 import { EMPTY_DRAFT, hasContent, receiversOf, withoutAnswer } from './draft.ts'
@@ -28,7 +29,9 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
   const { people, states } = useContext(DirectoryContext)
   const box = useRef<HTMLTextAreaElement>(null)
   const answered = useRef(draft.answers)
-  const { busy, error, send, clearError } = useSend(draft)
+  const { busy, error, send, clearError } = useSend(draft, onDraft)
+  const latest = useRef(draft)
+  latest.current = draft
   const [warnsOfSecret, setWarnsOfSecret] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
@@ -50,9 +53,12 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
   const sendTo = async (chosen: DraftReceiver[]) => {
     if (!await send(chosen)) return
     setConfirming(false)
-    change(EMPTY_DRAFT)
+    // What was typed in the meantime is kept.
+    if (latest.current.text === draft.text) change(EMPTY_DRAFT)
   }
-  const onSend = () => {
+  const onSend = (e: MouseEvent) => {
+    // The second click of a double click must not answer a question that has only just appeared.
+    if (e.detail > 1) return
     if (draft.urgent) {
       clearError()
       setConfirming(true)

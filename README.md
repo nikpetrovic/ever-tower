@@ -43,4 +43,4 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 ## More
 
 - Rules for agents working here: [`AGENTS.md`](AGENTS.md)
-- Designs: [message feed](docs/dev/features/complete/002-agent-message-feed.md), [replies and urgent messages](docs/dev/features/plan/003-replies-and-urgent-messages.md)
+- Designs: [message feed](docs/dev/features/complete/002-agent-message-feed.md), [replies and urgent messages](docs/dev/features/complete/003-replies-and-urgent-messages.md)

@@ -8,10 +8,12 @@ export interface Draft {
   urgent: boolean
   /** Chosen session per person, for people who have several. */
   sessions: Readonly<Record<string, string>>
+  /** The last message that was sent from this draft, and its id. */
+  lastTry: { content: string; id: string } | null
 }
-export const EMPTY_DRAFT: Draft = { text: '', answers: null, urgent: false, sessions: {} }
+export const EMPTY_DRAFT: Draft = { text: '', answers: null, urgent: false, sessions: {}, lastTry: null }
 
-export interface DraftReceiver { person: Person; sessions: string[]; session: string | null }
+export interface DraftReceiver { person: Person; sessions: string[]; session: string | null; /** The chosen session, when it is no longer open. */ closed: string | null }
 
 /** The text without the quote at its beginning. */
 const ownText = ({ text, answers }: Draft) => (answers && text.startsWith(answers.quote) ? text.slice(answers.quote.length) : text)
@@ -35,7 +37,12 @@ export function withOldMessage(draft: Draft, { text, outgoing, to }: Item): Draf
 export function receiverFor(person: Person, draft: Draft, states: PersonState[]): DraftReceiver {
   const sessions = [...new Set(states.find((s) => s.personId === person.id)?.sessions ?? [])]
   const chosen = draft.sessions[person.id]
-  return { person, sessions, session: sessions.length === 1 ? sessions[0]! : sessions.find((s) => s === chosen) ?? null }
+  if (chosen !== undefined) {
+    // Never another session than the chosen one.
+    const isOpen = sessions.includes(chosen)
+    return { person, sessions, session: isOpen ? chosen : null, closed: isOpen ? null : chosen }
+  }
+  return { person, sessions, session: sessions.length === 1 ? sessions[0]! : null, closed: null }
 }
 
 /** The author of the answered note and everyone tagged, with the session that gets the message. */

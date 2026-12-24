@@ -115,17 +115,18 @@ function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>): Item[]
 
 /** Agents answer whoever wrote to them. The helper is gone by then, but the answer is meant for the user. */
 function answersToYou({ sends }: Facts, replies: Map<ReceiptRow, OutgoingRow>): Set<SendRow> {
-  return new Set(sends.filter((s) => [...replies.keys()].some((r) =>
-    r.sessionId === s.sessionId && time(r.at) <= time(s.at) && (s.to === r.fromAddress || s.to.replace(/ \[[^\]]+\]$/, '') === HELPER_NAME))))
+  const bySession = Map.groupBy(replies.keys(), (r) => r.sessionId)
+  return new Set(sends.filter((s) => bySession.get(s.sessionId)?.some((r) =>
+    time(r.at) <= time(s.at) && (s.to === r.fromAddress || s.to.replace(/ \[[^\]]+\]$/, '') === HELPER_NAME))))
 }
 
-function answerItems(facts: Facts, answers: Set<SendRow>, d: Directory): Item[] {
+function answerItems(settling: OutgoingRow[], answers: Set<SendRow>, d: Directory): Item[] {
   const sorted = [...answers]
   return sorted.map((s, index): Item => {
     const from = d.partyFor(s.sessionId)
     const isAfter = (at: string) => time(at) > time(s.at)
     const isFinished = sorted.slice(index + 1).some((x) => isDeepStrictEqual(d.partyFor(x.sessionId), from))
-      || facts.outgoing.some((o) => isUnderWay(o) && (o.answers === s.toolUseId || (isAfter(o.at) && from.type === 'person' && o.to === from.personId)))
+      || settling.some((o) => from.type === 'person' && o.to === from.personId && (o.answers === s.toolUseId || isAfter(o.at)))
     return {
       id: s.toolUseId, kind: 'within', via: 'message', at: s.at, dateOnly: false, from, to: { type: 'you' },
       text: s.text, summary: s.summary, delivery: 'confirmed', edited: false, forYou: isFinished ? 'done' : 'open', outgoing: null,
@@ -155,9 +156,6 @@ function messageItems(facts: Facts, d: Directory): Item[] {
   return [...fromSends, ...receiptsOnly].filter((i) => i !== null)
 }
 
-/** A message that didn't reach the agent settles nothing. */
-const isUnderWay = (o: OutgoingRow) => o.state === 'sending' || o.state === 'sent'
-
 /** Where a note for the user stands. Without a saved inbox only its own text can tell. */
 function forYouState(n: NoteRow, notes: NoteRow[], current: InboxNote[] | null): Item['forYou'] {
   const now = current?.find((c) => c.text === n.text)
@@ -166,8 +164,7 @@ function forYouState(n: NoteRow, notes: NoteRow[], current: InboxNote[] | null):
   return !now && newer ? 'replaced' : 'done'
 }
 
-function noteItem(n: NoteRow, facts: Facts, d: Directory, current: InboxNote[] | null): Item[] {
-  const isAnswered = facts.outgoing.some((o) => o.answers === n.id && isUnderWay(o))
+function noteItem(n: NoteRow, facts: Facts, settling: OutgoingRow[], d: Directory, current: InboxNote[] | null): Item[] {
   const worker = d.personIn(n.repo, 'worker')
   const liaison = d.personIn(n.repo, 'liaison')
   if (!worker || !liaison) return []
@@ -175,6 +172,7 @@ function noteItem(n: NoteRow, facts: Facts, d: Directory, current: InboxNote[] |
     .filter((t) => time(t.at) >= time(n.at) - TOUCH_BEFORE_MS && time(t.at) <= time(n.at) + TOUCH_AFTER_MS)
     .map((t) => d.personForSession(t.sessionId)))
   const author = writers.has(worker) && !writers.has(liaison) ? worker : liaison
+  const isAnswered = settling.some((o) => o.answers === n.id && o.to === author)
   // A note that moved to "Needs the user" is for the user from then on.
   const isForUser = n.section === 'user' || current?.some((c) => c.section === 'user' && c.text === n.text)
   return [{
@@ -217,8 +215,11 @@ export function createJoiner(store: Store, config: Config) {
     }))
     const replies = pairReplies(facts, d)
     const answers = answersToYou(facts, replies)
+    // A message that didn't reach its agent settles nothing.
+    const read = new Set(replies.values())
+    const settling = facts.outgoing.filter((o) => read.has(o) || o.state === 'sending' || o.state === 'sent')
     const others = { ...facts, receipts: facts.receipts.filter((r) => !replies.has(r)), sends: facts.sends.filter((s) => !answers.has(s)) }
-    return [...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(facts, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config)]
+    return [...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config)]
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {

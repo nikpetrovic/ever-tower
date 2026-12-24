@@ -108,6 +108,25 @@ describe('a note you answered', () => {
   })
 })
 
+describe('an answer that went to several people', () => {
+  const note = { section: 'user' as const, text: 'Pick a colour', date: null, edited: false }
+  const answered = (o: Partial<OutgoingRow>) => {
+    joiner.applyNote('ever-news', note, at(0), false)
+    const { id } = items()[0]!
+    add({ answers: id, at: at(1), ...o })
+    return () => items().find((i) => i.id === id)!.forYou
+  }
+  it('settles the note only when its author gets it', () => {
+    expect(answered({ to: 'admin-worker', state: 'sent' })()).toBe('open')
+  })
+  it('settles the note when it turns out to be read after all', () => {
+    const state = answered({ state: 'unknown' })
+    expect(state()).toBe('open')
+    feed(arrives('Yes, do it', { msgId: 'm1' }))
+    expect(state()).toBe('done')
+  })
+})
+
 describe('after a restart', () => {
   it('does not claim that an unfinished message was sent', () => {
     add()
