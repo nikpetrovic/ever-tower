@@ -137,6 +137,8 @@ describe('notes', () => {
     touch('nw')
     joiner.applyNote('ever-news', note, at(5), false)
     expect(items()[0]!.from).toEqual(person('news-worker'))
+    joiner.applyNote('ever-news', { ...note, section: 'info', text: 'Merged' }, at(5), false)
+    expect(items()[1]).toMatchObject({ from: person('news-worker'), to: person('news-liaison') })
     touch('nl')
     expect(items()[0]!.from).toEqual(person('news-liaison'))
   })

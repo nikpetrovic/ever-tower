@@ -36,7 +36,7 @@ function Who({ item }: { item: Item }) {
   return (
     <div className="who">
       <b className="from">{from.name}</b>
-      {item.to && <span className="to">{` to ${to.name}`}</span>}{' '}
+      {item.to && <span className="to">{` to ${item.to.type === 'you' ? 'you' : to.name}`}</span>}{' '}
       <Tag item={item} />
     </div>
   )

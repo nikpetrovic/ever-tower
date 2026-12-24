@@ -121,7 +121,7 @@ test('follows new messages until scrolled up, and again after "Follow"', async (
   await expect(message(34)).toBeInViewport({ timeout: 3000 })
   await expect(page.getByRole('button', { name: /^Follow/ })).toHaveCount(0)
 
-  await page.locator('.scroll').hover()
+  await page.locator('main .scroll').hover()
   await page.mouse.wheel(0, -900)
   await expect(page.getByRole('button', { name: /^Follow/ })).toBeVisible()
   say(35, 37)

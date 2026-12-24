@@ -175,7 +175,7 @@ function noteItem(n: NoteRow, facts: Facts, d: Directory, current: InboxNote[] |
   const isForUser = n.section === 'user' || current?.some((c) => c.section === 'user' && c.text === n.text)
   return [{
     id: n.id, kind: 'within', via: 'note', at: n.at, dateOnly: n.dateOnly, from: { type: 'person', personId: author },
-    to: isForUser ? { type: 'you' } : { type: 'person', personId: worker },
+    to: isForUser ? { type: 'you' } : { type: 'person', personId: author === worker ? liaison : worker },
     text: n.text, summary: null, delivery: null, edited: n.edited, forYou: isForUser ? forYouState(n, facts.notes, current) : null, outgoing: null,
   }]
 }

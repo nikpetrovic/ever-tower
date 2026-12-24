@@ -46,7 +46,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const filterKey = `${[...kinds].join()} ${onlyFrom}`
   const shown = useMemo(() => selectItems(items, conversation, filters), [items, conversation, filters])
   const closeDialog = useCallback(() => setDialog(null), [])
-  const forYou = useMemo(() => items.filter((i) => i.forYou !== null).toSorted((a, b) => a.at.localeCompare(b.at)), [items])
+  const forYou = useMemo(() => items.filter((i) => i.forYou !== null || i.outgoing).toSorted((a, b) => a.at.localeCompare(b.at)), [items])
   const openCount = forYou.filter((i) => i.forYou === 'open').length
   const clearTarget = useCallback(() => setTarget(null), [])
   const closeProfile = useCallback(() => setProfileId(null), [])

@@ -43,10 +43,13 @@ The user reads in EverTower what the agents need, but has to find the right term
 - If a person has two open sessions, EverTower asks which one. If they aren't running, it says so, sends nothing and keeps the text **[call]**.
 - Text that looks like a password or key asks for confirmation before sending **[call]**.
 
+- The panel reads like a chat: newest at the bottom, and it follows new messages like the main list, with the same "Follow" button **[user]**. Finished notes stay folded away at the top.
+
 ### After sending
 
 - The message appears in the feed and the panel as "You to Nora L News", with its state: sending, sent, read, or failed with the reason. "Read" means it is in the receiver's transcript, which EverTower already watches. If it isn't read after a minute: "Not read yet. It may be waiting for your OK in Nora's terminal."
 - EverTower compares what the helper sent with what the user wrote, and warns if they differ.
+- An agent that answers the message directly is shown too: the helper is gone by then, but the answer is in the agent's transcript. It counts as open until the user writes back or a newer answer arrives **[call]**.
 - Agents answer through "Needs the user" in the liaison's inbox, because the helper session is already closed. The answer then appears in the panel.
 
 ### Urgent

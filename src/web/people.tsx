@@ -8,7 +8,7 @@ export const DirectoryContext = createContext<Directory>({ people: [], states: [
 export function useParty(party: Party | null): { person: Person | undefined; name: string } {
   const { people } = useContext(DirectoryContext)
   const person = party?.type === 'person' ? people.find((p) => p.id === party.personId) : undefined
-  return { person, name: person?.name ?? (party?.type === 'outside' ? party.name : party?.type === 'you' ? 'you' : 'Unknown') }
+  return { person, name: person?.name ?? (party?.type === 'outside' ? party.name : party?.type === 'you' ? 'You' : 'Unknown') }
 }
 
 export function Face({ person, size }: { person: Person; size: number }) {
