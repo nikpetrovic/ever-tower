@@ -32,13 +32,13 @@ describe('list', () => {
     expect(messages().map((m) => m.querySelector('.who')!.textContent.trim())).toEqual([
       'Robin L Admin to Nora L News', 'Nora L News to you (note)', 'Tower work to Nora L News'])
   })
-  it('uses the console font for workers only', () => {
+  it('marks messages of workers, so that they can look slightly different', () => {
     show({ items: [item({ from: 'admin-worker' }), item()] })
     expect(messages().map((m) => m.classList.contains('worker'))).toEqual([true, false])
   })
   it('labels edited notes, updates, and unconfirmed or failed messages', () => {
     show({ items: [{ ...noteToYou('news-liaison'), edited: true }, update('admin-worker', 'Built'), item({ delivery: 'unconfirmed' }), item({ delivery: 'failed' })] })
-    expect(messages().map((m) => m.querySelector('.tag')?.textContent)).toEqual(['(edited note)', 'Update', 'Delivery not confirmed', 'Not delivered'])
+    expect(messages().map((m) => m.querySelector('.tag')?.textContent.trim())).toEqual(['(edited note)', 'Update', 'Delivery not confirmed', 'Not delivered'])
   })
   it('hides a secret until it is clicked', async () => {
     show({ items: [item({ text: 'use password=hunter2secret now' })] })
@@ -58,6 +58,19 @@ describe('list', () => {
     render(<ErrorBoundary><Broken /></ErrorBoundary>)
     expect(screen.getByRole('alert').textContent).toContain('boom')
     log.mockRestore()
+  })
+  it('shows code and paths in the console font and keeps every character', () => {
+    const text = '**Rule:** set `precipMm` in src/app.ts\n- done'
+    show({ items: [item({ text })] })
+    const box = messages()[0]!.querySelector('.text')!
+    expect([...box.querySelectorAll('code')].map((c) => c.textContent)).toEqual(['precipMm', 'src/app.ts'])
+    expect(box.querySelector('b')!.textContent).toBe('Rule:')
+    expect(box.textContent).toBe(text)
+  })
+  it('hides a secret inside code marks', () => {
+    show({ items: [item({ text: 'use `password=hunter2secret` and **token: abc12345678**' })] })
+    expect(document.body.textContent).not.toMatch(/hunter2secret|abc12345678/)
+    expect(screen.getAllByRole('button', { name: /show hidden/i })).toHaveLength(2)
   })
   it('puts a heading between days and no time on date-only notes', () => {
     show({ items: [{ ...noteToYou('news-liaison'), dateOnly: true, at: new Date(2026, 0, 1).toISOString() }, item({ at: new Date(2026, 0, 2, 9, 5).toISOString() })] })

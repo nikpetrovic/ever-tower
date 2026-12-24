@@ -9,7 +9,7 @@ interface Props {
 
 export function Sidebar({ conversations, people, current, onChoose, onNew, onPerson }: Props) {
   return (
-    <aside>
+    <aside className="sidebar">
       <Logo />
       <h2>Conversations</h2>
       <nav>

@@ -42,7 +42,7 @@ describe('lanes', () => {
     await click('Lanes')
     expect(document.querySelectorAll('.lane')).toHaveLength(4)
     await click('Liaisons')
-    expect([...document.querySelectorAll('.lane')].map((h) => h.textContent)).toEqual(['Robin L Admin', 'Nora L News'])
+    expect([...document.querySelectorAll('.lane')].map((h) => h.textContent)).toEqual(['Robin L Adminever-admin liaison', 'Nora L Newsever-news liaison'])
     expect(screen.getAllByRole('article')).toHaveLength(1)
   })
 })
@@ -57,15 +57,28 @@ it('remembers the view and the conversation', async () => {
   expect(screen.getByRole('button', { name: 'Liaisons' }).getAttribute('aria-current')).toBe('true')
 })
 
+it('names notes and updates in the lanes', async () => {
+  show({ items: [{ ...noteToYou('admin-liaison'), at: '2026-01-02T09:00:00.000Z' }, update('news-worker', 'x')] })
+  await click('Lanes')
+  expect(screen.getAllByRole('article').map((a) => a.querySelector('.who')!.textContent)).toEqual(['Robin L Admin left a note for you', 'Sam W News update'])
+})
+
 describe('profile', () => {
+  it('opens beside the messages and closes with Escape', async () => {
+    show({ items: [item()] })
+    await click(/^Sam W News/)
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('complementary', { name: /^Profile/ })).toBeNull()
+  })
   it('opens from a photo and filters with "Show only messages from Nora L News"', async () => {
     show({ items: [item({ from: 'news-liaison', to: 'admin-liaison', text: 'mine', summary: 'Rain rule' }), item({ text: 'other' })] })
     await userEvent.click(within(screen.getAllByRole('article')[0]!).getByRole('button', { name: 'Open profile of Nora L News' }))
-    const profile = within(screen.getByRole('dialog'))
+    const profile = within(screen.getByRole('complementary', { name: /^Profile/ }))
     expect(profile.getByText('ever-news liaison')).toBeTruthy()
     expect(profile.getByText(/Rain rule/)).toBeTruthy()
     await userEvent.click(profile.getByRole('button', { name: 'Show only messages from Nora L News' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('complementary', { name: /^Profile/ })).toBeNull()
     expect(screen.getAllByRole('article')).toHaveLength(1)
     await click(/^Only from Nora L News/)
     expect(screen.getAllByRole('article')).toHaveLength(2)

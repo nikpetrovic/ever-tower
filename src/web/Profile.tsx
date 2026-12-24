@@ -1,10 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { profileOf } from '../shared/profile.ts'
 import type { Item, Person, PersonState } from '../shared/types.ts'
 import { send, sendPhoto } from './api.ts'
 import { MessageText } from './MessageText.tsx'
-import { Modal } from './Modal.tsx'
 import { Face } from './people.tsx'
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
@@ -50,9 +49,14 @@ function EditPerson({ person, onSaved }: { person: Person; onSaved: () => Promis
 
 export function Profile({ person, state, items, onClose, onSaved, onOnlyFrom }: Props) {
   const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   const { now, earlier } = profileOf(person.id, items, state)
   return (
-    <Modal label={`Profile of ${person.name}`} className={`profile ${person.role}`} onClose={onClose}>
+    <aside className="profile" aria-label={`Profile of ${person.name}`}>
       <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
       <Face person={person} size={96} />
       <h1>{person.name}</h1>
@@ -75,6 +79,6 @@ export function Profile({ person, state, items, onClose, onSaved, onOnlyFrom }: 
       <ol className="earlier">
         {earlier.map((e, i) => <li key={i}><time dateTime={e.at}>{date.format(new Date(e.at))}</time><MessageText text={e.text} /></li>)}
       </ol>
-    </Modal>
+    </aside>
   )
 }

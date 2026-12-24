@@ -42,13 +42,13 @@ The user runs several AI agents in two repositories, ever-admin and ever-news. E
 
 ## What the user sees
 
-The look follows mockup version 6: `.superpowers/brainstorm/91083-1798133938/content/tower-v6.html` (local, not in git). Its text is sample data.
+The look follows mockup version 6, except for the font rules below, which the user changed after seeing the app: `.superpowers/brainstorm/91083-1798133938/content/tower-v6.html` (local, not in git). Its text is sample data.
 
 - **Logo:** the outline of a round castle tower with a small lamp and a light grey beam that points diagonally down and fades out, above the name "EverTower" **[user]**. File: [`assets/evertower-icon.svg`](assets/evertower-icon.svg). Top left in every view, kept low in height. The browser tab uses the same icon **[call]**.
 - **Sidebar:** saved conversations ("Everything", "Liaisons", one per repo team, "Worker updates", "+ New conversation") and people.
 - **Three views** of the selection, switched at the top right: **List** (opens first), **Windows** (one column per saved conversation), **Lanes** (one column per person, arrows from sender to recipient).
 - **Type filters:** Between repos, Within a repo, Updates.
-- **Message:** photo, time, sender, recipient, full text. Background green for ever-admin, pink for ever-news, yellow for updates. Body text about 15.5px. Text written by workers uses a console-style (monospace) font of about 15px; liaisons keep the normal font **[user]**.
+- **Message:** photo, time, sender, recipient, full text. Background green for ever-admin, pink for ever-news, yellow for updates. Body text about 15.5px. All names and messages use the same normal font. Only code, paths, file names and names from code use a console-style font **[user]**. Bold text, lists, headings and code blocks are shown as such; the signs that make them (`**`, backticks) are hidden, the words never change. Messages of workers differ slightly from those of liaisons **[user]**: a coloured line at the left edge and a slightly stronger background **[call]**.
 - **Order [call]:** oldest at the top, newest at the bottom, with day separators. The page follows new messages only when already at the bottom; otherwise it shows a "New messages" button.
 - **New conversation:** pick two or more people, name it, choose whether to include their updates. It contains messages where both sender and recipient are chosen. Conversations can be renamed and deleted, and are saved in the database.
 - **Profile** (click a photo): name, role, status, one line on current work, dated list of earlier work, and "Show only messages from …".
@@ -118,7 +118,7 @@ Readers sit behind one small interface so pi can be added later.
 - Sends nothing outside. No remote fonts, images or analytics.
 - Only reads `~/.claude` and the repos; never writes there.
 - Shows message text as plain text, never as HTML.
-- Text that looks like a password, key or token is masked until clicked **[call]**. This is the only change to a message's text.
+- Text that looks like a password, key or token is masked until clicked **[call]**. Apart from hidden formatting signs, this is the only change to how a message's text is shown.
 - Tests use invented transcripts, never real ones.
 
 ## Steps

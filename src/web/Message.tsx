@@ -4,26 +4,30 @@ import type { Item } from '../shared/types.ts'
 import { MessageText } from './MessageText.tsx'
 import { PartyFace, useParty } from './people.tsx'
 
-export function Tag({ item }: { item: Item }) {
+export function DeliveryTag({ item }: { item: Item }) {
+  if (item.delivery === 'unconfirmed') return <span className="tag"> Delivery not confirmed</span>
+  if (item.delivery === 'failed') return <span className="tag failed"> Not delivered</span>
+  return null
+}
+
+function Tag({ item }: { item: Item }) {
   if (item.kind === 'update') return <span className="tag">Update</span>
   if (item.via === 'note') return <span className="tag">{item.edited ? '(edited note)' : '(note)'}</span>
-  if (item.delivery === 'unconfirmed') return <span className="tag">Delivery not confirmed</span>
-  if (item.delivery === 'failed') return <span className="tag failed">Not delivered</span>
-  return null
+  return <DeliveryTag item={item} />
 }
 
 export function Time({ item }: { item: Item }) {
   return item.dateOnly ? null : <time dateTime={item.at}>{formatTime(item.at)}</time>
 }
 
-/** "worker" gets the console font; the repo or "update" gives the colour. */
+/** "worker" gets a line at its edge and a slightly stronger background; the repo or "update" gives the colour. */
 export function useItemClass(item: Item, repos: string[]): string {
   const { person } = useParty(item.from)
   const colour = person ? `repo-${repos.indexOf(person.repo)}` : 'outside'
   return [person?.role === 'worker' && 'worker', colour, item.kind === 'update' && 'update'].filter(Boolean).join(' ')
 }
 
-export function Who({ item }: { item: Item }) {
+function Who({ item }: { item: Item }) {
   const from = useParty(item.from)
   const to = useParty(item.to)
   return (
