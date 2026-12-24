@@ -144,7 +144,7 @@ test('answers a note, and interrupts two agents only after confirming', async ({
 
   await panel.getByRole('button', { name: 'Answer' }).click()
   await page.keyboard.type('Blue, "please" </text> & $(whoami)')
-  await panel.getByRole('button', { name: 'Send', exact: true }).click()
+  await page.keyboard.press('Enter')
   await expect(mine('Blue, "please" </text> & $(whoami)')).toContainText('Read', { timeout: 6000 })
   await expect(mine('Blue')).toHaveCount(1)
   await expect(mine('Blue')).toBeInViewport()

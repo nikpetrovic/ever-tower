@@ -39,6 +39,15 @@ describe('urgent messages', () => {
     expect(dialog().getByText(/Working\. Last: Building the login page\./)).toBeTruthy()
     expect(dialog().getByText(/Not running: Robin L Admin/)).toBeTruthy()
   })
+  it('are never confirmed by pressing Enter twice', async () => {
+    show()
+    await userEvent.type(box(), '@nora{Enter}stop')
+    await userEvent.click(panel().getByRole('checkbox', { name: 'Urgent' }))
+    await userEvent.click(box())
+    await userEvent.keyboard('{Enter}{Enter}')
+    expect(interrupt()).toBeTruthy()
+    expect(fetched).not.toHaveBeenCalled()
+  })
   it('tick only the agents you tagged, and go to the ticked ones only', async () => {
     show()
     await write('@nora{Enter}stop')

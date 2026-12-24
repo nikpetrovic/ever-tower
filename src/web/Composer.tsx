@@ -24,7 +24,7 @@ function Receiver({ receiver, draft, onDraft }: Props & { receiver: DraftReceive
   )
 }
 
-/** Where the user writes to the agents. Nothing is sent without a click. */
+/** Where the user writes to the agents. Nothing is sent before Enter or the button is pressed. */
 export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
   const { people, states } = useContext(DirectoryContext)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -33,6 +33,7 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
   const latest = useRef(draft)
   latest.current = draft
   const [warnsOfSecret, setWarnsOfSecret] = useState(false)
+  const [needsReceiver, setNeedsReceiver] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
   useLayoutEffect(() => {
@@ -48,6 +49,7 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
   const isReady = hasContent(draft) && !busy && (draft.urgent || (receivers.length > 0 && receivers.every((r) => r.session !== null)))
   const change = (next: Draft) => {
     setWarnsOfSecret(false)
+    setNeedsReceiver(false)
     onDraft(next)
   }
   const sendTo = async (chosen: DraftReceiver[]) => {
@@ -56,25 +58,33 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
     // What was typed in the meantime is kept.
     if (latest.current.text === draft.text) change(EMPTY_DRAFT)
   }
-  const onSend = (e: MouseEvent) => {
-    // The second click of a double click must not answer a question that has only just appeared.
-    if (e.detail > 1) return
+  const submit = () => {
     if (draft.urgent) {
       clearError()
       setConfirming(true)
     } else if (findSecrets(draft.text).length > 0 && !warnsOfSecret) setWarnsOfSecret(true)
     else void sendTo(receivers)
   }
+  const onClick = (e: MouseEvent) => {
+    // The second click of a double click must not answer a question that has only just appeared.
+    if (e.detail <= 1) submit()
+  }
+  const onEnter = () => {
+    if (hasContent(draft) && !draft.urgent && receivers.length === 0) setNeedsReceiver(true)
+    // Only the button answers the question about a password, so that pressing Enter twice doesn't.
+    else if (isReady && !warnsOfSecret) submit()
+  }
   const label = draft.urgent ? 'Send…' : busy ? 'Sending…' : warnsOfSecret ? 'Send anyway' : 'Send'
   return (
     <form className="composer" aria-label="Write to the agents" onSubmit={(e) => e.preventDefault()}>
       {receivers.length > 0 && <ul className="receivers" aria-label="Receivers">{receivers.map((r) => <Receiver key={r.person.id} receiver={r} draft={draft} onDraft={change} />)}</ul>}
-      <TagBox box={box} text={draft.text} people={people} onChange={(text) => change({ ...draft, text })} />
+      <TagBox box={box} text={draft.text} people={people} onChange={(text) => change({ ...draft, text })} onEnter={onEnter} />
+      {needsReceiver && <p className="error" role="status">Type @ to choose who gets it.</p>}
       {warnsOfSecret && <p className="error">This looks like it contains a password or key. The agent will see it.</p>}
       {error && !confirming && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         <label><input type="checkbox" checked={draft.urgent} onChange={(e) => change({ ...draft, urgent: e.target.checked })} /> Urgent</label>
-        <button type="button" className="primary" disabled={!isReady} onClick={onSend}>{label}</button>
+        <button type="button" className="primary" disabled={!isReady} onClick={onClick}>{label}</button>
       </div>
       {confirming && <UrgentDialog draft={draft} feed={feed} busy={busy} error={error} onDraft={change} onClose={() => setConfirming(false)} onSend={(chosen) => void sendTo(chosen)} />}
     </form>
