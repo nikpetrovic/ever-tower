@@ -1,0 +1,131 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import fastifyStatic from '@fastify/static'
+import Fastify from 'fastify'
+import type { FastifyInstance, FastifyReply } from 'fastify'
+import { z } from 'zod'
+import type { Conversation, TowerState } from '../shared/types.ts'
+import type { Collector } from './collector.ts'
+import type { Config } from './config.ts'
+import type { Store } from './store.ts'
+
+const PAGE_DIR = resolve(import.meta.dirname, '../../dist')
+const MAX_PHOTO_BYTES = 2 * 1024 * 1024
+const KEEP_ALIVE_MS = 25_000
+const CONTENT_POLICY = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+
+const IMAGES = {
+  'image/png': { extension: 'png', matches: (b: Buffer) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) },
+  'image/jpeg': { extension: 'jpg', matches: (b: Buffer) => b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) },
+  'image/webp': { extension: 'webp', matches: (b: Buffer) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
+}
+
+interface Deps { config: Config; store: Store; collector: Collector }
+
+const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
+const refuse = (reply: FastifyReply, status: number, message: string) => reply.code(status).send({ message })
+
+/** Only pages served by ever-tower itself may talk to it, so other websites can't read the messages. */
+function addProtection(app: FastifyInstance, config: Config): void {
+  app.addHook('onRequest', async (request, reply) => {
+    const hosts = [`localhost:${config.port}`, `127.0.0.1:${config.port}`]
+    const { host, origin } = request.headers
+    const known = host !== undefined && hosts.includes(host) && (origin === undefined || hosts.some((h) => origin === `http://${h}`))
+    if (!known) return refuse(reply, 403, 'ever-tower only answers its own page')
+    reply.headers({ 'content-security-policy': CONTENT_POLICY, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
+  })
+}
+
+function addLiveEvents(app: FastifyInstance, collector: Collector): void {
+  app.get('/api/events', (_request, reply) => {
+    reply.hijack()
+    const { raw } = reply
+    raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
+    raw.write(': connected\n')
+    const stop = collector.subscribe((event) => raw.write(`data: ${JSON.stringify(event)}\n\n`))
+    const keepAlive = setInterval(() => raw.write(': still here\n\n'), KEEP_ALIVE_MS)
+    raw.on('close', () => {
+      stop()
+      clearInterval(keepAlive)
+    })
+  })
+}
+
+function addConversations(app: FastifyInstance, { config, store }: Deps): void {
+  const isPerson = (id: string) => config.people.some((p) => p.id === id)
+  const newConversation = z.object({
+    name,
+    members: z.array(z.string().refine(isPerson, 'Unknown person')).refine((m) => new Set(m).size >= 2, 'Choose at least two people'),
+    updates: z.enum(['none', 'with']),
+  })
+  const find = (id: string) => store.conversations().find((c) => c.id === id)
+
+  app.post('/api/conversations', (request, reply) => {
+    const { members, ...rest } = newConversation.parse(request.body)
+    const conversation: Conversation = { id: randomUUID(), ...rest, members: [...new Set(members)] }
+    store.saveConversation(conversation)
+    return reply.code(201).send(conversation)
+  })
+  app.patch<{ Params: { id: string } }>('/api/conversations/:id', (request, reply) => {
+    const conversation = find(request.params.id)
+    if (!conversation) return refuse(reply, 404, 'This conversation no longer exists')
+    if (conversation.members === 'all') return refuse(reply, 400, 'This conversation can’t be changed')
+    const renamed = { ...conversation, name: z.object({ name }).parse(request.body).name }
+    store.saveConversation(renamed)
+    return reply.send(renamed)
+  })
+  app.delete<{ Params: { id: string } }>('/api/conversations/:id', (request, reply) => {
+    if (find(request.params.id)?.members === 'all') return refuse(reply, 400, 'This conversation can’t be deleted')
+    store.deleteConversation(request.params.id)
+    return reply.code(204).send()
+  })
+}
+
+function addPeople(app: FastifyInstance, { config, store }: Deps, photosDir: string): void {
+  const isPerson = (id: string) => config.people.some((p) => p.id === id)
+
+  app.patch<{ Params: { id: string } }>('/api/people/:id', (request, reply) => {
+    if (!isPerson(request.params.id)) return refuse(reply, 404, 'Unknown person')
+    return reply.send(store.updatePerson(request.params.id, z.object({ name }).parse(request.body)))
+  })
+
+  app.addContentTypeParser(Object.keys(IMAGES), { parseAs: 'buffer', bodyLimit: MAX_PHOTO_BYTES }, (_request, body, done) => done(null, body))
+  app.put<{ Params: { id: string }; Body: Buffer }>('/api/people/:id/photo', { bodyLimit: MAX_PHOTO_BYTES }, (request, reply) => {
+    if (!isPerson(request.params.id)) return refuse(reply, 404, 'Unknown person')
+    const image = IMAGES[request.headers['content-type'] as keyof typeof IMAGES]
+    if (!image?.matches(request.body)) return refuse(reply, 415, 'Please choose a JPEG, PNG or WebP picture')
+    const file = `${randomUUID()}.${image.extension}`
+    writeFileSync(join(photosDir, file), request.body, { mode: 0o600 })
+    return reply.send(store.updatePerson(request.params.id, { photo: `/photos/${file}` }))
+  })
+}
+
+export function buildServer(deps: Deps): FastifyInstance {
+  const { config, store, collector } = deps
+  const photosDir = join(config.dataDir, 'photos')
+  mkdirSync(photosDir, { recursive: true, mode: 0o700 })
+
+  const app = Fastify({ forceCloseConnections: true })
+  app.setErrorHandler((error: Error & { statusCode?: number }, _request, reply) => {
+    if (error instanceof z.ZodError) return refuse(reply, 400, error.issues.map((i) => i.message).join('. '))
+    const status = error.statusCode ?? 500
+    if (status >= 500) console.error(error)
+    return refuse(reply, status, status >= 500 ? 'Something went wrong in ever-tower. See its terminal for details.' : error.message)
+  })
+  addProtection(app, config)
+  addLiveEvents(app, collector)
+  addConversations(app, deps)
+  addPeople(app, deps, photosDir)
+
+  app.get('/api/state', (_request, reply) => {
+    const state: TowerState = {
+      people: store.people(), states: collector.states(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
+    }
+    return reply.header('cache-control', 'no-store').send(state)
+  })
+  app.register(fastifyStatic, { root: photosDir, prefix: '/photos/', index: false })
+  if (existsSync(PAGE_DIR)) app.register(fastifyStatic, { root: PAGE_DIR, decorateReply: false })
+  else app.get('/', (_request, reply) => reply.send('The page is not built yet. Run "npm run build" and start ever-tower again.'))
+  return app
+}
