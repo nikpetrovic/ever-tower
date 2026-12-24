@@ -85,20 +85,55 @@ describe('list', () => {
     expect(messages()).toHaveLength(0)
     expect(screen.getByText(/No messages match/)).toBeTruthy()
   })
-  it('stays in place when a message arrives while scrolled up, and offers "New messages"', async () => {
+  describe('following', () => {
     const first = item({ text: 'one' })
-    const rerender = show({ items: [first] })
-    const box = document.querySelector('.scroll') as HTMLElement
-    Object.defineProperties(box, { scrollHeight: { value: 2000, configurable: true }, clientHeight: { value: 500 } })
-    box.scrollTop = 100
-    fireEvent.scroll(box)
-    rerender({ items: [first, item({ text: 'two' })] })
-    expect(box.scrollTop).toBe(100)
-    await userEvent.click(screen.getByRole('button', { name: /New messages/ }))
-    expect(box.scrollTop).toBe(2000)
-    expect(screen.queryByRole('button', { name: /New messages/ })).toBeNull()
-    rerender({ items: [first, item({ text: 'three' })] })
-    expect(screen.queryByRole('button', { name: /New messages/ })).toBeNull()
+    const begin = () => {
+      const rerender = show({ items: [first] })
+      const box = document.querySelector('.scroll') as HTMLElement
+      Object.defineProperties(box, { scrollHeight: { value: 2000, configurable: true }, clientHeight: { value: 500 } })
+      const scrollTo = (top: number) => { box.scrollTop = top; fireEvent.scroll(box) }
+      scrollTo(1500)
+      return { rerender, box, scrollTo }
+    }
+    const follow = () => screen.queryByRole('button', { name: /^Follow/ })
+
+    it('goes to each new message while following, also during the scroll animation', () => {
+      const { rerender, box, scrollTo } = begin()
+      expect(follow()).toBeNull()
+      Object.defineProperty(box, 'scrollHeight', { value: 3000, configurable: true })
+      rerender({ items: [first, item({ text: 'two' })] })
+      expect(box.scrollTop).toBe(3000)
+      scrollTo(1600)
+      scrollTo(1700)
+      expect(follow()).toBeNull()
+    })
+    it('stops when scrolled up and continues after "Follow"', async () => {
+      const { rerender, box, scrollTo } = begin()
+      scrollTo(100)
+      expect(follow()!.textContent).toBe('Follow ↓')
+      const two = item({ text: 'two' })
+      rerender({ items: [first, two] })
+      expect(box.scrollTop).toBe(100)
+      expect(follow()!.textContent).toBe('Follow ↓ 1 new')
+      await userEvent.click(follow()!)
+      expect(box.scrollTop).toBe(2000)
+      expect(follow()).toBeNull()
+      Object.defineProperty(box, 'scrollHeight', { value: 2600, configurable: true })
+      rerender({ items: [first, two, item({ text: 'three' })] })
+      expect(box.scrollTop).toBe(2600)
+    })
+    it('follows again when scrolled back to the bottom by hand', () => {
+      const { scrollTo } = begin()
+      scrollTo(100)
+      scrollTo(1500)
+      expect(follow()).toBeNull()
+    })
+    it('animates only messages that arrive later', () => {
+      const { rerender } = begin()
+      expect(document.querySelectorAll('.arriving')).toHaveLength(0)
+      rerender({ items: [first, item({ text: 'two' })] })
+      expect([...document.querySelectorAll('.arriving')].map((e) => e.querySelector('.text')!.textContent)).toEqual(['two'])
+    })
   })
   it('says when the connection is lost and shows warnings', () => {
     show({ warnings: ['Something odd'] }, false)

@@ -4,46 +4,67 @@ import type { Item } from '../shared/types.ts'
 
 const NEAR_BOTTOM_PX = 40
 const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+const NOTHING: ReadonlySet<string> = new Set()
 
-/** Scrolling list with day headings. Follows new messages only when the reader is already at the bottom. */
-export function MessageList({ items, render, header }: { items: Item[]; render: (item: Item) => ReactNode; header?: ReactNode }) {
+interface Props { items: Item[]; render: (item: Item) => ReactNode; header?: ReactNode }
+
+/** Scrolling list with day headings. Follows new messages until the reader scrolls up. */
+export function MessageList({ items, render, header }: Props) {
   const box = useRef<HTMLDivElement>(null)
-  const atBottom = useRef(true)
-  const known = useRef<ReadonlySet<string>>(new Set())
-  const [hasNew, setHasNew] = useState(false)
+  const known = useRef<ReadonlySet<string> | null>(null)
+  const lastTop = useRef(0)
+  const [following, setFollowing] = useState(true)
+  const [arriving, setArriving] = useState(NOTHING)
+  const [unseen, setUnseen] = useState(0)
+  /** Off for the first jump to the end, so that opening a conversation doesn't scroll through all of it. */
+  const [smooth, setSmooth] = useState(false)
 
   const toBottom = () => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight
-    atBottom.current = true
-    setHasNew(false)
   }
+  const follow = () => {
+    setFollowing(true)
+    setUnseen(0)
+    toBottom()
+  }
+
   useLayoutEffect(() => {
-    const added = items.some((i) => !known.current.has(i.id))
+    const before = known.current
     known.current = new Set(items.map((i) => i.id))
-    if (!added) return
-    if (atBottom.current) toBottom()
-    else setHasNew(true)
+    const added = before ? items.filter((i) => !before.has(i.id)).map((i) => i.id) : []
+    if (added.length > 0) setArriving(new Set(added))
+    if (following) toBottom()
+    else setUnseen((n) => n + added.length)
+    setSmooth(true)
+    // Only a change of the messages counts here; "follow" scrolls by itself.
   }, [items])
 
   const onScroll = () => {
     const { scrollTop, clientHeight, scrollHeight } = box.current!
-    atBottom.current = scrollTop + clientHeight >= scrollHeight - NEAR_BOTTOM_PX
-    if (atBottom.current) setHasNew(false)
+    const movedUp = scrollTop < lastTop.current
+    lastTop.current = scrollTop
+    if (scrollTop + clientHeight >= scrollHeight - NEAR_BOTTOM_PX) {
+      setFollowing(true)
+      setUnseen(0)
+    } else if (movedUp) {
+      // The scroll animation only moves down, so moving up is always the reader.
+      setFollowing(false)
+    }
   }
   const days = items.map((i) => day.format(new Date(i.at)))
   return (
     <div className="list">
-      <div className="scroll" ref={box} onScroll={onScroll} tabIndex={0} role="log" aria-label="Messages">
+      <div className={smooth ? 'scroll smooth' : 'scroll'} ref={box} onScroll={onScroll} tabIndex={0} role="log" aria-label="Messages">
         {header}
         {items.length === 0 && <p className="empty">No messages match. Choose another conversation or turn on more message types.</p>}
         {items.map((item, i) => (
           <Fragment key={item.id}>
             {days[i] !== days[i - 1] && <h2 className="day">{days[i]}</h2>}
-            {render(item)}
+            <div className={arriving.has(item.id) ? 'arriving' : undefined}>{render(item)}</div>
           </Fragment>
         ))}
       </div>
-      {hasNew && <button type="button" className="new-messages" onClick={toBottom}>New messages ↓</button>}
+      {!following && <button type="button" className="follow" onClick={follow}>Follow ↓{unseen > 0 && ` ${unseen} new`}</button>}
     </div>
   )
 }

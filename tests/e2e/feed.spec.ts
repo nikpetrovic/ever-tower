@@ -103,3 +103,27 @@ test('comes back by itself after a restart, with what was missed', async ({ page
   await expect(page.getByRole('article').filter({ hasText: 'While you were away' })).toBeVisible({ timeout: 6000 })
   await expect(page.getByText('Reconnecting')).toHaveCount(0)
 })
+
+test('follows new messages until scrolled up, and again after "Follow"', async ({ page }) => {
+  const admin = { sessionId: 'al', cwd: repo('ever-admin') }
+  const say = (from: number, to: number) => append('ever-admin', 'al', ...Array.from({ length: to - from }, (_, i) => fx.sent('ever-news-liaison', `Message ${from + i}.`, { ...admin, id: `n${from + i}`, at: new Date(Date.UTC(2026, 0, 3, 0, from + i)).toISOString() })))
+  const message = (n: number) => page.getByRole('article').filter({ hasText: `Message ${n}.` })
+  say(0, 30)
+  await page.goto(`http://localhost:${port}`)
+  await expect(message(29)).toBeInViewport()
+  say(30, 35)
+  await expect(message(34)).toBeInViewport({ timeout: 3000 })
+  await expect(page.getByRole('button', { name: /^Follow/ })).toHaveCount(0)
+
+  await page.locator('.scroll').hover()
+  await page.mouse.wheel(0, -900)
+  await expect(page.getByRole('button', { name: /^Follow/ })).toBeVisible()
+  say(35, 37)
+  await expect(page.getByRole('button', { name: 'Follow ↓ 2 new' })).toBeVisible({ timeout: 3000 })
+  await expect(message(36)).not.toBeInViewport()
+
+  await page.getByRole('button', { name: /^Follow/ }).click()
+  await expect(message(36)).toBeInViewport()
+  say(37, 38)
+  await expect(message(37)).toBeInViewport({ timeout: 3000 })
+})
