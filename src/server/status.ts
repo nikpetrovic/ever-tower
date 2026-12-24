@@ -6,8 +6,9 @@ const FROM_CLAUDE: Record<string, Status> = { busy: 'working', waiting: 'waiting
 const MOST_IMPORTANT_FIRST: Status[] = ['waiting', 'working', 'idle', 'offline']
 
 function toStatus({ pid, status, state }: Record<string, unknown>): Status {
+  // Closed sessions stay in the list with their last state, but only a running process gets messages.
+  if (typeof pid !== 'number') return 'offline'
   if (state === 'blocked') return 'waiting'
-  if (state === 'done' || pid === undefined) return 'offline'
   return FROM_CLAUDE[String(status)] ?? 'idle'
 }
 
