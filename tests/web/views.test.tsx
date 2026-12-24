@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TowerState } from '../../src/shared/types.ts'
@@ -108,6 +108,25 @@ describe('profile', () => {
     await click('Change name or photo')
     await userEvent.upload(screen.getByLabelText('Photo'), new File(['x'], 'me.png', { type: 'image/png' }))
     expect(fetch).toHaveBeenCalledWith('/api/people/news-worker/photo', expect.objectContaining({ method: 'PUT' }))
+  })
+  it('shows in the people list who is working and in which session, also next to a waiting one', () => {
+    show({ states: [
+      { personId: 'admin-worker', status: 'waiting', sessions: ['Fix login', 'Write docs'], consoles: [{ name: 'Fix login', status: 'waiting', attachId: null }, { name: 'Write docs', status: 'working', attachId: null }] },
+      { personId: 'news-worker', status: 'idle', sessions: ['Rain'], consoles: [{ name: 'Rain', status: 'idle', attachId: null }] },
+    ] })
+    const entry = (name: RegExp) => screen.getByRole('button', { name }).textContent
+    expect(entry(/^Alex W Admin/)).toBe('Alex W Adminever-admin workerWorkingWrite docs')
+    expect(entry(/^Sam W News/)).toBe('Sam W Newsever-news worker')
+  })
+  it('tells how to open the console of a background session', async () => {
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    show({ states: [{ personId: 'news-liaison', status: 'working', sessions: ['ever-news-liaison'], consoles: [{ name: 'ever-news-liaison', status: 'working', attachId: '1a2b3c4d' }] }] })
+    fireEvent.click(screen.getByRole('button', { name: /^Nora L News/ }))
+    expect(screen.getByText('claude attach 1a2b3c4d')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(writeText).toHaveBeenCalledWith('claude attach 1a2b3c4d')
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
   })
   it('lists both session names when two workers are open', async () => {
     show({ states: [{ personId: 'admin-worker', status: 'working', sessions: ['Fix login', 'Write docs'] }] })

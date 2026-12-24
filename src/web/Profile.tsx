@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { profileOf } from '../shared/profile.ts'
 import type { Item, Person, PersonState } from '../shared/types.ts'
 import { send, sendPhoto } from './api.ts'
+import { Consoles } from './Consoles.tsx'
 import { MessageText } from './MessageText.tsx'
 import { Face } from './people.tsx'
 
@@ -66,7 +67,7 @@ export function Profile({ person, state, items, onClose, onSaved, onOnlyFrom }: 
       {state.sessions.length > 0 && (
         <>
           <h2>{state.sessions.length > 1 ? 'Open sessions' : 'Open session'}</h2>
-          <ul>{state.sessions.map((s, i) => <li key={i}>{s}</li>)}</ul>
+          {state.consoles ? <Consoles consoles={state.consoles} /> : <ul>{state.sessions.map((s, i) => <li key={i}>{s}</li>)}</ul>}
         </>
       )}
       <div className="profile-actions">

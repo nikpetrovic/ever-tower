@@ -20,6 +20,11 @@ describe('parseAgents', () => {
     // It has finished its task, but still gets messages.
     expect(status({ pid: 1, status: 'idle', state: 'done' })).toBe('idle')
   })
+  it('knows the ID that opens a background session', () => {
+    const [own, background] = parseAgents(JSON.stringify([{ sessionId: 's1', name: 'a', pid: 1, kind: 'interactive' }, { sessionId: 's2', name: 'b', pid: 2, kind: 'background', id: '1a2b3c4d' }]))
+    expect([own?.attachId, background?.attachId]).toEqual([null, '1a2b3c4d'])
+    expect(parseAgents(JSON.stringify([{ sessionId: 's', name: 'n', pid: 1, kind: 'background', id: 'x; rm -rf' }]))[0]?.attachId).toBeNull()
+  })
   it('refuses output it does not understand', () => {
     expect(() => parseAgents('nope')).toThrow()
     expect(() => parseAgents('{"a":1}')).toThrow(/list/)
