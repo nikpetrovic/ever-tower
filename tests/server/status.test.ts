@@ -10,10 +10,15 @@ describe('parseAgents', () => {
     expect(status({ pid: 1, status: 'idle' })).toBe('idle')
     expect(status({ pid: 1, status: 'waiting' })).toBe('waiting')
     expect(status({ pid: 1, status: 'something new' })).toBe('idle')
-    expect(status({ state: 'blocked' })).toBe('waiting')
-    expect(status({ state: 'done' })).toBe('offline')
-    expect(status({ pid: 1, status: 'idle', state: 'done' })).toBe('offline')
+    expect(status({ pid: 1, status: 'idle', state: 'blocked' })).toBe('waiting')
     expect(status({ status: 'busy' })).toBe('offline')
+  })
+  it('counts a session as open exactly while its process is running', () => {
+    expect(status({ state: 'blocked' })).toBe('offline')
+    expect(status({ pid: null, status: null, state: 'blocked' })).toBe('offline')
+    expect(status({ state: 'done' })).toBe('offline')
+    // It has finished its task, but still gets messages.
+    expect(status({ pid: 1, status: 'idle', state: 'done' })).toBe('idle')
   })
   it('refuses output it does not understand', () => {
     expect(() => parseAgents('nope')).toThrow()
