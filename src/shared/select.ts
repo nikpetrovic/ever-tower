@@ -1,0 +1,23 @@
+import type { Conversation, Item, Party } from './types.ts'
+
+export interface Filters {
+  kinds: ReadonlySet<Item['kind']>
+  /** Person id, or null for everyone. */
+  onlyFrom: string | null
+}
+
+const personId = (p: Party | null) => (p?.type === 'person' ? p.personId : null)
+
+function belongs(item: Item, { members, updates }: Conversation): boolean {
+  const isMember = (p: Party | null) => members === 'all' || (p?.type === 'person' && members.includes(p.personId))
+  if (item.kind === 'update') return updates !== 'none' && isMember(item.from)
+  if (updates === 'only') return false
+  // Notes for the user always go with their author, so they are never hidden by accident.
+  return isMember(item.from) && (item.to?.type === 'you' || isMember(item.to))
+}
+
+export function selectItems(items: Item[], conversation: Conversation, { kinds, onlyFrom }: Filters): Item[] {
+  return items
+    .filter((i) => kinds.has(i.kind) && (onlyFrom === null || personId(i.from) === onlyFrom) && belongs(i, conversation))
+    .toSorted((a, b) => a.at.localeCompare(b.at))
+}
