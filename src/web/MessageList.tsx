@@ -6,7 +6,7 @@ const NEAR_BOTTOM_PX = 40
 const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
 /** Scrolling list with day headings. Follows new messages only when the reader is already at the bottom. */
-export function MessageList({ items, render }: { items: Item[]; render: (item: Item) => ReactNode }) {
+export function MessageList({ items, render, header }: { items: Item[]; render: (item: Item) => ReactNode; header?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
   const known = useRef<ReadonlySet<string>>(new Set())
@@ -34,6 +34,7 @@ export function MessageList({ items, render }: { items: Item[]; render: (item: I
   return (
     <div className="list">
       <div className="scroll" ref={box} onScroll={onScroll} tabIndex={0} role="log" aria-label="Messages">
+        {header}
         {items.length === 0 && <p className="empty">No messages match. Choose another conversation or turn on more message types.</p>}
         {items.map((item, i) => (
           <Fragment key={item.id}>

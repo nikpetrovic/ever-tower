@@ -1,4 +1,4 @@
-import type { TowerState } from '../shared/types.ts'
+import type { Conversation, TowerState } from '../shared/types.ts'
 
 async function check(response: Response): Promise<Response> {
   if (response.ok) return response
@@ -8,9 +8,14 @@ async function check(response: Response): Promise<Response> {
 
 export const loadState = async (): Promise<TowerState> => (await check(await fetch('/api/state'))).json() as Promise<TowerState>
 
-export async function send(method: 'POST' | 'PATCH' | 'DELETE', url: string, body?: object): Promise<void> {
-  await check(await fetch(url, { method, ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }))
+const json = (method: string, body: object): RequestInit => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+export async function send(method: 'PATCH' | 'DELETE', url: string, body?: object): Promise<void> {
+  await check(await fetch(url, body ? json(method, body) : { method }))
 }
+
+export const createConversation = async (conversation: Omit<Conversation, 'id'>): Promise<Conversation> =>
+  (await check(await fetch('/api/conversations', json('POST', conversation)))).json() as Promise<Conversation>
 
 export async function sendPhoto(personId: string, file: File): Promise<void> {
   await check(await fetch(`/api/people/${personId}/photo`, { method: 'PUT', headers: { 'content-type': file.type }, body: file }))

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Conversation, Person } from '../shared/types.ts'
-import { send } from './api.ts'
+import { createConversation, send } from './api.ts'
+import { Modal } from './Modal.tsx'
 import { Face } from './people.tsx'
 
-interface Props { people: Person[]; editing: Conversation | null; onClose: () => void; onSaved: () => Promise<void> }
+interface Props { people: Person[]; editing: Conversation | null; onClose: () => void; onSaved: (createdId?: string) => Promise<void> }
 
 const MIN_PEOPLE = 2
 
@@ -14,20 +15,14 @@ export function ConversationDialog({ people, editing, onClose, onSaved }: Props)
   const [withUpdates, setWithUpdates] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   const chosen = people.filter((p) => members.includes(p.id))
   const name = typedName ?? chosen.map((p) => p.name).join(' and ')
   const toggle = (id: string) => setMembers(members.includes(id) ? members.filter((m) => m !== id) : [...members, id])
-  const run = async (work: () => Promise<void>) => {
+  const run = async (work: () => Promise<string | void>) => {
     try {
-      await work()
+      const createdId = await work()
       onClose()
-      await onSaved()
+      await onSaved(createdId ?? undefined)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -36,13 +31,13 @@ export function ConversationDialog({ people, editing, onClose, onSaved }: Props)
     e.preventDefault()
     void run(() => (editing
       ? send('PATCH', `/api/conversations/${editing.id}`, { name })
-      : send('POST', '/api/conversations', { name, members: chosen.map((p) => p.id), updates: withUpdates ? 'with' : 'none' })))
+      : createConversation({ name, members: chosen.map((p) => p.id), updates: withUpdates ? 'with' : 'none' }).then((c) => c.id)))
   }
   const title = editing ? 'Edit conversation' : 'New conversation'
   const ready = name.trim() !== '' && (editing !== null || chosen.length >= MIN_PEOPLE)
   return (
-    <div className="backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <form className="dialog" role="dialog" aria-modal="true" aria-label={title} onSubmit={save}>
+    <Modal label={title} className="dialog" onClose={onClose}>
+      <form onSubmit={save}>
         <h1>{title}</h1>
         {!editing && (
           <>
@@ -67,6 +62,6 @@ export function ConversationDialog({ people, editing, onClose, onSaved }: Props)
           <button type="submit" className="primary" disabled={!ready}>{editing ? 'Save' : 'Create conversation'}</button>
         </div>
       </form>
-    </div>
+    </Modal>
   )
 }

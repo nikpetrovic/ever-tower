@@ -1,10 +1,9 @@
 import { createContext, useContext } from 'react'
-import type { Party, Person, PersonState, Status } from '../shared/types.ts'
+import { STATUS_TEXT } from '../shared/profile.ts'
+import type { Party, Person, PersonState } from '../shared/types.ts'
 
-export interface Directory { people: Person[]; states: PersonState[] }
-export const DirectoryContext = createContext<Directory>({ people: [], states: [] })
-
-export const STATUS_TEXT: Record<Status, string> = { working: 'Working', waiting: 'Waiting for you', idle: 'Idle', offline: 'Not running' }
+export interface Directory { people: Person[]; states: PersonState[]; openPerson: (id: string) => void }
+export const DirectoryContext = createContext<Directory>({ people: [], states: [], openPerson: () => {} })
 
 export function useParty(party: Party | null): { person: Person | undefined; name: string } {
   const { people } = useContext(DirectoryContext)
@@ -23,8 +22,14 @@ export function Face({ person, size }: { person: Person; size: number }) {
   )
 }
 
+/** A face that opens the person's profile. */
+export function PersonButton({ person, size }: { person: Person; size: number }) {
+  const { openPerson } = useContext(DirectoryContext)
+  return <button type="button" className="person" aria-label={`Open profile of ${person.name}`} onClick={() => openPerson(person.id)}><Face person={person} size={size} /></button>
+}
+
 export function PartyFace({ party, size }: { party: Party; size: number }) {
   const { person, name } = useParty(party)
-  if (person) return <Face person={person} size={size} />
+  if (person) return <PersonButton person={person} size={size} />
   return <span className="face stranger" style={{ width: size, height: size }} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
 }

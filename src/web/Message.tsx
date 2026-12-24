@@ -1,9 +1,8 @@
 import { memo } from 'react'
+import { formatTime } from '../shared/profile.ts'
 import type { Item } from '../shared/types.ts'
 import { MessageText } from './MessageText.tsx'
 import { PartyFace, useParty } from './people.tsx'
-
-const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 
 export function Tag({ item }: { item: Item }) {
   if (item.kind === 'update') return <span className="tag">Update</span>
@@ -14,7 +13,7 @@ export function Tag({ item }: { item: Item }) {
 }
 
 export function Time({ item }: { item: Item }) {
-  return item.dateOnly ? null : <time dateTime={item.at}>{clock.format(new Date(item.at))}</time>
+  return item.dateOnly ? null : <time dateTime={item.at}>{formatTime(item.at)}</time>
 }
 
 /** "worker" gets the console font; the repo or "update" gives the colour. */

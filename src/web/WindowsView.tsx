@@ -1,0 +1,27 @@
+import { selectItems } from '../shared/select.ts'
+import type { Filters } from '../shared/select.ts'
+import type { Conversation, Item, Person } from '../shared/types.ts'
+import { Message } from './Message.tsx'
+import { MessageList } from './MessageList.tsx'
+import { PersonButton } from './people.tsx'
+
+interface Props { conversations: Conversation[]; people: Person[]; items: Item[]; filters: Filters; filterKey: string; repos: string[] }
+
+/** One column per saved conversation, side by side. */
+export function WindowsView({ conversations, people, items, filters, filterKey, repos }: Props) {
+  const saved = conversations.filter((c) => c.members !== 'all')
+  return (
+    <div className="windows">
+      {saved.length === 0 && <p className="empty">No windows yet. Create a conversation to open one.</p>}
+      {saved.map((c) => (
+        <section key={c.id} className="window" aria-label={c.name}>
+          <header>
+            <h2>{c.name}</h2>
+            {people.filter((p) => c.members.includes(p.id)).map((p) => <PersonButton key={p.id} person={p} size={28} />)}
+          </header>
+          <MessageList key={filterKey} items={selectItems(items, c, filters)} render={(item) => <Message item={item} repos={repos} />} />
+        </section>
+      ))}
+    </div>
+  )
+}
