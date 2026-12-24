@@ -105,6 +105,14 @@ describe('server', () => {
     expect((await call('DELETE', '/api/conversations/everything')).statusCode).toBe(400)
     expect((await call('PATCH', '/api/conversations/everything', { name: 'x' })).statusCode).toBe(400)
   })
+  it('shows the picture of the user from the data folder', async () => {
+    const photo = async () => (await call('GET', '/api/state')).json<{ yourPhoto: string | null }>().yourPhoto
+    expect(await photo()).toBeNull()
+    writeFileSync(join(config.dataDir, 'photos', 'you.png'), png)
+    const url = await photo()
+    expect(url).toMatch(/^\/photos\/you\.png\?v=\d+$/)
+    expect((await call('GET', url!)).rawPayload).toEqual(png)
+  })
   it('renames a person and stores a photo', async () => {
     expect((await call('PATCH', '/api/people/news-worker', { name: 'Tom W News' })).json()).toMatchObject({ name: 'Tom W News' })
     expect((await call('PATCH', '/api/people/nobody', { name: 'x' })).statusCode).toBe(404)

@@ -87,6 +87,13 @@ describe('to you', () => {
     expect(notes()).toEqual(['Finished', 'Older', 'Newer'])
     expect(panel().getByText('Done (1)').closest('details')!.open).toBe(false)
   })
+  it('shows your own picture next to your messages, or a letter without one', () => {
+    const mine = () => [...document.querySelectorAll('.mine')].map((m) => m.querySelector('.face')!)
+    const { rerender } = show(reply('news-liaison', 'Do it'))
+    expect(mine().map((f) => f.textContent)).toEqual(['Y', 'Y'])
+    rerender(<Tower state={towerState({ items: [reply('news-liaison', 'Do it')], yourPhoto: '/photos/you.png?v=1' })} connected reload={async () => {}} />)
+    expect(mine().map((f) => f.querySelector('img')?.getAttribute('src'))).toEqual(['/photos/you.png?v=1', '/photos/you.png?v=1'])
+  })
   it('keeps your messages and the direct answers to them together', () => {
     const answer = { ...item({ from: 'news-liaison', to: { type: 'you' }, text: 'I agree' }), forYou: 'done' as const, at: '2026-01-02T10:02:00.000Z' }
     show({ ...reply('news-liaison', 'Do it'), at: '2026-01-02T10:01:00.000Z' }, answer)

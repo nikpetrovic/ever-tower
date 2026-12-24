@@ -74,6 +74,8 @@ export interface PersonState {
 export interface TowerState {
   people: Person[]
   states: PersonState[]
+  /** Address of the user's own picture. */
+  yourPhoto: string | null
   conversations: Conversation[]
   items: Item[]
   warnings: string[]

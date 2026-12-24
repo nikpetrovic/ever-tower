@@ -40,10 +40,10 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [target, setTarget] = useState<string | null>(null)
   const [profileId, setProfileId] = useState<string | null>(null)
 
-  const { people, states, conversations, items, warnings } = state
+  const { people, states, yourPhoto, conversations, items, warnings } = state
   const view = VIEWS.includes(storedView) ? storedView : 'List'
   const conversation = conversations.find((c) => c.id === currentId) ?? conversations[0]!
-  const directory = useMemo(() => ({ people, states, openPerson: setProfileId }), [people, states])
+  const directory = useMemo(() => ({ people, states, yourPhoto, openPerson: setProfileId }), [people, states, yourPhoto])
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
   const filters = useMemo(() => ({ kinds, onlyFrom }), [kinds, onlyFrom])
   const filterKey = `${[...kinds].join()} ${onlyFrom}`
