@@ -60,7 +60,7 @@ it('remembers the view and the conversation', async () => {
 it('names notes and updates in the lanes', async () => {
   show({ items: [{ ...noteToYou('admin-liaison'), at: '2026-01-02T09:00:00.000Z' }, update('news-worker', 'x')] })
   await click('Lanes')
-  expect(screen.getAllByRole('article').map((a) => a.querySelector('.who')!.textContent)).toEqual(['Robin L Admin left a note for you', 'Sam W News update'])
+  expect(screen.getAllByRole('article').map((a) => a.querySelector('.who')!.textContent!.trim())).toEqual(['Robin L Admin to you Note', 'Sam W News about their work Update'])
 })
 
 describe('profile', () => {

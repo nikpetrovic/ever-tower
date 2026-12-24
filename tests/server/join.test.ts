@@ -126,7 +126,7 @@ describe('notes', () => {
     joiner.applyNote('ever-news', { ...note, section: 'info', text: 'Started', edited: true }, at(6), false)
     expect(items()).toMatchObject([
       { kind: 'within', via: 'note', at: at(5), dateOnly: false, from: person('news-liaison'), to: { type: 'you' }, delivery: null, edited: false },
-      { from: person('news-liaison'), to: person('news-worker'), edited: true }])
+      { from: person('news-liaison'), to: person('news-worker'), edited: true, isInfo: true }])
   })
   it('uses the written date for notes that existed on the first run', () => {
     joiner.applyNote('ever-news', note, at(5), true)

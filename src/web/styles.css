@@ -72,7 +72,6 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .from { font-weight: 600; color: var(--name); }
 .to { color: var(--soft); }
 .tag { font-size: 13.5px; font-weight: 600; color: var(--soft); }
-.update .tag { color: #7a5600; }
 .tag.failed { color: #a3261b; }
 .text { max-width: 88ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message.worker, .hop.worker { box-shadow: inset 4px 0 var(--name); }
@@ -85,7 +84,17 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .line.code code { padding: 0; background: none; }
 .for-you.message, .for-you.hop, .to-you .for-you { box-shadow: inset 7px 0 #e07b00; }
 .for-you.hop { padding-left: 16px; }
-.for-you-tag { padding: 1px 9px; border-radius: 10px; background: #a84f00; color: #fff; font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+/* What needs the user is solid, everything else is soft. */
+.label { display: inline-flex; align-items: center; gap: 4px; margin-right: 5px; padding: 1px 9px 1px 7px; border-radius: 10px; font-size: 13.5px; font-weight: 600; line-height: 1.45; white-space: nowrap; vertical-align: middle; }
+.label svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.label-forYou { background: #a84f00; color: #fff; }
+.label-forYou svg { stroke-width: 1; }
+.label-urgent { background: #a3261b; color: #fff; }
+.label-question { background: #dfd7f7; color: #4a2f94; }
+.label-done { background: #cdebd3; color: #1c5e30; }
+.label-info { background: #cfe5f8; color: #17517f; }
+.label-update { background: #ffe39a; color: #654700; }
+.label-note, .label-editedNote, .label-replaced { background: #dde4ea; color: #43525f; }
 .body { max-width: 88ch; }
 .body-actions { display: flex; gap: 16px; }
 .body-actions button { color: var(--soft); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
@@ -176,7 +185,6 @@ blockquote { max-height: 30vh; margin: 14px 0; padding: 10px 14px; overflow: aut
 .agents b { font-weight: 600; }
 .agents select { max-width: 100%; margin: 6px 0 0 25px; padding: 4px 8px; border: 1px solid var(--strong-line); border-radius: 6px; }
 .actions .primary.urgent { background: #a3261b; }
-.urgent-tag { padding: 1px 9px; border-radius: 10px; background: #a3261b; color: #fff; font-size: 13.5px; font-weight: 600; }
 .tag-box { position: relative; }
 .tag-box ul { position: absolute; right: 0; bottom: calc(100% + 4px); left: 0; z-index: 5; max-height: 260px; margin: 0; padding: 4px; overflow: auto; border: 1px solid var(--strong-line); border-radius: 8px; background: #fff; box-shadow: 0 6px 20px #1b2f4226; list-style: none; }
 .tag-box li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }

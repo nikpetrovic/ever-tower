@@ -78,7 +78,7 @@ test('shows messages live, joins both copies, and offers all views', async ({ pa
   expect(await message.locator('.text').textContent()).toBe(text)
 
   inbox('# Inbox\n\n## Needs the user\n\n- 2026-01-01 First question\n- 2026-01-02 Second question\n')
-  await expect(messages.filter({ hasText: 'Second question' })).toContainText('Nora L News to you ★ For you', LIVE)
+  await expect(messages.filter({ hasText: 'Second question' })).toContainText('Nora L News to you For you', LIVE)
   await expect(page.getByRole('button', { name: 'To you (2)' })).toBeVisible()
   inbox('# Inbox\n\n## Needs the user\n\n- [done] 2026-01-01 First question\n- 2026-01-02 Second question\n')
   await expect(page.getByRole('button', { name: 'To you (1)' })).toBeVisible(LIVE)

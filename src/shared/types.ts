@@ -40,6 +40,8 @@ export interface Item {
   /** Null unless `via` is 'message'. */
   delivery: 'confirmed' | 'unconfirmed' | 'failed' | null
   edited: boolean
+  /** True for notes that are only for information. */
+  isInfo?: boolean
   /** For notes and answers to the user: still waiting, finished, or replaced by a newer version. Null for everything else. */
   forYou: 'open' | 'done' | 'replaced' | null
   /** Null unless the user wrote it in EverTower. */
