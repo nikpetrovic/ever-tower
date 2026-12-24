@@ -12,7 +12,7 @@ import { readNewLines } from './tail.ts'
 import { parseLine } from './transcript.ts'
 
 const FILES_EVERY_MS = 1000
-const STATUS_EVERY_MS = 5000
+const STATUS_EVERY_MS = 2000
 
 interface Deps { config: Config; store: Store; listAgents: () => Promise<string> }
 export type Collector = ReturnType<typeof createCollector>
@@ -135,7 +135,7 @@ export function createCollector({ config, store, listAgents }: Deps) {
         const sessions = parseAgents(await listAgents()).map((s) => ({ ...s, personId: joiner.personForSession(s.sessionId) }))
         const next = config.people.map((p): PersonState => {
           const own = sessions.filter((s) => s.personId === p.id && s.status !== 'offline')
-          return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name) }
+          return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles: own.map(({ name, status, attachId }) => ({ name, status, attachId })) }
         })
         troubles.delete('status')
         if (!isDeepStrictEqual(next, states)) {

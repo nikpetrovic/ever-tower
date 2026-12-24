@@ -55,10 +55,20 @@ export interface Conversation {
   updates: 'none' | 'with' | 'only'
 }
 
+/** An open session, and how the user gets to it. */
+export interface Console {
+  name: string
+  status: Status
+  /** For `claude attach`. Null for sessions in their own terminal window. */
+  attachId: string | null
+}
+
 export interface PersonState {
   personId: string
   status: Status
   sessions: string[]
+  /** The same sessions in the same order, with more details. */
+  consoles?: Console[]
 }
 
 export interface TowerState {
