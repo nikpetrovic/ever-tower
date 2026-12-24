@@ -5,6 +5,7 @@ import type { Item } from '../shared/types.ts'
 import { Composer } from './Composer.tsx'
 import { withAnswer, withOldMessage } from './draft.ts'
 import type { Draft } from './draft.ts'
+import { Labels } from './Labels.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
@@ -23,7 +24,7 @@ function Note({ item, actions }: { item: Item; actions: ReactNode }) {
         <span><b>{from.name}</b>{item.to?.type === 'person' && ` to ${to.name}`}</span>
         {!item.dateOnly && <time dateTime={item.at}>{formatTime(item.at)}</time>}
       </div>
-      {item.outgoing && <OutgoingState item={item} outgoing={item.outgoing} />}
+      {item.outgoing ? <OutgoingState item={item} outgoing={item.outgoing} /> : <div className="labels"><Labels item={item} /></div>}
       <MessageBody item={item} actions={actions} />
     </div>
   )

@@ -4,7 +4,8 @@ import type { Item, Party } from '../shared/types.ts'
 import { repoForPath } from './config.ts'
 import { HELPER_NAME } from './courier.ts'
 import type { Config } from './config.ts'
-import { isDone, parseInbox, start } from './inbox.ts'
+import { isDone } from '../shared/labels.ts'
+import { parseInbox, start } from './inbox.ts'
 import type { InboxNote } from './inbox.ts'
 import type { Facts, NoteRow, OutgoingRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
 import { shortUpdate } from './transcript.ts'
@@ -178,7 +179,7 @@ function noteItem(n: NoteRow, facts: Facts, settling: OutgoingRow[], d: Director
   return [{
     id: n.id, kind: 'within', via: 'note', at: n.at, dateOnly: n.dateOnly, from: { type: 'person', personId: author },
     to: isForUser ? { type: 'you' } : { type: 'person', personId: author === worker ? liaison : worker },
-    text: n.text, summary: null, delivery: null, edited: n.edited, forYou: isForUser ? (isAnswered ? 'done' : forYouState(n, facts.notes, current)) : null, outgoing: null,
+    text: n.text, summary: null, delivery: null, edited: n.edited, isInfo: n.section === 'info' && !isForUser, forYou: isForUser ? (isAnswered ? 'done' : forYouState(n, facts.notes, current)) : null, outgoing: null,
   }]
 }
 

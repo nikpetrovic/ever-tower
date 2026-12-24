@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Item, Outgoing } from '../shared/types.ts'
+import { LabelTag } from './Labels.tsx'
 
 const LATE_MS = 60_000
 const WORDS: Record<Outgoing['state'], string> = { sending: 'Sending…', sent: 'Sent, not read yet', read: 'Read', failed: 'Not sent.', unknown: 'Maybe not sent.' }
@@ -25,7 +26,7 @@ export function OutgoingState({ item, outgoing: { state, reason, urgent } }: { i
   const isWrong = state === 'failed' || state === 'unknown'
   return (
     <span>
-      {urgent && <><span className="urgent-tag">Urgent</span>{' '}</>}
+      {urgent && <><LabelTag label="urgent" />{' '}</>}
       <span className={isWrong ? 'tag failed' : 'tag'}>{words}{reason && `${/[.…]$/.test(words) ? '' : '.'} ${reason}`}</span>
     </span>
   )

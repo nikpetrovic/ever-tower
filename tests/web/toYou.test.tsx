@@ -31,10 +31,12 @@ describe('short messages', () => {
 })
 
 describe('to you', () => {
-  it('marks only open notes in the list', () => {
-    show(note('Open one', 'open'), note('Finished', 'done'), item())
-    expect(screen.getAllByRole('article').map((a) => a.classList.contains('for-you'))).toEqual([true, false, false])
-    expect(screen.getAllByText('★ For you')).toHaveLength(1)
+  it('marks open notes in the list and in the panel, and says why the others need nothing', () => {
+    show(note('Old version', 'replaced'), note('Open one', 'open'), note('Finished', 'done'), item())
+    expect(screen.getAllByRole('article').map((a) => a.classList.contains('for-you'))).toEqual([false, true, false, false])
+    const labels = (selector: string) => [...document.querySelectorAll(selector)].map((e) => [...e.querySelectorAll('.label')].map((l) => l.textContent))
+    expect(labels('article')).toEqual([['Replaced'], ['For you'], ['Done'], []])
+    expect(labels('.to-you .note')).toEqual([['Done'], ['For you']])
   })
   const notes = () => [...screen.getByRole('complementary', { name: 'To you' }).querySelectorAll('.note')].map((n) => n.querySelector('.text')!.textContent)
   it('reads like a chat, newest at the bottom, with finished notes folded away at the top', () => {
@@ -46,7 +48,7 @@ describe('to you', () => {
     const answer = { ...item({ from: 'news-liaison', to: { type: 'you' }, text: 'I agree' }), forYou: 'done' as const, at: '2026-01-02T10:02:00.000Z' }
     show({ ...reply('news-liaison', 'Do it'), at: '2026-01-02T10:01:00.000Z' }, answer)
     expect(notes()).toEqual(['Do it', 'I agree'])
-    expect(panel().queryByText(/^Done/)).toBeNull()
+    expect(panel().queryByText(/^Done \(/)).toBeNull()
   })
   it('follows the newest message until you scroll up', async () => {
     const items = [note('One', 'open')]

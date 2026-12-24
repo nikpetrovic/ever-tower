@@ -20,6 +20,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 
 - **List, Windows, Lanes:** three views of the same messages, switched at the top right.
 - **To you:** a panel with everything the agents need from you. The same notes are marked in orange in the list.
+- **Labels:** icons and colours show what a message is: for you, question, done, replaced by a newer version, information, note or update.
 - **Answering:** click "Answer" on a note, or type `@` in the panel to choose one or more agents. Enter sends, and Shift+Enter starts a new line. You see whether each agent has read it. An agent that isn't running can't get messages.
 - **Urgent:** asks the agents you tick to stop. You see the exact text and every running agent first, and nothing is sent before you confirm.
 - **Show all:** long messages show a short summary first; this opens the exact text.

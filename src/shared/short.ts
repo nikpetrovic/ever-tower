@@ -40,11 +40,17 @@ export function noteText({ via, text, at }: Item): string {
   return via === 'note' && text.startsWith(`${date} `) ? text.slice(date.length).trimStart() : text
 }
 
+const withoutStart = (text: string) => text.replace(/^\[done[^\]]*\]\s*/i, '').replace(/^\d{4}-\d{2}-\d{2}\s*/, '')
+const firstSentence = (text: string) => [...sentences.segment(text)][0]?.segment ?? ''
+
+/** What a message is about: like `shortText`, but never cut, and the whole text when that is short. */
+export const gist = (item: Item): string =>
+  item.text.length <= SHORT_LENGTH ? noteText(item) : item.summary || firstSentence(withoutStart(item.text))
+
 /** One line to show instead of a long text: its author's own summary, or else its first sentence. Null when the whole text is short. */
 export function shortText({ kind, text, summary }: Item): string | null {
   if (kind === 'update' || text.length <= SHORT_LENGTH) return null
   if (summary) return summary
-  const plain = text.replace(/^\[done[^\]]*\]\s*/i, '').replace(/^\d{4}-\d{2}-\d{2}\s*/, '')
-  const [first] = sentences.segment(plain)
-  return shorten(plain, SHORT_LENGTH, first?.segment.length)
+  const plain = withoutStart(text)
+  return shorten(plain, SHORT_LENGTH, firstSentence(plain).length)
 }

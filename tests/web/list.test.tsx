@@ -30,7 +30,7 @@ describe('list', () => {
   it('names sender and recipient', () => {
     show({ items: [item(), noteToYou('news-liaison'), item({ from: { type: 'outside', name: 'Tower work' } })] })
     expect(messages().map((m) => m.querySelector('.who')!.textContent.trim())).toEqual([
-      'Robin L Admin to Nora L News', 'Nora L News to you (note)', 'Tower work to Nora L News'])
+      'Robin L Admin to Nora L News', 'Nora L News to you Note', 'Tower work to Nora L News'])
   })
   it('marks messages of workers, so that they can look slightly different', () => {
     show({ items: [item({ from: 'admin-worker' }), item()] })
@@ -38,7 +38,7 @@ describe('list', () => {
   })
   it('labels edited notes, updates, and unconfirmed or failed messages', () => {
     show({ items: [{ ...noteToYou('news-liaison'), edited: true }, update('admin-worker', 'Built'), item({ delivery: 'unconfirmed' }), item({ delivery: 'failed' })] })
-    expect(messages().map((m) => m.querySelector('.tag')?.textContent.trim())).toEqual(['(edited note)', 'Update', 'Delivery not confirmed', 'Not delivered'])
+    expect(messages().map((m) => m.querySelector('.label, .tag')?.textContent)).toEqual(['Edited note', 'Update', 'Delivery not confirmed', 'Not delivered'])
   })
   it('hides a secret until it is clicked', async () => {
     show({ items: [item({ text: 'use password=hunter2secret now' })] })

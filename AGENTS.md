@@ -19,7 +19,7 @@ A local live dashboard of AI agent sessions and the messages between them. The u
 ## Layout
 
 - `src/server/`: `tail` (new lines of a file) → `transcript` and `inbox` (parse) → `store` (SQLite, raw facts) → `join` (one item per message) → `collector` (polls files and status) → `http` (page, API, live events). `outbox` saves and sends the user's messages, and `courier` runs the helper session that delivers them. `main` starts it.
-- `src/shared/`: types, and pure logic used by the page (`select`, `mask`, `profile`, `short`, `tags`).
+- `src/shared/`: types, and pure logic used by the page (`select`, `mask`, `profile`, `short`, `tags`, `labels`).
 - `src/web/`: the React page. Photos are in `src/web/public/faces/`.
 - Claude Code's transcript format is internal and can change. Everything that knows it is in `transcript.ts`, `status.ts` and `courier.ts`. Unknown records are skipped; broken ones become a warning on the page.
 

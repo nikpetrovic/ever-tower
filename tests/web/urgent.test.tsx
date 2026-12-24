@@ -99,6 +99,6 @@ describe('urgent messages', () => {
   })
   it('are marked in the list and the panel', () => {
     show([reply('news-liaison', 'Stop', { urgent: true })])
-    expect(screen.getAllByText('Urgent', { selector: '.urgent-tag' })).toHaveLength(2)
+    expect(screen.getAllByText('Urgent', { selector: '.label' })).toHaveLength(2)
   })
 })
