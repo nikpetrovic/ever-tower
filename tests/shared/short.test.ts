@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { shortText } from '../../src/shared/short.ts'
+import { findSecrets } from '../../src/shared/mask.ts'
+import { shorten, shortText } from '../../src/shared/short.ts'
 import { item, noteToYou, update } from '../items.ts'
 
 const long = `${'word '.repeat(60)}end.`
@@ -24,5 +25,20 @@ describe('shortText', () => {
   it('never cuts through a secret', () => {
     const secret = `ghp_${'a1B2'.repeat(9)}`
     expect(shortText(noteToYou('news-liaison', `${'x'.repeat(100)} ${'y'.repeat(30)} ${secret} ${long}`))).not.toContain('ghp_')
+  })
+  it('leaves a text within the limit exactly as it is', () => {
+    expect(shorten('One ` mark  only', 80)).toBe('One ` mark  only')
+  })
+  it.each([
+    ['a sentence end inside a web password', `See postgres://u:abcd1234!Efgh5678@host/db ${long}`, 'abcd1234'],
+    ['a sentence end inside a quoted password', `Use password: "abc 12345. Next 678" ${long}`, '12345'],
+    ['the length limit inside a quoted password', `${'x'.repeat(130)} password: "abc1234567 def 890 ghi" ${long}`, 'abc1234567'],
+    ['the length limit just before the closing quote', `${'x'.repeat(137)} password: "ab 1234567" ${long}`, '1234567'],
+    ['a code mark inside a password', `${'x'.repeat(120)} password: "ab12345 \`cd 678 efghi jkl mno pqr" ${long}`, 'ab12345'],
+  ])('leaves no readable part of a secret: %s', (_, text, part) => {
+    const short = shortText(noteToYou('news-liaison', text))!
+    const visible = findSecrets(short).toReversed().reduce((t, r) => t.slice(0, r.start) + t.slice(r.end), short)
+    expect(findSecrets(text).length).toBeGreaterThan(0)
+    expect(visible).not.toContain(part)
   })
 })
