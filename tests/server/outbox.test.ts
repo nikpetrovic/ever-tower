@@ -1,0 +1,86 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SendOutcome } from '../../src/server/courier.ts'
+import { createOutbox } from '../../src/server/outbox.ts'
+import type { NewMessage } from '../../src/server/outbox.ts'
+import { openStore } from '../../src/server/store.ts'
+import type { Store } from '../../src/server/store.ts'
+import type { PersonState } from '../../src/shared/types.ts'
+import { testConfig } from '../config.ts'
+
+const ok: SendOutcome = { ok: true, msgId: 'm1', exact: true }
+const running = (personId: string, ...sessions: string[]): PersonState => ({ personId, status: sessions.length ? 'idle' : 'offline', sessions })
+const liaison = { personId: 'news-liaison', session: 'ever-news-liaison' }
+const worker = { personId: 'news-worker', session: 'Build widgets' }
+const message = (o: Partial<NewMessage> = {}): NewMessage => ({ id: 'a', to: [liaison], text: 'Yes', urgent: false, answers: null, ...o })
+
+let store: Store
+const states = [running('news-liaison', 'ever-news-liaison'), running('news-worker', 'Build widgets', 'Same', 'Same'), running('admin-worker')]
+const onChange = vi.fn()
+const outboxWith = (courier: (to: string, text: string) => Promise<SendOutcome>) => createOutbox({ store, courier, states: () => states, onChange })
+const rows = () => store.facts().outgoing
+beforeEach(() => { store = openStore(':memory:', testConfig); onChange.mockClear() })
+
+describe('outbox', () => {
+  it('saves the message first and records the result afterwards', async () => {
+    let finish!: (o: SendOutcome) => void
+    const sending = outboxWith(() => new Promise((done) => { finish = done })).send(message({ answers: 'note1' }))
+    expect(rows()).toMatchObject([{ id: 'a:news-liaison', to: 'news-liaison', text: 'Yes', answers: 'note1', state: 'sending' }])
+    expect(onChange).toHaveBeenCalledTimes(1)
+    finish(ok)
+    await sending
+    expect(rows()).toMatchObject([{ state: 'sent', msgId: 'm1', reason: null }])
+    expect(onChange).toHaveBeenCalledTimes(2)
+  })
+  it('sends to everyone at the same time, and one failure does not stop the others', async () => {
+    const courier = vi.fn(async (to: string): Promise<SendOutcome> => {
+      if (to === 'Build widgets') throw new Error('broken')
+      return ok
+    })
+    await outboxWith(courier).send(message({ to: [worker, liaison] }))
+    expect(courier.mock.calls.map(([to]) => to)).toEqual(['Build widgets', 'ever-news-liaison'])
+    expect(rows().map((r) => [r.to, r.state, r.reason])).toEqual([['news-worker', 'unknown', 'broken'], ['news-liaison', 'sent', null]])
+  })
+  it('sends the same message once, however often it is asked', async () => {
+    const courier = vi.fn(async () => ok)
+    const outbox = outboxWith(courier)
+    await Promise.all([outbox.send(message()), outbox.send(message())])
+    await outbox.send(message())
+    expect(courier).toHaveBeenCalledTimes(1)
+  })
+  it('accepts a repeated request even when the agent has closed since', async () => {
+    const outbox = outboxWith(async () => ok)
+    await outbox.send(message())
+    states[0] = running('news-liaison')
+    await expect(outbox.send(message())).resolves.toBeUndefined()
+    states[0] = running('news-liaison', 'ever-news-liaison')
+  })
+  it('settles what was being sent when EverTower stopped', () => {
+    store.addOutgoing({ id: 'old', at: '2026-01-02T10:00:00.000Z', to: 'news-liaison', text: 'x', urgent: false, answers: null, state: 'sending', reason: null, msgId: null })
+    outboxWith(async () => ok)
+    expect(rows()).toMatchObject([{ state: 'unknown' }])
+  })
+  it('puts URGENT in front of an urgent message, and keeps the text as it was typed', async () => {
+    const courier = vi.fn(async () => ok)
+    await outboxWith(courier).send(message({ text: 'Stop  now', urgent: true }))
+    expect(courier).toHaveBeenCalledWith('ever-news-liaison', 'URGENT\nStop  now')
+    expect(rows()).toMatchObject([{ text: 'Stop  now', urgent: true }])
+  })
+  it.each<[SendOutcome, string, string | null]>([
+    [{ ok: false, reason: 'This agent is not running.', unknown: false }, 'failed', 'This agent is not running.'],
+    [{ ok: false, reason: 'Cut off.', unknown: true }, 'unknown', 'Cut off.'],
+    [{ ok: true, msgId: 'm1', exact: false }, 'sent', 'The helper changed something while sending. Check in the agent’s terminal what arrived.'],
+  ])('records %o', async (outcome, state, reason) => {
+    await outboxWith(async () => outcome).send(message())
+    expect(rows()).toMatchObject([{ state, reason }])
+  })
+  it.each([
+    ['is not running', { personId: 'admin-worker', session: 'Fix login' }, /not running/],
+    ['has another session now', { personId: 'news-liaison', session: 'old name' }, /not running/],
+    ['has two sessions with one name', { personId: 'news-worker', session: 'Same' }, /\/rename/],
+  ])('sends nothing to anyone when one receiver %s', (_, receiver, reason) => {
+    const courier = vi.fn(async () => ok)
+    expect(() => outboxWith(courier).send(message({ to: [liaison, receiver] }))).toThrow(reason)
+    expect(courier).not.toHaveBeenCalled()
+    expect(rows()).toEqual([])
+  })
+})

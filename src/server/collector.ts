@@ -110,6 +110,11 @@ export function createCollector({ config, store, listAgents }: Deps) {
     })
   }
 
+  const showChanges = () => guarded('items', "Can't update the messages", () => {
+    const { changed, removed } = joiner.flush()
+    if (changed.length || removed.length) emit({ type: 'items', items: changed, removed })
+  })
+
   const collector = {
     /** Reads everything that is new in the transcripts and inboxes. */
     tick(): void {
@@ -117,11 +122,13 @@ export function createCollector({ config, store, listAgents }: Deps) {
         for (const file of transcripts()) guarded(file, `Can't read ${basename(file)}`, () => readTranscript(file))
       })
       for (const repo of config.repos) guarded(`inbox ${repo.name}`, `Can't read the ${repo.name} inbox`, () => readInbox(repo))
-      guarded('items', "Can't update the messages", () => {
-        const { changed, removed } = joiner.flush()
-        if (changed.length || removed.length) emit({ type: 'items', items: changed, removed })
-      })
+      showChanges()
       emitWarnings()
+    },
+    /** Shows a message from the user, or its new state, without waiting for the next round. */
+    outgoingChanged(): void {
+      joiner.outgoingChanged()
+      showChanges()
     },
     async refreshStates(): Promise<void> {
       try {
