@@ -101,6 +101,25 @@ test('shows messages live, joins both copies, and offers all views', async ({ pa
   expect(foreign).toEqual([])
 })
 
+test('the panel can be made wider with the mouse, and keeps its width', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`http://localhost:${port}`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  const width = async () => Math.round((await panel.boundingBox())!.width)
+  expect(await width()).toBe(340)
+  await page.mouse.move(1100, 300)
+  await page.mouse.down()
+  await page.mouse.move(950, 320, { steps: 5 })
+  await page.mouse.up()
+  await page.mouse.move(700, 300)
+  expect(await width()).toBe(490)
+  await page.reload()
+  await expect(panel).toBeVisible()
+  expect(await width()).toBe(490)
+  await page.setViewportSize({ width: 1000, height: 900 })
+  expect(await width()).toBe(340)
+})
+
 test('comes back by itself after a restart, with what was missed', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   await expect(page.getByRole('article')).toHaveCount(1)
