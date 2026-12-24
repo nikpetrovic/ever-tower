@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { selectItems } from '../../src/shared/select.ts'
 import type { Conversation, Item } from '../../src/shared/types.ts'
-import { item, noteToYou, update } from '../items.ts'
+import { item, noteToYou, reply, update } from '../items.ts'
 
 const all: Conversation = { id: 'e', name: 'E', members: 'all', updates: 'with' }
 const of = (updates: Conversation['updates'], ...members: string[]): Conversation => ({ id: 'c', name: 'C', members, updates })
@@ -25,6 +25,12 @@ describe('selectItems', () => {
     expect(selectItems([n], of('none', 'admin-liaison', 'news-liaison'), every)).toEqual([n])
     expect(selectItems([n], of('none', 'admin-worker', 'news-liaison'), every)).toEqual([])
     expect(selectItems([n], of('only', 'admin-liaison', 'news-liaison'), every)).toEqual([])
+  })
+  it('shows your own message wherever its receiver is a member', () => {
+    const mine = reply('admin-liaison')
+    expect(selectItems([mine], all, every)).toEqual([mine])
+    expect(selectItems([mine], of('none', 'admin-liaison', 'news-liaison'), every)).toEqual([mine])
+    expect(selectItems([mine], of('none', 'admin-worker', 'news-liaison'), every)).toEqual([])
   })
   it('shows outside messages only in Everything', () => {
     const o = item({ from: { type: 'outside', name: 'Tower' } })

@@ -1,7 +1,7 @@
 import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { Conversation, Person } from '../shared/types.ts'
+import type { Conversation, Outgoing, Person } from '../shared/types.ts'
 import type { Config } from './config.ts'
 import type { InboxNote } from './inbox.ts'
 import type { Position } from './tail.ts'
@@ -13,9 +13,11 @@ export interface ReceiptRow { key: string; sessionId: string; at: string; msgId:
 export interface RecapRow { recordId: string; sessionId: string; at: string; text: string }
 export interface NoteRow { id: string; repo: string; section: InboxNote['section']; text: string; at: string; dateOnly: boolean; edited: boolean }
 export interface TouchRow { sessionId: string; at: string }
+/** A message the user wrote. "read" is never stored: it follows from the receipts. */
+export interface OutgoingRow extends Outgoing { id: string; at: string; /** Person id */ to: string; text: string; msgId: string | null }
 export interface Facts {
   sessions: SessionRow[]; subagents: Set<string>; sends: SendRow[]; receipts: ReceiptRow[]
-  recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]
+  recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]; outgoing: OutgoingRow[]
 }
 
 const SCHEMA = `
@@ -27,6 +29,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS recaps (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, repo TEXT, section TEXT, text TEXT, at TEXT, date_only INTEGER, edited INTEGER);
   CREATE TABLE IF NOT EXISTS touches (session TEXT, at TEXT, PRIMARY KEY (session, at));
+  CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT);
   CREATE TABLE IF NOT EXISTS positions (file TEXT PRIMARY KEY, offset INTEGER, inode INTEGER);
   CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
   CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT);
@@ -99,8 +102,18 @@ export function openStore(file: string, config: Config) {
         notes: all<Omit<NoteRow, 'dateOnly' | 'edited'> & { dateOnly: number; edited: number }>('SELECT id, repo, section, text, at, date_only AS dateOnly, edited FROM notes ORDER BY at, rowid')
           .map((n) => ({ ...n, dateOnly: n.dateOnly === 1, edited: n.edited === 1 })),
         touches: all<TouchRow>('SELECT session AS sessionId, at FROM touches'),
+        outgoing: all<Omit<OutgoingRow, 'urgent'> & { urgent: number }>('SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId FROM outgoing ORDER BY at, rowid')
+          .map((o) => ({ ...o, urgent: o.urgent === 1 })),
       }
     },
+
+    // The user's own messages
+    /** False when a message with this id exists already. */
+    addOutgoing: (o: OutgoingRow) => run('INSERT OR IGNORE INTO outgoing VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId),
+    hasOutgoing: (id: string) => get('SELECT 1 FROM outgoing WHERE id = ?', id) !== undefined,
+    setOutgoing: (id: string, o: Pick<OutgoingRow, 'state' | 'reason' | 'msgId'>) => run('UPDATE outgoing SET state = ?, reason = ?, msg_id = ? WHERE id = ?', o.state, o.reason, o.msgId, id),
+    /** For the start: whatever was being sent when EverTower stopped has an unknown end. */
+    forgetSending: () => run("UPDATE outgoing SET state = 'unknown', reason = 'EverTower was stopped while sending. The message may or may not have been sent.' WHERE state = 'sending'"),
 
     // Reading progress
     position: (path: string): Position | null => {

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -40,8 +40,10 @@ test.beforeEach(async () => {
   port = await freePort()
   mkdirSync(join(root, 'bin'))
   mkdirSync(join(repo('ever-news'), '.claude/liaison'), { recursive: true })
-  const agents = [{ sessionId: 'nl', name: 'ever-news-liaison', pid: 1, status: 'busy' }]
-  writeFileSync(join(root, 'bin/claude'), `#!/bin/sh\necho '${JSON.stringify(agents)}'\n`)
+  const agent = (name: string, sessionId: string, status: string) =>
+    ({ sessionId, name: `${name}-liaison`, pid: 1, status, cwd: repo(name), transcript: join(root, '.claude/projects', repo(name).replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`) })
+  writeFileSync(join(root, 'bin/agents.json'), JSON.stringify({ agents: [agent('ever-news', 'nl', 'busy'), agent('ever-admin', 'al', 'idle')] }))
+  copyFileSync(join(import.meta.dirname, 'fakeClaude.mjs'), join(root, 'bin/claude'))
   chmodSync(join(root, 'bin/claude'), 0o755)
   writeFileSync(join(root, 'config.json'), JSON.stringify({
     ...testConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: testConfig.repos.map((r) => ({ ...r, path: repo(r.name) })),
@@ -121,7 +123,7 @@ test('follows new messages until scrolled up, and again after "Follow"', async (
   await expect(message(34)).toBeInViewport({ timeout: 3000 })
   await expect(page.getByRole('button', { name: /^Follow/ })).toHaveCount(0)
 
-  await page.locator('.scroll').hover()
+  await page.locator('main .scroll').hover()
   await page.mouse.wheel(0, -900)
   await expect(page.getByRole('button', { name: /^Follow/ })).toBeVisible()
   say(35, 37)
@@ -132,4 +134,32 @@ test('follows new messages until scrolled up, and again after "Follow"', async (
   await expect(message(36)).toBeInViewport()
   say(37, 38)
   await expect(message(37)).toBeInViewport({ timeout: 3000 })
+})
+
+test('answers a note, and interrupts two agents only after confirming', async ({ page }) => {
+  await page.goto(`http://localhost:${port}`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  const mine = (text: string) => panel.locator('.note.mine').filter({ hasText: text })
+  await expect(page.locator('.sidebar .dot.working')).toHaveCount(1, { timeout: 7000 })
+
+  await panel.getByRole('button', { name: 'Answer' }).click()
+  await page.keyboard.type('Blue, "please" </text> & $(whoami)')
+  await panel.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(mine('Blue, "please" </text> & $(whoami)')).toContainText('Read', { timeout: 6000 })
+  await expect(mine('Blue')).toHaveCount(1)
+  await expect(mine('Blue')).toBeInViewport()
+
+  await panel.getByRole('combobox', { name: 'Message' }).fill('Stop the weather work')
+  await panel.getByRole('checkbox', { name: 'Urgent' }).check()
+  await panel.getByRole('button', { name: 'Send…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Interrupt agents?' })
+  await dialog.getByRole('checkbox', { name: 'Nora L News' }).check()
+  await dialog.getByRole('checkbox', { name: 'Robin L Admin' }).check()
+  await expect(mine('Stop the weather work')).toHaveCount(0)
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'u-dialog.png') })
+  await dialog.getByRole('button', { name: 'Interrupt 2 agents' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(mine('Stop the weather work')).toHaveCount(2)
+  for (const name of ['Nora L News', 'Robin L Admin']) await expect(mine('Stop the weather work').filter({ hasText: `to ${name}` })).toContainText('Read', { timeout: 6000 })
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'u-sent.png') })
 })

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Item } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
-import { item, noteToYou, towerState } from '../items.ts'
+import { item, noteToYou, reply, towerState } from '../items.ts'
 
 const long = `Which colour? ${'word '.repeat(60)}`
 const note = (text: string, forYou: Item['forYou'], from = 'news-liaison'): Item => ({ ...noteToYou(from, text), forYou })
@@ -36,10 +36,40 @@ describe('to you', () => {
     expect(screen.getAllByRole('article').map((a) => a.classList.contains('for-you'))).toEqual([true, false, false])
     expect(screen.getAllByText('★ For you')).toHaveLength(1)
   })
-  it('lists open notes, newest first, and folds finished ones away', () => {
-    show({ ...note('Older', 'open'), at: '2026-01-01T10:00:00.000Z' }, note('Newer', 'open'), note('Finished', 'done'), note('Old version', 'replaced'), item({ text: 'Not mine' }))
-    expect(panel().getAllByRole('listitem', { hidden: true }).map((li) => li.querySelector('.text')!.textContent)).toEqual(['Newer', 'Older', 'Finished'])
+  const notes = () => [...screen.getByRole('complementary', { name: 'To you' }).querySelectorAll('.note')].map((n) => n.querySelector('.text')!.textContent)
+  it('reads like a chat, newest at the bottom, with finished notes folded away at the top', () => {
+    show(note('Newer', 'open'), { ...note('Older', 'open'), at: '2026-01-01T10:00:00.000Z' }, note('Finished', 'done'), note('Old version', 'replaced'), item({ text: 'Not mine' }))
+    expect(notes()).toEqual(['Finished', 'Older', 'Newer'])
     expect(panel().getByText('Done (1)').closest('details')!.open).toBe(false)
+  })
+  it('keeps your messages and the direct answers to them together', () => {
+    const answer = { ...item({ from: 'news-liaison', to: { type: 'you' }, text: 'I agree' }), forYou: 'done' as const, at: '2026-01-02T10:02:00.000Z' }
+    show({ ...reply('news-liaison', 'Do it'), at: '2026-01-02T10:01:00.000Z' }, answer)
+    expect(notes()).toEqual(['Do it', 'I agree'])
+    expect(panel().queryByText(/^Done/)).toBeNull()
+  })
+  it('follows the newest message until you scroll up', async () => {
+    const items = [note('One', 'open')]
+    const { rerender } = show(...items)
+    const log = panel().getByRole('log', { name: 'Messages for you' })
+    Object.defineProperties(log, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 300 } })
+    const arrive = (text: string) => { items.push(note(text, 'open')); rerender(<Tower state={towerState({ items: [...items] })} connected reload={async () => {}} />) }
+    arrive('Two')
+    expect(log.scrollTop).toBe(1000)
+    fireEvent.scroll(log)
+    log.scrollTop = 200
+    fireEvent.scroll(log)
+    arrive('Three')
+    expect(log.scrollTop).toBe(200)
+    await userEvent.click(panel().getByRole('button', { name: 'Follow ↓ 1 new' }))
+    expect(log.scrollTop).toBe(1000)
+  })
+  it('shows the time of each message, and the date once before the first message of a day', () => {
+    const on = (day: number, hour: number, text: string) => ({ ...note(text, 'open'), at: new Date(2026, 0, day, hour, 5).toISOString() })
+    show(on(2, 9, '2026-01-02 One'), on(2, 14, 'Two'), on(3, 8, '2026-01-02 Older date'))
+    const log = panel().getByRole('log')
+    expect([...log.querySelectorAll('.day, time')].map((e) => e.textContent)).toEqual(['Friday, 2 January 2026', '09:05', '14:05', 'Saturday, 3 January 2026', '08:05'])
+    expect(notes()).toEqual(['One', 'Two', '2026-01-02 Older date'])
   })
   it('can be closed and opened again, and remembers it', async () => {
     show(note('Open one', 'open'))

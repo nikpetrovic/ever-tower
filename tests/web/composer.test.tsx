@@ -1,0 +1,223 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { userEvent } from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Item, PersonState } from '../../src/shared/types.ts'
+import { Tower } from '../../src/web/App.tsx'
+import { testConfig } from '../config.ts'
+import { noteToYou, reply, towerState } from '../items.ts'
+
+const states: PersonState[] = [
+  { personId: 'admin-worker', status: 'offline', sessions: [] },
+  { personId: 'admin-liaison', status: 'idle', sessions: ['ever-admin-liaison'] },
+  { personId: 'news-liaison', status: 'working', sessions: ['ever-news-liaison'] },
+  { personId: 'news-worker', status: 'idle', sessions: ['Build widgets', 'Fix rain'] },
+]
+const question = { ...noteToYou('news-liaison', 'Pick a colour.'), id: 'note1', forYou: 'open' as const }
+const tower = (items: Item[], now = states) => <Tower state={towerState({ items, states: now })} connected reload={async () => {}} />
+const show = (...items: Item[]) => render(tower(items))
+const panel = () => within(screen.getByRole('complementary', { name: 'To you' }))
+const box = () => panel().getByRole<HTMLTextAreaElement>('combobox', { name: 'Message' })
+const sendButton = () => panel().getByRole<HTMLButtonElement>('button', { name: 'Send' })
+const click = (name: string | RegExp) => userEvent.click(panel().getByRole('button', { name }))
+const options = () => panel().queryAllByRole('option').map((o) => o.getAttribute('aria-label'))
+const fetched = vi.fn<typeof fetch>()
+const body = (n = 0) => JSON.parse(String(fetched.mock.calls[n]![1]!.body))
+
+beforeEach(() => { localStorage.clear(); fetched.mockReset().mockImplementation(async () => new Response(null, { status: 202 })); vi.stubGlobal('fetch', fetched) })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+describe('tagging', () => {
+  it('offers everyone after "@", with keyboard and mouse', async () => {
+    show()
+    await userEvent.type(box(), '@')
+    expect(options()).toEqual(testConfig.people.map((p) => p.name))
+    await userEvent.keyboard('l')
+    expect(options()).toEqual(['Robin L Admin', 'Nora L News'])
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    expect(box().value).toBe('@Nora L News ')
+    expect(options()).toEqual([])
+    await userEvent.keyboard('and @rob')
+    await userEvent.click(panel().getByRole('option', { name: 'Robin L Admin' }))
+    expect(box().value).toBe('@Nora L News and @Robin L Admin ')
+    expect(document.activeElement).toBe(box())
+  })
+  it('closes the list with Escape, and stays away from e-mail addresses', async () => {
+    show()
+    await userEvent.type(box(), 'a@b')
+    expect(options()).toEqual([])
+    await userEvent.type(box(), ' @')
+    await userEvent.keyboard('{Escape}')
+    expect(options()).toEqual([])
+    expect(box().value).toBe('a@b @')
+  })
+})
+
+describe('sending', () => {
+  it('sends exactly what was typed to everyone tagged', async () => {
+    show()
+    expect(sendButton().disabled).toBe(true)
+    await userEvent.type(box(), 'Hello')
+    expect(sendButton().disabled).toBe(true)
+    await userEvent.type(box(), ' @nora{Enter} and @robin{Enter}')
+    await click('Send')
+    expect(fetched.mock.calls[0]![0]).toBe('/api/messages')
+    expect(body()).toEqual({
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/), text: 'Hello @Nora L News  and @Robin L Admin ', urgent: false, answers: null,
+      to: [{ personId: 'admin-liaison', session: 'ever-admin-liaison' }, { personId: 'news-liaison', session: 'ever-news-liaison' }],
+    })
+    expect(box().value).toBe('')
+  })
+  it('answers a note: its author gets it, with the beginning of the note', async () => {
+    show(question)
+    await click('Answer')
+    expect(box().value).toBe('> Pick a colour.\n\n')
+    expect(document.activeElement).toBe(box())
+    expect(sendButton().disabled).toBe(true)
+    await userEvent.keyboard('Blue')
+    await click('Send')
+    expect(body()).toMatchObject({ text: '> Pick a colour.\n\nBlue', answers: 'note1', to: [{ personId: 'news-liaison' }] })
+  })
+  it('takes tags only from what you type, never from the quoted note', async () => {
+    const receivers = () => within(panel().getByRole('list', { name: 'Receivers' })).getAllByRole('listitem').map((li) => li.querySelector('span')!.textContent)
+    show({ ...question, text: 'Ask @Robin L Admin at a@b.example about it.' })
+    await click('Answer')
+    expect(box().value).toBe('> Ask Robin L Admin at a@b.example about it.\n\n')
+    expect(receivers()).toEqual(['Nora L News'])
+    await userEvent.keyboard('@rob{Enter}')
+    expect(receivers()).toEqual(['Robin L Admin', 'Nora L News'])
+  })
+  it('keeps what was typed when Answer is clicked, and can drop the answer again', async () => {
+    show(question)
+    await userEvent.type(box(), 'Blue')
+    await click('Answer')
+    expect(box().value).toBe('> Pick a colour.\n\nBlue')
+    await click('Don’t answer Nora L News')
+    expect(sendButton().disabled).toBe(true)
+  })
+  it('does not send to someone who is not running, and says so', async () => {
+    show()
+    await userEvent.type(box(), '@alex{Enter}hello')
+    expect(panel().getByText('Alex W Admin is not running.')).toBeTruthy()
+    expect(sendButton().disabled).toBe(true)
+  })
+  it('asks which session when a person has two', async () => {
+    show()
+    await userEvent.type(box(), '@sam{Enter}hello')
+    expect(sendButton().disabled).toBe(true)
+    await userEvent.selectOptions(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
+    await click('Send')
+    expect(body().to).toEqual([{ personId: 'news-worker', session: 'Fix rain' }])
+  })
+  it('never switches to another session when the chosen one closes', async () => {
+    const { rerender } = show()
+    await userEvent.type(box(), '@sam{Enter}hello')
+    await userEvent.selectOptions(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
+    rerender(tower([], states.map((s) => (s.personId === 'news-worker' ? { ...s, sessions: ['Build widgets'] } : s))))
+    expect(sendButton().disabled).toBe(true)
+    expect(panel().getByText('“Fix rain” is closed. Choose another session.')).toBeTruthy()
+    await userEvent.selectOptions(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Build widgets')
+    await click('Send')
+    expect(body().to).toEqual([{ personId: 'news-worker', session: 'Build widgets' }])
+  })
+  it('does not take a double click for a yes to sending a password', async () => {
+    show()
+    await userEvent.type(box(), '@nora{Enter}password: abc12345678')
+    await userEvent.dblClick(sendButton())
+    expect(fetched).not.toHaveBeenCalled()
+    expect(panel().getByRole('button', { name: 'Send anyway' })).toBeTruthy()
+  })
+  it('keeps what is typed while the message is on its way', async () => {
+    let finish!: (r: Response) => void
+    fetched.mockImplementation(() => new Promise((done) => { finish = done }))
+    show()
+    await userEvent.type(box(), '@nora{Enter}hello')
+    await click('Send')
+    await userEvent.type(box(), ' more')
+    await act(async () => finish(new Response(null, { status: 202 })))
+    expect(box().value).toBe('@Nora L News hello more')
+  })
+  it('does not send twice when tried again after opening a profile', async () => {
+    fetched.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    show(question)
+    await userEvent.type(box(), '@nora{Enter}hello')
+    await click('Send')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Open profile of Nora L News' })[0]!)
+    await userEvent.click(within(screen.getByRole('complementary', { name: 'Profile of Nora L News' })).getByRole('button', { name: 'Close' }))
+    await click('Send')
+    expect(body(1).id).toBe(body(0).id)
+  })
+  it('asks before sending something that looks like a password', async () => {
+    show()
+    await userEvent.type(box(), '@nora{Enter}password: abc12345678')
+    await click('Send')
+    expect(fetched).not.toHaveBeenCalled()
+    expect(panel().getByText(/looks like it contains a password or key/)).toBeTruthy()
+    await click('Send anyway')
+    expect(fetched).toHaveBeenCalledTimes(1)
+  })
+  it('keeps the text when sending fails, and does not send twice when tried again', async () => {
+    fetched.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    show()
+    await userEvent.type(box(), '@nora{Enter}hello')
+    await click('Send')
+    expect(panel().getByRole('alert').textContent).toMatch(/not reachable/)
+    expect(box().value).toBe('@Nora L News hello')
+    await click('Send')
+    expect(body(1).id).toBe(body(0).id)
+    expect(panel().queryByRole('alert')).toBeNull()
+  })
+  it('counts a changed text as a new message', async () => {
+    fetched.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    show()
+    await userEvent.type(box(), '@nora{Enter}hello')
+    await click('Send')
+    await userEvent.type(box(), '!')
+    await click('Send')
+    expect(body(1).id).not.toBe(body(0).id)
+  })
+  it('sends once on a double click', async () => {
+    let finish!: (r: Response) => void
+    fetched.mockImplementation(() => new Promise((done) => { finish = done }))
+    show()
+    await userEvent.type(box(), '@nora{Enter}hello')
+    await userEvent.dblClick(sendButton())
+    expect(fetched).toHaveBeenCalledTimes(1)
+    await act(async () => finish(new Response(null, { status: 202 })))
+  })
+  it('keeps the text while a profile is open', async () => {
+    show(question)
+    await userEvent.type(box(), 'half')
+    await userEvent.click(screen.getAllByRole('button', { name: 'Open profile of Nora L News' })[0]!)
+    await userEvent.click(within(screen.getByRole('complementary', { name: 'Profile of Nora L News' })).getByRole('button', { name: 'Close' }))
+    expect(box().value).toBe('half')
+  })
+})
+
+describe('state of a sent message', () => {
+  const text = () => panel().getByRole('log').querySelector('.note')!.textContent
+  const now = () => ({ at: new Date().toISOString() })
+  it.each([
+    ['sending', null, 'Sending…'], ['sent', null, 'Sent, not read yet'], ['read', null, 'Read'],
+    ['failed', 'This agent is not running.', 'Not sent. This agent is not running.'],
+    ['unknown', 'EverTower was stopped.', 'Maybe not sent. EverTower was stopped.'],
+    ['read', 'The helper changed something.', 'Read. The helper changed something.'],
+  ] as const)('%s with reason %s', (state, reason, words) => {
+    show({ ...reply('news-liaison', 'Yes', { state, reason }), ...now() })
+    expect(text()).toContain('You to Nora L News')
+    expect(text()).toContain(words)
+  })
+  it('explains a message that is not read after a minute', () => {
+    vi.useFakeTimers()
+    show({ ...reply('news-liaison', 'Yes'), ...now() })
+    expect(text()).not.toContain('terminal')
+    act(() => { vi.advanceTimersByTime(61_000) })
+    expect(text()).toContain('Not read yet. The agent may be busy, or waiting for your OK in its terminal.')
+  })
+  it('gives a failed message back for another try', async () => {
+    show({ ...reply('news-liaison', '@Nora L News hello', { state: 'failed', reason: 'x' }), ...now() })
+    await click('Write again')
+    expect(box().value).toBe('@Nora L News hello')
+    expect(sendButton().disabled).toBe(false)
+  })
+})

@@ -2,9 +2,11 @@ import { memo } from 'react'
 import { formatTime } from '../shared/profile.ts'
 import type { Item } from '../shared/types.ts'
 import { MessageBody } from './MessageBody.tsx'
+import { OutgoingState } from './OutgoingState.tsx'
 import { PartyFace, useParty } from './people.tsx'
 
 export function DeliveryTag({ item }: { item: Item }) {
+  if (item.outgoing) return <> <OutgoingState item={item} outgoing={item.outgoing} /></>
   if (item.delivery === 'unconfirmed') return <span className="tag"> Delivery not confirmed</span>
   if (item.delivery === 'failed') return <span className="tag failed"> Not delivered</span>
   return null
@@ -26,7 +28,7 @@ export function Time({ item }: { item: Item }) {
 /** "worker" gets a line at its edge and a slightly stronger background; the repo or "update" gives the colour. */
 export function useItemClass(item: Item, repos: string[]): string {
   const { person } = useParty(item.from)
-  const colour = person ? `repo-${repos.indexOf(person.repo)}` : 'outside'
+  const colour = item.outgoing ? 'mine' : person ? `repo-${repos.indexOf(person.repo)}` : 'outside'
   return [person?.role === 'worker' && 'worker', colour, item.kind === 'update' && 'update', item.forYou === 'open' && 'for-you'].filter(Boolean).join(' ')
 }
 
@@ -36,7 +38,7 @@ function Who({ item }: { item: Item }) {
   return (
     <div className="who">
       <b className="from">{from.name}</b>
-      {item.to && <span className="to">{` to ${to.name}`}</span>}{' '}
+      {item.to && <span className="to">{` to ${item.to.type === 'you' ? 'you' : to.name}`}</span>}{' '}
       <Tag item={item} />
     </div>
   )

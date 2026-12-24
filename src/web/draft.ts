@@ -1,0 +1,52 @@
+import { quoteOf, taggedPeople } from '../shared/tags.ts'
+import type { Item, Person, PersonState } from '../shared/types.ts'
+
+/** What the user is writing. */
+export interface Draft {
+  text: string
+  answers: { itemId: string; personId: string; quote: string } | null
+  urgent: boolean
+  /** Chosen session per person, for people who have several. */
+  sessions: Readonly<Record<string, string>>
+  /** The last message that was sent from this draft, and its id. */
+  lastTry: { content: string; id: string } | null
+}
+export const EMPTY_DRAFT: Draft = { text: '', answers: null, urgent: false, sessions: {}, lastTry: null }
+
+export interface DraftReceiver { person: Person; sessions: string[]; session: string | null; /** The chosen session, when it is no longer open. */ closed: string | null }
+
+/** The text without the quote at its beginning. */
+const ownText = ({ text, answers }: Draft) => (answers && text.startsWith(answers.quote) ? text.slice(answers.quote.length) : text)
+
+export const hasContent = (draft: Draft): boolean => ownText(draft).trim() !== ''
+
+export function withAnswer(draft: Draft, item: Item): Draft {
+  if (item.from.type !== 'person') return draft
+  const quote = quoteOf(item)
+  return { ...draft, text: quote + ownText(draft), answers: { itemId: item.id, personId: item.from.personId, quote } }
+}
+
+export const withoutAnswer = (draft: Draft): Draft => ({ ...draft, text: ownText(draft), answers: null })
+
+/** Gives a message that wasn't sent back, in front of what is being written now. */
+export function withOldMessage(draft: Draft, { text, outgoing, to }: Item): Draft {
+  const answers = outgoing?.answers && to?.type === 'person' ? { itemId: outgoing.answers, personId: to.personId, quote: '' } : draft.answers
+  return { ...draft, text: [text, draft.text].filter((t) => t !== '').join('\n\n'), answers, urgent: outgoing?.urgent ?? false }
+}
+
+export function receiverFor(person: Person, draft: Draft, states: PersonState[]): DraftReceiver {
+  const sessions = [...new Set(states.find((s) => s.personId === person.id)?.sessions ?? [])]
+  const chosen = draft.sessions[person.id]
+  if (chosen !== undefined) {
+    // Never another session than the chosen one.
+    const isOpen = sessions.includes(chosen)
+    return { person, sessions, session: isOpen ? chosen : null, closed: isOpen ? null : chosen }
+  }
+  return { person, sessions, session: sessions.length === 1 ? sessions[0]! : null, closed: null }
+}
+
+/** The author of the answered note and everyone tagged, with the session that gets the message. */
+export function receiversOf(draft: Draft, people: Person[], states: PersonState[]): DraftReceiver[] {
+  const tagged = taggedPeople(ownText(draft), people)
+  return people.filter((p) => tagged.includes(p) || p.id === draft.answers?.personId).map((p) => receiverFor(p, draft, states))
+}

@@ -2,7 +2,7 @@
 
 One local page that shows, live, what your AI agents say to each other: every message between repos word for word, the notes and messages inside a repo, and very short updates from the workers. It leaves out task logs and subagents.
 
-It only reads your agents' files, runs only on this computer (`127.0.0.1`) and sends nothing anywhere.
+It only reads your agents' files and runs only on this computer (`127.0.0.1`). It sends nothing by itself. A message you write goes to the agents through Claude Code, like anything you type there, and uses a few tokens of your plan.
 
 ## Start
 
@@ -20,6 +20,8 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 
 - **List, Windows, Lanes:** three views of the same messages, switched at the top right.
 - **To you:** a panel with everything the agents need from you. The same notes are marked in orange in the list.
+- **Answering:** click "Answer" on a note, or type `@` in the panel to choose one or more agents. You see whether each agent has read it. An agent that isn't running can't get messages.
+- **Urgent:** asks the agents you tick to stop. You see the exact text and every running agent first, and nothing is sent before you confirm.
 - **Show all:** long messages show a short summary first; this opens the exact text.
 - **Follow:** the list moves with new messages until you scroll up. The button starts it again.
 - **Conversations:** choose two or more people and see only what they say to each other. They are saved.
@@ -41,4 +43,4 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 ## More
 
 - Rules for agents working here: [`AGENTS.md`](AGENTS.md)
-- Design: [`docs/dev/features/complete/002-agent-message-feed.md`](docs/dev/features/complete/002-agent-message-feed.md)
+- Designs: [message feed](docs/dev/features/complete/002-agent-message-feed.md), [replies and urgent messages](docs/dev/features/complete/003-replies-and-urgent-messages.md)

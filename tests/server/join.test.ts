@@ -37,7 +37,7 @@ describe('messages', () => {
       for (const line of order) { feed(line); joiner.flush() }
       expect(joiner.items()).toEqual([{
         id: 't1', kind: 'cross', via: 'message', at: at(0), dateOnly: false, from: person('admin-liaison'), to: person('news-liaison'),
-        text: 'Hello', summary: 'Short', delivery: 'confirmed', edited: false, forYou: null }])
+        text: 'Hello', summary: 'Short', delivery: 'confirmed', edited: false, forYou: null, outgoing: null }])
     })
   }
   it('reports what changed and what was replaced', () => {
@@ -137,6 +137,8 @@ describe('notes', () => {
     touch('nw')
     joiner.applyNote('ever-news', note, at(5), false)
     expect(items()[0]!.from).toEqual(person('news-worker'))
+    joiner.applyNote('ever-news', { ...note, section: 'info', text: 'Merged' }, at(5), false)
+    expect(items()[1]).toMatchObject({ from: person('news-worker'), to: person('news-liaison') })
     touch('nl')
     expect(items()[0]!.from).toEqual(person('news-liaison'))
   })

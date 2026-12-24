@@ -4,7 +4,9 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { createCollector } from './collector.ts'
 import { loadConfig } from './config.ts'
+import { createCourier, runClaude } from './courier.ts'
 import { buildServer } from './http.ts'
+import { createOutbox } from './outbox.ts'
 import { openStore } from './store.ts'
 
 const HOST = '127.0.0.1'
@@ -36,7 +38,8 @@ async function main(): Promise<void> {
   await checkPort(config.port)
   const store = openStore(join(config.dataDir, 'tower.db'), config)
   const collector = createCollector({ config, store, listAgents })
-  const app = buildServer({ config, store, collector })
+  const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), states: collector.states, onChange: collector.outgoingChanged })
+  const app = buildServer({ config, store, collector, outbox })
   await app.listen({ host: HOST, port: config.port })
   collector.start()
   console.log(`ever-tower is running at http://localhost:${config.port} (stop with Ctrl+C)`)

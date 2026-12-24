@@ -9,7 +9,7 @@ function HopWho({ item }: { item: Item }) {
   const from = useParty(item.from)
   const to = useParty(item.to)
   const words = item.kind === 'update' ? ' update' : item.via === 'note' ? (item.edited ? ' changed a note for ' : ' left a note for ') : ' to '
-  return <div className="who"><b>{from.name}</b>{words}{item.to && <b>{to.name}</b>}<DeliveryTag item={item} />{item.forYou === 'open' && <> <ForYouTag /></>}</div>
+  return <div className="who"><b>{from.name}</b>{words}{item.to && <b>{item.to.type === 'you' ? 'you' : to.name}</b>}<DeliveryTag item={item} />{item.forYou === 'open' && <> <ForYouTag /></>}</div>
 }
 
 function Hop({ item, order, repos }: { item: Item; order: string[]; repos: string[] }) {

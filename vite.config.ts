@@ -1,13 +1,21 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import type { ProxyOptions } from 'vite'
 
 const SERVER = 'http://localhost:4317'
-/** ever-tower refuses other origins, so the development server passes requests on as its own. */
-const proxy = { target: SERVER, changeOrigin: true, headers: { origin: SERVER } }
+/** ever-tower refuses other origins. Requests from the development page pass as its own; those from any other page are still refused. */
+const proxy: ProxyOptions = {
+  target: SERVER, changeOrigin: true,
+  configure: (server) => {
+    server.on('proxyReq', (request, { headers }) => {
+      if (headers.origin === `http://${headers.host}`) request.setHeader('origin', SERVER)
+    })
+  },
+}
 
 export default defineConfig({
   root: 'src/web',
   plugins: [react()],
   build: { outDir: '../../dist', emptyOutDir: true },
-  server: { host: '127.0.0.1', proxy: { '/api': proxy, '/photos': proxy } },
+  server: { host: '127.0.0.1', cors: false, proxy: { '/api': proxy, '/photos': proxy } },
 })

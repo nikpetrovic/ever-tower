@@ -33,6 +33,13 @@ export function shorten(text: string, length: number, wanted = text.length): str
   return isTooLong || end < wanted ? `${short}…` : short
 }
 
+/** A note without the date at its start, when the day heading above it says the same. */
+export function noteText({ via, text, at }: Item): string {
+  const day = new Date(at)
+  const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+  return via === 'note' && text.startsWith(`${date} `) ? text.slice(date.length).trimStart() : text
+}
+
 /** One line to show instead of a long text: its author's own summary, or else its first sentence. Null when the whole text is short. */
 export function shortText({ kind, text, summary }: Item): string | null {
   if (kind === 'update' || text.length <= SHORT_LENGTH) return null

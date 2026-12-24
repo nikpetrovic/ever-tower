@@ -4,15 +4,18 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createCollector } from '../../src/server/collector.ts'
 import type { Config } from '../../src/server/config.ts'
+import type { Courier } from '../../src/server/courier.ts'
 import { buildServer } from '../../src/server/http.ts'
+import { createOutbox } from '../../src/server/outbox.ts'
 import { openStore } from '../../src/server/store.ts'
-import type { TowerState } from '../../src/shared/types.ts'
+import type { TowerEvent, TowerState } from '../../src/shared/types.ts'
 import { testConfig } from '../config.ts'
 import * as fx from '../fixtures.ts'
 
+let courier: ReturnType<typeof vi.fn<Courier>>
 let root: string, config: Config, app: ReturnType<typeof buildServer>, collector: ReturnType<typeof createCollector>
 const host = 'localhost:4317'
 const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, payload?: object | Buffer, headers = {}) =>
@@ -25,8 +28,10 @@ beforeEach(() => {
   config = { ...testConfig, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: testConfig.repos.map((r) => ({ ...r, path: join(root, r.name) })) }
   mkdirSync(join(root, '.claude/projects'), { recursive: true })
   const store = openStore(join(config.dataDir, 'tower.db'), config)
-  collector = createCollector({ config, store, listAgents: async () => '[]' })
-  app = buildServer({ config, store, collector })
+  collector = createCollector({ config, store, listAgents: async () => JSON.stringify([{ sessionId: 'nl', name: 'ever-news-liaison', pid: 1, status: 'idle' }]) })
+  courier = vi.fn(async () => ({ ok: true, msgId: 'm1', exact: true }))
+  const outbox = createOutbox({ store, courier, states: collector.states, onChange: collector.outgoingChanged })
+  app = buildServer({ config, store, collector, outbox })
 })
 afterEach(() => app.close())
 
@@ -41,6 +46,41 @@ describe('server', () => {
     expect((await call('GET', '/api/state', undefined, { host: 'localhost:9999' })).statusCode).toBe(403)
     expect((await call('GET', '/api/state', undefined, { origin: 'https://evil.example' })).statusCode).toBe(403)
     expect((await call('GET', '/api/state', undefined, { host: '127.0.0.1:4317', origin: 'http://127.0.0.1:4317' })).statusCode).toBe(200)
+  })
+  describe('messages', () => {
+    const id = '3f1c2a52-6b0e-4a5e-9f43-0d8c5a1b7e11'
+    const valid = { id, to: [{ personId: 'news-liaison', session: 'ever-news-liaison' }], text: 'Yes', urgent: false, answers: null }
+    beforeEach(async () => {
+      const dir = join(root, '.claude/projects', join(root, 'ever-news').replace(/[^a-zA-Z0-9]/g, '-'))
+      mkdirSync(dir)
+      writeFileSync(join(dir, 'nl.jsonl'), `${fx.agentSetting('ever-news-liaison', 'nl')}\n${fx.userTurn('x', { sessionId: 'nl', cwd: join(root, 'ever-news') })}\n`)
+      collector.tick()
+      await collector.refreshStates()
+    })
+    it('are sent, shown at once and updated live', async () => {
+      const events: TowerEvent[] = []
+      collector.subscribe((e) => events.push(e))
+      expect((await call('POST', '/api/messages', valid)).statusCode).toBe(202)
+      await vi.waitFor(() => expect(events.flatMap((e) => (e.type === 'items' ? e.items.map((i) => i.outgoing?.state) : []))).toEqual(['sending', 'sent']))
+      expect((await state()).items).toMatchObject([{ via: 'reply', text: 'Yes' }])
+    })
+    it.each([
+      ['an empty text', { text: ' \n ' }], ['a text that is too long', { text: 'x'.repeat(10_001) }], ['no receiver', { to: [] }],
+      ['an unknown person', { to: [{ personId: 'nobody', session: 'x' }] }], ['no usable id', { id: 'a' }],
+    ])('are refused with %s', async (_, change) => {
+      expect((await call('POST', '/api/messages', { ...valid, ...change })).statusCode).toBe(400)
+      expect(courier).not.toHaveBeenCalled()
+    })
+    it('are refused with a reason when the agent is not running', async () => {
+      const refused = await call('POST', '/api/messages', { ...valid, to: [{ personId: 'admin-worker', session: 'x' }] })
+      expect(refused.statusCode).toBe(409)
+      expect(refused.json<{ message: string }>().message).toBe('Alex W Admin is not running.')
+    })
+    it('are never accepted from another website', async () => {
+      expect((await call('POST', '/api/messages', valid, { origin: 'https://evil.example' })).statusCode).toBe(403)
+      expect((await call('POST', '/api/messages', Buffer.from(JSON.stringify(valid)), { 'content-type': 'text/plain' })).statusCode).toBeGreaterThanOrEqual(400)
+      expect(courier).not.toHaveBeenCalled()
+    })
   })
   it('protects the page against injected content', async () => {
     expect((await call('GET', '/api/state')).headers['content-security-policy']).toContain("default-src 'self'")

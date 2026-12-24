@@ -41,6 +41,16 @@ beforeEach(() => {
 })
 
 describe('collector', () => {
+  it('finds the time of notes that existed on the first run in the transcripts', () => {
+    const cwd = join(root, 'ever-news')
+    const command = "cat >> .claude/liaison/inbox.md <<'X'\n- 2026-01-02 Pick a colour for the\n  \"new\" button\nX"
+    write(transcript('ever-news', 'nw'), fx.toolUse('Bash', { command }, { sessionId: 'nw', cwd, at: '2026-01-02T15:30:00.000Z' }),
+      fx.toolUse('Bash', { command: `${command} # again` }, { sessionId: 'nw', cwd, at: '2026-01-02T16:30:00.000Z' }))
+    inbox('ever-news', '## Needs the user\n- 2026-01-02 Pick a colour for the\n  "new" button\n- 2026-01-02 Nobody knows when\n')
+    const { c } = make()
+    c.tick()
+    expect(c.items().map((i) => [i.text.slice(11, 17), i.dateOnly, i.dateOnly || i.at])).toEqual([['Nobody', true, true], ['Pick a', false, '2026-01-02T15:30:00.000Z']])
+  })
   it('imports existing transcripts and inbox bullets on the first tick', () => {
     write(transcript('ever-admin', 'aw'), send('t1'))
     inbox('ever-news', '## Needs the user\n- 2026-01-02 Pick a colour\n')
