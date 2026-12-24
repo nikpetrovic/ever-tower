@@ -1,0 +1,52 @@
+import { mkdtempSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { openStore } from '../../src/server/store.ts'
+import { testConfig } from '../config.ts'
+
+let file: string
+beforeEach(() => { file = join(mkdtempSync(join(tmpdir(), 'tower-')), 'data', 'tower.db') })
+
+describe('store', () => {
+  it('starts with the five conversations', () => {
+    const s = openStore(file, testConfig)
+    expect(s.conversations()).toEqual([
+      { id: 'everything', name: 'Everything', members: 'all', updates: 'with' },
+      { id: 'liaisons', name: 'Liaisons', members: ['admin-liaison', 'news-liaison'], updates: 'none' },
+      { id: 'team-ever-admin', name: 'ever-admin team', members: ['admin-worker', 'admin-liaison'], updates: 'with' },
+      { id: 'team-ever-news', name: 'ever-news team', members: ['news-liaison', 'news-worker'], updates: 'with' },
+      { id: 'updates', name: 'Worker updates', members: ['admin-worker', 'news-worker'], updates: 'only' },
+    ])
+    s.close()
+  })
+  it('remembers everything after reopening', () => {
+    const a = openStore(file, testConfig)
+    a.setPosition('/f', { offset: 5, inode: 9 })
+    a.setInboxText('ever-admin', 'hello')
+    a.updatePerson('news-worker', { name: 'Tom W News' })
+    a.updatePerson('news-worker', { photo: '/faces/x.png' })
+    a.saveConversation({ id: 'c1', name: 'Mine', members: ['admin-worker', 'news-worker'], updates: 'none' })
+    a.saveConversation({ id: 'c1', name: 'Renamed', members: ['admin-worker', 'news-worker'], updates: 'none' })
+    a.deleteConversation('liaisons')
+    a.close()
+    const b = openStore(file, testConfig)
+    expect(b.position('/f')).toEqual({ offset: 5, inode: 9 })
+    expect(b.position('/other')).toBeNull()
+    expect(b.inboxText('ever-admin')).toBe('hello')
+    expect(b.inboxText('ever-news')).toBeNull()
+    expect(b.people().find((p) => p.id === 'news-worker')).toMatchObject({ name: 'Tom W News', photo: '/faces/x.png', role: 'worker' })
+    expect(b.conversations().map((c) => c.name)).toEqual(['Everything', 'ever-admin team', 'ever-news team', 'Worker updates', 'Renamed'])
+    b.close()
+  })
+  it('is readable only by the user', () => {
+    openStore(file, testConfig).close()
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+    expect(statSync(join(file, '..')).mode & 0o777).toBe(0o700)
+  })
+  it('undoes a failed transaction', () => {
+    const s = openStore(':memory:', testConfig)
+    expect(() => s.transaction(() => { s.setInboxText('ever-admin', 'x'); throw new Error('stop') })).toThrow('stop')
+    expect(s.inboxText('ever-admin')).toBeNull()
+  })
+})

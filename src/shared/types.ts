@@ -54,6 +54,6 @@ export interface TowerState {
 }
 
 export type TowerEvent =
-  | { type: 'items'; items: Item[] }
+  | { type: 'items'; items: Item[]; removed: string[] }
   | { type: 'states'; states: PersonState[] }
   | { type: 'warnings'; warnings: string[] }
