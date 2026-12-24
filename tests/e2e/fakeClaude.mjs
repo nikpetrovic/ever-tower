@@ -11,7 +11,7 @@ if (args[0] === 'agents') {
   console.log(JSON.stringify(agents.map(({ transcript, cwd, ...a }) => a)))
 } else {
   const to = JSON.parse(/"to" set to ("(?:[^"\\]|\\.)*")/.exec(args.at(-1))[1])
-  const message = /^<(text-[^>]+)>\n([\s\S]*)\n<\/\1>$/.exec(readFileSync(0, 'utf8'))[2]
+  const message = /^===== BEGIN (\S+) =====\n([\s\S]*)\n===== END \1 =====$/.exec(readFileSync(0, 'utf8'))[2]
   const agent = agents.find((a) => a.name === to)
   const msg_id = `m-${process.pid}`
   print({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'SendMessage', input: { to, message } }] } })

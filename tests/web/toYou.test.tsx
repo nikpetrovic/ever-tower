@@ -64,6 +64,13 @@ describe('to you', () => {
     await userEvent.click(panel().getByRole('button', { name: 'Follow ↓ 1 new' }))
     expect(log.scrollTop).toBe(1000)
   })
+  it('shows the time of each message, and the date once before the first message of a day', () => {
+    const on = (day: number, hour: number, text: string) => ({ ...note(text, 'open'), at: new Date(2026, 0, day, hour, 5).toISOString() })
+    show(on(2, 9, '2026-01-02 One'), on(2, 14, 'Two'), on(3, 8, '2026-01-02 Older date'))
+    const log = panel().getByRole('log')
+    expect([...log.querySelectorAll('.day, time')].map((e) => e.textContent)).toEqual(['Friday, 2 January 2026', '09:05', '14:05', 'Saturday, 3 January 2026', '08:05'])
+    expect(notes()).toEqual(['One', 'Two', '2026-01-02 Older date'])
+  })
   it('can be closed and opened again, and remembers it', async () => {
     show(note('Open one', 'open'))
     await click('To you (1)')

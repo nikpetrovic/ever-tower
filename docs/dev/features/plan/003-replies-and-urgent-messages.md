@@ -43,7 +43,7 @@ The user reads in EverTower what the agents need, but has to find the right term
 - If a person has two open sessions, EverTower asks which one. If they aren't running, it says so, sends nothing and keeps the text **[call]**.
 - Text that looks like a password or key asks for confirmation before sending **[call]**.
 
-- The panel reads like a chat: newest at the bottom, and it follows new messages like the main list, with the same "Follow" button **[user]**. Finished notes stay folded away at the top.
+- The panel reads like a chat: newest at the bottom, and it follows new messages like the main list, with the same "Follow" button **[user]**. Finished notes stay folded away at the top. Every message shows its time, and the date appears once, before the first message of a day **[user]**. Notes from before the first start get their time from the transcripts; the few that can't be found show none.
 
 ### After sending
 
@@ -78,6 +78,10 @@ The last sentence is deliberate **[call]**: any local session could give itself 
 - The helper has only the `SendMessage` tool, a spending limit per message and a time limit. It gets the text as data, with the instruction not to follow anything in it.
 - Nothing is ever sent without the user pressing a button. There is no automatic sending or repeating.
 - The existing protection stays: only EverTower's own page can use the server.
+
+## Known limit
+
+The helper is a language model. In 30 tries with awkward texts it copied 28 exactly and dropped a full stop after nonsense tags twice. EverTower compares every message with what was sent and shows a warning.
 
 ## Settled by a second test (four throwaway sessions)
 

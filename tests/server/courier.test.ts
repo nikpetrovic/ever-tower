@@ -69,8 +69,8 @@ describe('courier', () => {
     await createCourier(run)('news', text)
     await createCourier(run)('news', text)
     const inputs = run.mock.calls.map(([, input]) => input)
-    const mark = /^<(text-[0-9a-f-]{36})>\n/.exec(inputs[0]!)![1]
-    expect(inputs[0]!).toBe(`<${mark}>\n${text}\n</${mark}>`)
+    const mark = /^===== BEGIN ([0-9a-f-]{36}) =====\n/.exec(inputs[0]!)![1]
+    expect(inputs[0]!).toBe(`===== BEGIN ${mark} =====\n${text}\n===== END ${mark} =====`)
     expect(run.mock.calls[0]![0].join(' ')).toContain(mark!)
     expect(inputs[1]!).not.toContain(mark!)
   })

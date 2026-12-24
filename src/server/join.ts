@@ -196,10 +196,15 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
   })
 }
 
+/** Commands contain a note's text with other line breaks and quotes than the inbox does. */
+const simplify = (text: string) => text.replaceAll('\\', '').replace(/\s+/g, ' ')
+
 /** Collects facts and works out what to show. Items are always derived anew, so facts may arrive in any order. */
 export function createJoiner(store: Store, config: Config) {
   let shown = new Map<string, Item>()
   let changed = true
+  /** What agents wrote into inboxes since EverTower started. Only needed to date the notes of the first run, so it isn't saved. */
+  let written: { at: string; text: string }[] = []
   let directory = createDirectory(config, { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [], outgoing: [] })
 
   const derive = (): Item[] => {
@@ -216,6 +221,10 @@ export function createJoiner(store: Store, config: Config) {
     return [...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(facts, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config)]
       .sort((a, b) => time(a.at) - time(b.at))
   }
+  const writtenAt = (note: InboxNote): string | undefined => {
+    const text = simplify(start(note.text)).trim()
+    return text === '' ? undefined : written.filter((w) => w.text.includes(text)).map((w) => w.at).toSorted()[0]
+  }
   const save = (e: RawEvent): boolean => {
     switch (e.type) {
       case 'session': return store.addSession(e.sessionId, e)
@@ -224,7 +233,9 @@ export function createJoiner(store: Store, config: Config) {
       case 'sentResult': return store.setSendResult(e.toolUseId, e.ok, e.msgId)
       case 'received': return store.addReceipt({ ...e, key: e.msgId ?? e.recordId })
       case 'recap': return store.addRecap(e)
-      case 'inboxTouch': return store.addTouch(e)
+      case 'inboxTouch':
+        if (e.written) written = [...written, { at: e.at, text: simplify(e.written) }]
+        return store.addTouch(e)
     }
   }
   return {
@@ -233,8 +244,9 @@ export function createJoiner(store: Store, config: Config) {
     },
     applyNote(repo: string, note: InboxNote, seenAt: string, firstRun: boolean): void {
       const id = createHash('sha256').update(`${repo}\n${note.text}`).digest('hex').slice(0, 24)
-      const at = firstRun && note.date ? new Date(`${note.date}T00:00:00`).toISOString() : seenAt
-      if (store.addNote({ ...note, id, repo, at, dateOnly: firstRun })) changed = true
+      const known = firstRun ? writtenAt(note) : seenAt
+      const at = known ?? (note.date ? new Date(`${note.date}T00:00:00`).toISOString() : seenAt)
+      if (store.addNote({ ...note, id, repo, at, dateOnly: known === undefined })) changed = true
     },
     /** Call after saving a new inbox text: notes may be finished or moved without a new one. */
     inboxChanged(): void {

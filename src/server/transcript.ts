@@ -6,7 +6,7 @@ export type RawEvent =
   | { type: 'sentResult'; sessionId: string; toolUseId: string; ok: boolean; msgId: string | null }
   | { type: 'received'; sessionId: string; recordId: string; at: string; msgId: string | null; fromAddress: string; fromName: string | null; text: string }
   | { type: 'recap'; sessionId: string; recordId: string; at: string; text: string }
-  | { type: 'inboxTouch'; sessionId: string; at: string }
+  | { type: 'inboxTouch'; sessionId: string; at: string; /** What was written, with the command around it. */ written?: string }
 
 export interface ParseResult {
   events: RawEvent[]
@@ -43,7 +43,10 @@ function parseToolUse(block: Json, c: Context): ParseResult {
     return one({ type: 'sent', sessionId: c.sessionId, toolUseId, at: c.at, to, text, summary: str(input.summary) })
   }
   if (name === 'Agent' && str(input.name)) return one({ type: 'subagent', sessionId: c.sessionId, ids: [String(input.name)] })
-  if (writesInbox(name, input, c.cwd)) return one({ type: 'inboxTouch', sessionId: c.sessionId, at: c.at })
+  if (writesInbox(name, input, c.cwd)) {
+    const written = Object.values(input).filter((v) => typeof v === 'string').join('\n')
+    return one({ type: 'inboxTouch', sessionId: c.sessionId, at: c.at, written })
+  }
   return nothing
 }
 
