@@ -43,6 +43,9 @@ function firstConversations({ repos, people }: Config): Conversation[] {
   ]
 }
 
+/** How long to wait when another program is using the database. */
+const BUSY_TIMEOUT_MS = 500
+
 /** Creates the file first, so that it is never readable by others, not even for a moment. */
 function preparePrivateFile(file: string): void {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
@@ -54,7 +57,7 @@ export type Store = ReturnType<typeof openStore>
 
 export function openStore(file: string, config: Config) {
   if (file !== ':memory:') preparePrivateFile(file)
-  const db = new DatabaseSync(file)
+  const db = new DatabaseSync(file, { timeout: BUSY_TIMEOUT_MS })
   db.exec(SCHEMA)
 
   const statements = new Map<string, ReturnType<DatabaseSync['prepare']>>()

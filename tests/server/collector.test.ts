@@ -1,7 +1,8 @@
+import { DatabaseSync } from 'node:sqlite'
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createCollector } from '../../src/server/collector.ts'
 import type { Config } from '../../src/server/config.ts'
 import { openStore } from '../../src/server/store.ts'
@@ -136,6 +137,54 @@ describe('collector', () => {
     await c.refreshStates()
     expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'working', sessions: ['One', 'Two'] })
     expect(c.warnings()).toContainEqual(expect.stringContaining('status'))
+  })
+  it('survives a locked database and catches up', () => {
+    const file = join(root, 'data/tower.db')
+    store = openStore(file, config)
+    const { c } = make()
+    write(transcript('ever-admin', 'aw'), send('t1'))
+    const other = new DatabaseSync(file)
+    other.exec('BEGIN EXCLUSIVE')
+    expect(() => c.tick()).not.toThrow()
+    expect(c.warnings().join()).toContain('locked')
+    other.exec('ROLLBACK')
+    c.tick()
+    expect(c.items()).toHaveLength(1)
+    expect(c.warnings()).toEqual([])
+  })
+  it('keeps running when one round fails unexpectedly', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { c } = make()
+    c.subscribe(() => { throw new Error('boom') })
+    c.start()
+    write(transcript('ever-admin', 'aw'), send('t1'))
+    await expect.poll(() => c.items().length, { timeout: 2500 }).toBe(1)
+    c.stop()
+    expect(log).toHaveBeenCalled()
+    log.mockRestore()
+  })
+  it('does not store anything of a neighbouring project with a similar name', () => {
+    write(transcript('ever-admin-ui', 'ui'), fx.agentName('private', 'ui'), fx.recap('Private work', { sessionId: 'ui', cwd: join(root, 'ever-admin-ui') }))
+    const { c } = make()
+    c.tick()
+    expect(store.facts()).toMatchObject({ sessions: [], recaps: [] })
+  })
+  it('warns about a message without a time instead of showing it', () => {
+    write(transcript('ever-admin', 'aw'), fx.sent('ever-news-liaison', 'x', { sessionId: 'aw', cwd: ADMIN(), at: '' }), send('t1'))
+    const { c } = make()
+    c.tick()
+    expect(c.items()).toHaveLength(1)
+    expect(c.warnings()).toEqual([expect.stringMatching(/1 .*could not be read/)])
+  })
+  it('does not load the history again for a status check', async () => {
+    write(transcript('ever-admin', 'aw'), send('t1'))
+    agents = async () => JSON.stringify([{ pid: 1, sessionId: 'aw', name: 'One', status: 'idle' }])
+    const { c } = make()
+    c.tick()
+    const facts = vi.spyOn(store, 'facts')
+    await c.refreshStates()
+    expect(facts).not.toHaveBeenCalled()
+    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'idle', sessions: ['One'] })
   })
   it('runs by itself after start and stops', async () => {
     const f = transcript('ever-admin', 'aw')

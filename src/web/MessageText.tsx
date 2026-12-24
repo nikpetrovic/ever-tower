@@ -14,7 +14,7 @@ export function MessageText({ text }: { text: string }) {
     <div className="text">
       {secrets.map(({ start, end }, i) => [
         text.slice(secrets[i - 1]?.end ?? 0, start),
-        <Hidden key={start} secret={text.slice(start, end)} />,
+        <Hidden key={`${start} ${end} ${text.slice(start, end)}`} secret={text.slice(start, end)} />,
       ])}
       {text.slice(secrets.at(-1)?.end ?? 0)}
     </div>

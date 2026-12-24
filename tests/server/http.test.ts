@@ -101,6 +101,19 @@ describe('server', () => {
 })
 
 describe('main', () => {
+  it('notices another program that answers at localhost', async () => {
+    const other = createServer().listen(0, '::1')
+    await new Promise((r) => other.once('listening', r))
+    const { port } = other.address() as AddressInfo
+    const file = join(root, 'config.json')
+    writeFileSync(file, JSON.stringify({ ...config, port }))
+    const started = startMain(file)
+    const code = await Promise.race([started.exit, new Promise((r) => setTimeout(r, 3000, 'still running'))])
+    started.p.kill()
+    await new Promise((r) => other.close(r))
+    expect(code).toBe(1)
+    expect(started.output()).toMatch(/already in use/)
+  })
   const startMain = (file: string) => {
     const p = spawn(process.execPath, [resolve('src/server/main.ts'), file])
     let output = ''

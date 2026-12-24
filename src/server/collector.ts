@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { PersonState, TowerEvent } from '../shared/types.ts'
+import { repoForPath } from './config.ts'
 import type { Config, RepoConfig } from './config.ts'
 import { compareInbox } from './inbox.ts'
 import { createJoiner } from './join.ts'
@@ -28,6 +29,8 @@ export function createCollector({ config, store, listAgents }: Deps) {
   const folders = config.repos.map((r) => folderName(r.path))
 
   let states: PersonState[] = config.people.map((p) => ({ personId: p.id, status: 'offline', sessions: [] }))
+  /** Transcripts of other projects whose folder name only starts like one of ours. */
+  const foreign = new Set<string>()
   const troubles = new Map<string, string>()
   let unreadable = 0
   let lastWarnings: string[] = []
@@ -61,13 +64,23 @@ export function createCollector({ config, store, listAgents }: Deps) {
     .flatMap((dir) => readdirSync(join(projectsDir, dir)).filter((f) => f.endsWith('.jsonl')).map((f) => join(projectsDir, dir, f)))
 
   const readTranscript = (file: string) => {
+    if (foreign.has(file)) return
     const from = store.position(file)
     const { size, ino } = statSync(file)
     if (from && from.offset === size && from.inode === ino) return
     const { lines, position } = readNewLines(file, from)
+    const parsed = lines.map(parseLine)
+    if (!from && !folders.includes(basename(dirname(file)))) {
+      const cwd = parsed.flatMap((p) => p.events).find((e) => e.type === 'session' && e.cwd !== undefined)
+      if (cwd?.type !== 'session') return // Not known yet whose it is: look again next time.
+      if (!repoForPath(config, cwd.cwd!)) {
+        foreign.add(file)
+        return
+      }
+    }
     let problems = 0
     store.transaction(() => {
-      for (const { events, problem } of lines.map(parseLine)) {
+      for (const { events, problem } of parsed) {
         events.forEach(joiner.apply)
         if (problem) problems++
       }
@@ -103,8 +116,10 @@ export function createCollector({ config, store, listAgents }: Deps) {
         for (const file of transcripts()) guarded(file, `Can't read ${basename(file)}`, () => readTranscript(file))
       })
       for (const repo of config.repos) guarded(`inbox ${repo.name}`, `Can't read the ${repo.name} inbox`, () => readInbox(repo))
-      const { changed, removed } = joiner.flush()
-      if (changed.length || removed.length) emit({ type: 'items', items: changed, removed })
+      guarded('items', "Can't update the messages", () => {
+        const { changed, removed } = joiner.flush()
+        if (changed.length || removed.length) emit({ type: 'items', items: changed, removed })
+      })
       emitWarnings()
     },
     async refreshStates(): Promise<void> {
@@ -128,7 +143,12 @@ export function createCollector({ config, store, listAgents }: Deps) {
       running = true
       const repeat = (index: number, everyMs: number, work: () => void | Promise<void>) => {
         const next = async () => {
-          await work()
+          try {
+            await work()
+          } catch (error) {
+            // One failed round must not end the program or stop later rounds.
+            console.error(error)
+          }
           if (running) timers[index] = setTimeout(next, everyMs)
         }
         void next()

@@ -107,6 +107,7 @@ describe('messages', () => {
   })
   it('keeps a person when the session later works in another folder', () => {
     feed(fx.userTurn('x', { sessionId: 'aw', cwd: '/tmp/elsewhere' }))
+    joiner.flush()
     expect(joiner.personForSession('aw')).toBe('admin-worker')
     expect(joiner.personForSession('unknown')).toBeNull()
   })

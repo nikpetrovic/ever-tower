@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { createServer } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { createCollector } from './collector.ts'
@@ -9,12 +9,23 @@ import { openStore } from './store.ts'
 
 const HOST = '127.0.0.1'
 const AGENTS_TIMEOUT_MS = 4000
+const CONNECT_TIMEOUT_MS = 1000
 
 const listAgents = async () =>
   (await promisify(execFile)('claude', ['agents', '--json', '--all'], { timeout: AGENTS_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 })).stdout
 
+const answers = (host: string, port: number): Promise<boolean> => new Promise((done) => {
+  const socket = connect({ host, port, timeout: CONNECT_TIMEOUT_MS })
+  const finish = (answer: boolean) => { socket.destroy(); done(answer) }
+  socket.once('connect', () => finish(true)).once('error', () => finish(false)).once('timeout', () => finish(false))
+})
+
 /** Fails when the port is taken, before anything else is touched. */
-function checkPort(port: number): Promise<void> {
+async function checkPort(port: number): Promise<void> {
+  // A program on all addresses doesn't stop us from listening on ours, but the browser could reach it instead.
+  if ((await Promise.all(['127.0.0.1', '::1'].map((host) => answers(host, port)))).includes(true)) {
+    throw Object.assign(new Error('Port in use'), { code: 'EADDRINUSE', port })
+  }
   return new Promise((done, fail) => {
     const probe = createServer().once('error', fail).listen(port, HOST, () => probe.close(() => done()))
   })

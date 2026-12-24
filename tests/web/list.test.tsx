@@ -4,6 +4,8 @@ import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TowerState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
+import { ErrorBoundary } from '../../src/web/ErrorBoundary.tsx'
+import { MessageText } from '../../src/web/MessageText.tsx'
 import { item, noteToYou, towerState, update } from '../items.ts'
 
 const show = (state: Partial<TowerState> = {}, connected = true) => {
@@ -43,6 +45,19 @@ describe('list', () => {
     expect(document.body.textContent).not.toContain('hunter2secret')
     await userEvent.click(screen.getByRole('button', { name: /show hidden/i }))
     expect(messages()[0]!.querySelector('.text')!.textContent).toBe('use password=hunter2secret now')
+  })
+  it('covers a different secret that takes the place of a shown one', async () => {
+    const view = render(<MessageText text="password=hunter2secret" />)
+    await userEvent.click(screen.getByRole('button', { name: /show hidden/i }))
+    view.rerender(<MessageText text="password=other3secret" />)
+    expect(document.body.textContent).not.toContain('other3secret')
+  })
+  it('explains a failure of the page instead of going blank', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const Broken = () => { throw new Error('boom') }
+    render(<ErrorBoundary><Broken /></ErrorBoundary>)
+    expect(screen.getByRole('alert').textContent).toContain('boom')
+    log.mockRestore()
   })
   it('puts a heading between days and no time on date-only notes', () => {
     show({ items: [{ ...noteToYou('news-liaison'), dateOnly: true, at: new Date(2026, 0, 1).toISOString() }, item({ at: new Date(2026, 0, 2, 9, 5).toISOString() })] })

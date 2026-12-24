@@ -117,7 +117,9 @@ export function parseLine(line: string): ParseResult {
   const sessionId = str(record.sessionId)
   if (!sessionId) return nothing
   const context = { sessionId, at: str(record.timestamp) ?? '', recordId: str(record.uuid) ?? '', cwd: str(record.cwd) ?? '' }
-  const results = parseByType(record, context)
+  const hasTime = !Number.isNaN(Date.parse(context.at))
+  // Without a time an event has no place in the feed, and the page couldn't show it.
+  const results = parseByType(record, context).map((r) => (hasTime || !r.events.some((e) => 'at' in e) ? r : problem('A record has no valid time')))
   return {
     events: [...sessionFacts(record, sessionId), ...results.flatMap((r) => r.events)],
     problem: results.find((r) => r.problem)?.problem ?? null,

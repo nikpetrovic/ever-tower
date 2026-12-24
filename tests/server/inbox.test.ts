@@ -15,8 +15,21 @@ describe('parseInbox', () => {
       { section: 'info', text: '2026-01-01 Started', date: '2026-01-01', edited: false },
     ])
   })
-  it('keeps nested bullets inside their parent and ignores unknown sections', () => {
-    expect(parseInbox('## Needs the working agent\n- Do it\n  - part one\n  - part two\n\n## Archive\n- old\n')).toEqual([
+  it('keeps a bullet under a heading it does not know, as information', () => {
+    expect(parseInbox('## Needs the user (urgent)\n- Decide\n').map((n) => [n.section, n.text])).toEqual([['info', 'Decide']])
+  })
+  it('keeps the section under a smaller heading', () => {
+    expect(parseInbox('## Needs the user\n- One\n### Release\n- Two\n## For information\n- Three\n').map((n) => [n.section, n.text])).toEqual([['user', 'One'], ['user', 'Two'], ['info', 'Three']])
+  })
+  it('does not take a code comment for a heading', () => {
+    const code = 'Run this:\n  ```sh\n# build\n- x\n  ```'
+    expect(parseInbox(`## Needs the user\n- ${code}\n- Next\n`).map((n) => [n.section, n.text])).toEqual([['user', code], ['user', 'Next']])
+  })
+  it('finds the next section after a code block that was never closed', () => {
+    expect(parseInbox('## For information\n- a\n```\n## Needs the user\n- b\n').map((n) => n.section)).toEqual(['info', 'user'])
+  })
+  it('keeps nested bullets inside their parent', () => {
+    expect(parseInbox('## Needs the working agent\n- Do it\n  - part one\n  - part two\n')).toEqual([
       { section: 'worker', text: 'Do it\n  - part one\n  - part two', date: null, edited: false }])
   })
 })

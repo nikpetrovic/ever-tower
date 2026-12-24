@@ -1,5 +1,8 @@
 export interface Range { start: number; end: number }
 
+/** A name such as password, API_KEY or AWS_SECRET_ACCESS_KEY, up to and including its = or : */
+const SECRET_NAME = '(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)[\\w-]*["\'*`]*\\s*[=:]\\s*'
+
 /** Each pattern hides its first group, or the whole match when it has none. */
 const PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/dg,
@@ -8,9 +11,16 @@ const PATTERNS = [
   /\bAKIA[0-9A-Z]{16}\b/dg,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/dg,
   /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}/dg,
+  /\b[sr]k_(?:live|test)_[A-Za-z0-9]{10,}/dg,
+  /\b(?:whsec_|npg_|glpat-)[A-Za-z0-9_-]{12,}/dg,
+  /\b(?:npm|hf)_[A-Za-z0-9]{30,}/dg,
+  /\bAIza[A-Za-z0-9_-]{30,}/dg,
+  /\b(?:Bearer|Basic)\s+((?=[^\s"'`]*\d)[\w.~+/-]{16,}=*)/dg,
   /:\/\/[^\s/:@]+:([^\s/@]+)@/dg,
-  // A value counts only when it is long and has a digit; "password: required" is normal text.
-  /(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)["']?\s*[=:]\s*["']?((?=[^\s"',;]*\d)[^\s"',;]{8,})/dgi,
+  // After a name such as SECRET_KEY or **Password:**, a value counts only when it is long and has a digit;
+  // "password: required" is normal text. The first pattern is for values in quotes, which may contain spaces.
+  new RegExp(`${SECRET_NAME}"((?=[^"\\n]*\\d)[^"\\n]{8,})"`, 'dgi'),
+  new RegExp(`${SECRET_NAME}["'*\`\\s]*((?=[^\\s"'\`,;]*\\d)[^\\s"'\`,;]{8,})`, 'dgi'),
 ]
 
 /** Finds text that looks like a password, key or token. */

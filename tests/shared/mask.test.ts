@@ -11,6 +11,19 @@ describe('findSecrets', () => {
   ])('hides the key %s', (secret) => {
     expect(hidden(`x ${secret} y`)).toEqual([secret])
   })
+  it.each([
+    [`sk_live_${fake.repeat(6)}`], [`whsec_${fake.repeat(8)}`], [`npg_${fake.repeat(4)}`], [`AIza${fake.repeat(9)}`], [`glpat-${fake.repeat(5)}`], [`npm_${fake.repeat(9)}`],
+  ])('hides the service key %s', (secret) => {
+    expect(hidden(`x ${secret} y`)).toEqual([secret])
+  })
+  it('hides values after longer names, markdown and login headers', () => {
+    expect(hidden('SECRET_KEY=abc123def456 x')).toEqual(['abc123def456'])
+    expect(hidden('AWS_SECRET_ACCESS_KEY=abc123def456')).toEqual(['abc123def456'])
+    expect(hidden('**Password:** hunter2222')).toEqual(['hunter2222'])
+    expect(hidden('**Password**: `hunter2222`')).toEqual(['hunter2222'])
+    expect(hidden('password: "ab 12345678" ok')).toEqual(['ab 12345678'])
+    expect(hidden(`Authorization: Bearer ${fake.repeat(5)}`)).toEqual([fake.repeat(5)])
+  })
   it('hides only the value after a secret name', () => {
     expect(hidden('password=hunter2secret')).toEqual(['hunter2secret'])
     expect(hidden('DB_PASSWORD: "hunter2secret" ok')).toEqual(['hunter2secret'])
@@ -26,7 +39,7 @@ describe('findSecrets', () => {
   })
   it.each([
     'commit 2469d93', 'precipChancePct is optional', 'docs/dev/features/plan/025-location.md', 'the password rule', 'password: required', 'token: string',
-    'Set the API key: see docs', 'http://localhost:4317/a@b', 'MET_NORWAY_USER_AGENT holds a product identity', 'secret=process.env.SECRET', 'https://github.com/a/b/pull/20',
+    'Set the API key: see docs', 'http://localhost:4317/a@b', 'MET_NORWAY_USER_AGENT holds a product identity', 'secret=process.env.SECRET', 'https://github.com/a/b/pull/20', 'set npm_config_registry first', 'the bearer of this message',
   ])('leaves normal text alone: %s', (text) => {
     expect(hidden(text)).toEqual([])
   })

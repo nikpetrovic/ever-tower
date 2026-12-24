@@ -131,10 +131,12 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
 export function createJoiner(store: Store, config: Config) {
   let shown = new Map<string, Item>()
   let changed = true
+  let directory = createDirectory(config, { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [] })
 
   const derive = (): Item[] => {
     const facts = store.facts()
     const d = createDirectory(config, facts)
+    directory = d
     return [...messageItems(facts, d), ...facts.notes.flatMap((n) => noteItem(n, facts, d)), ...updateItems(facts, d, config)]
       .sort((a, b) => time(a.at) - time(b.at))
   }
@@ -171,6 +173,7 @@ export function createJoiner(store: Store, config: Config) {
       }
     },
     items: (): Item[] => [...shown.values()],
-    personForSession: (sessionId: string): string | null => createDirectory(config, store.facts()).personForSession(sessionId),
+    /** As of the last flush. */
+    personForSession: (sessionId: string): string | null => directory.personForSession(sessionId),
   }
 }
