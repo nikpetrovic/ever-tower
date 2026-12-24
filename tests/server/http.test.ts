@@ -1,0 +1,139 @@
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createCollector } from '../../src/server/collector.ts'
+import type { Config } from '../../src/server/config.ts'
+import { buildServer } from '../../src/server/http.ts'
+import { openStore } from '../../src/server/store.ts'
+import type { TowerState } from '../../src/shared/types.ts'
+import { testConfig } from '../config.ts'
+import * as fx from '../fixtures.ts'
+
+let root: string, config: Config, app: ReturnType<typeof buildServer>, collector: ReturnType<typeof createCollector>
+const host = 'localhost:4317'
+const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, payload?: object | Buffer, headers = {}) =>
+  app.inject({ method, url, payload, headers: { host, ...headers } })
+const state = async () => (await call('GET', '/api/state')).json<TowerState>()
+const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(20)])
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'tower-'))
+  config = { ...testConfig, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: testConfig.repos.map((r) => ({ ...r, path: join(root, r.name) })) }
+  mkdirSync(join(root, '.claude/projects'), { recursive: true })
+  const store = openStore(join(config.dataDir, 'tower.db'), config)
+  collector = createCollector({ config, store, listAgents: async () => '[]' })
+  app = buildServer({ config, store, collector })
+})
+afterEach(() => app.close())
+
+describe('server', () => {
+  it('returns the state', async () => {
+    const s = await state()
+    expect(s.people).toHaveLength(4)
+    expect(s).toMatchObject({ items: [], warnings: [], conversations: { length: 5 }, states: { length: 4 } })
+  })
+  it('rejects a foreign Host or Origin', async () => {
+    expect((await call('GET', '/api/state', undefined, { host: 'evil.example' })).statusCode).toBe(403)
+    expect((await call('GET', '/api/state', undefined, { host: 'localhost:9999' })).statusCode).toBe(403)
+    expect((await call('GET', '/api/state', undefined, { origin: 'https://evil.example' })).statusCode).toBe(403)
+    expect((await call('GET', '/api/state', undefined, { host: '127.0.0.1:4317', origin: 'http://127.0.0.1:4317' })).statusCode).toBe(200)
+  })
+  it('protects the page against injected content', async () => {
+    expect((await call('GET', '/api/state')).headers['content-security-policy']).toContain("default-src 'self'")
+  })
+  it('creates, renames and deletes a conversation', async () => {
+    const made = await call('POST', '/api/conversations', { name: ' Mine ', members: ['admin-worker', 'news-worker'], updates: 'none' })
+    expect(made.statusCode).toBe(201)
+    const { id } = made.json<{ id: string }>()
+    expect((await call('PATCH', `/api/conversations/${id}`, { name: 'Ours' })).json()).toMatchObject({ id, name: 'Ours', members: ['admin-worker', 'news-worker'] })
+    expect((await call('DELETE', `/api/conversations/${id}`)).statusCode).toBe(204)
+    expect((await state()).conversations).toHaveLength(5)
+  })
+  it('refuses wrong conversations with a readable message', async () => {
+    const few = await call('POST', '/api/conversations', { name: 'x', members: ['admin-worker', 'admin-worker'], updates: 'none' })
+    expect(few.statusCode).toBe(400)
+    expect(few.json<{ message: string }>().message).toMatch(/two people/)
+    expect((await call('POST', '/api/conversations', { name: 'x', members: ['admin-worker', 'nobody'], updates: 'none' })).statusCode).toBe(400)
+    expect((await call('POST', '/api/conversations', { name: '  ', members: ['admin-worker', 'news-worker'], updates: 'none' })).statusCode).toBe(400)
+    expect((await call('PATCH', '/api/conversations/nope', { name: 'x' })).statusCode).toBe(404)
+  })
+  it('will not delete or rename Everything', async () => {
+    expect((await call('DELETE', '/api/conversations/everything')).statusCode).toBe(400)
+    expect((await call('PATCH', '/api/conversations/everything', { name: 'x' })).statusCode).toBe(400)
+  })
+  it('renames a person and stores a photo', async () => {
+    expect((await call('PATCH', '/api/people/news-worker', { name: 'Tom W News' })).json()).toMatchObject({ name: 'Tom W News' })
+    expect((await call('PATCH', '/api/people/nobody', { name: 'x' })).statusCode).toBe(404)
+    const put = await call('PUT', '/api/people/news-worker/photo', png, { 'content-type': 'image/png' })
+    expect(put.statusCode).toBe(200)
+    const { photo } = put.json<{ photo: string }>()
+    const image = await call('GET', photo)
+    expect(image.statusCode).toBe(200)
+    expect(image.headers['content-type']).toBe('image/png')
+    expect(image.rawPayload.equals(png)).toBe(true)
+  })
+  it('refuses a photo that is too large or not an image', async () => {
+    expect((await call('PUT', '/api/people/news-worker/photo', Buffer.concat([png, Buffer.alloc(2 * 1024 * 1024)]), { 'content-type': 'image/png' })).statusCode).toBe(413)
+    expect((await call('PUT', '/api/people/news-worker/photo', Buffer.from('<svg/>'), { 'content-type': 'image/svg+xml' })).statusCode).toBe(415)
+    expect((await call('PUT', '/api/people/news-worker/photo', Buffer.from('<script>'), { 'content-type': 'image/png' })).statusCode).toBe(415)
+    expect((await call('PUT', '/api/people/nobody/photo', png, { 'content-type': 'image/png' })).statusCode).toBe(404)
+  })
+  it('sends a new item to a connected client', async () => {
+    await app.listen({ host: '127.0.0.1', port: 0 })
+    const port = (app.server.address() as AddressInfo).port
+    config.port = port
+    const response = await fetch(`http://127.0.0.1:${port}/api/events`)
+    expect(response.headers.get('content-type')).toBe('text/event-stream')
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+    const dir = join(root, '.claude/projects', config.repos[0]!.path.replace(/[^a-zA-Z0-9]/g, '-'))
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'aw.jsonl'), fx.sent('ever-news-liaison', 'Hi live', { id: 't1', sessionId: 'aw', cwd: config.repos[0]!.path }) + '\n')
+    collector.tick()
+    let seen = ''
+    while (!seen.includes('\n\n') || !seen.includes('data:')) seen += (await reader.read()).value ?? ''
+    expect(JSON.parse(/data: (.*)/.exec(seen)![1]!)).toMatchObject({ type: 'items', items: [{ text: 'Hi live' }], removed: [] })
+    await reader.cancel()
+  })
+})
+
+describe('main', () => {
+  it('notices another program that answers at localhost', async () => {
+    const other = createServer().listen(0, '::1')
+    await new Promise((r) => other.once('listening', r))
+    const { port } = other.address() as AddressInfo
+    const file = join(root, 'config.json')
+    writeFileSync(file, JSON.stringify({ ...config, port }))
+    const started = startMain(file)
+    const code = await Promise.race([started.exit, new Promise((r) => setTimeout(r, 3000, 'still running'))])
+    started.p.kill()
+    await new Promise((r) => other.close(r))
+    expect(code).toBe(1)
+    expect(started.output()).toMatch(/already in use/)
+  })
+  const startMain = (file: string) => {
+    const p = spawn(process.execPath, [resolve('src/server/main.ts'), file])
+    let output = ''
+    p.stdout.on('data', (d) => { output += d }); p.stderr.on('data', (d) => { output += d })
+    return { p, output: () => output, exit: new Promise<number | null>((done) => p.on('exit', done)) }
+  }
+  it('explains when it is already running, and stops cleanly', async () => {
+    const free = createServer().listen(0, '127.0.0.1')
+    await new Promise((r) => free.once('listening', r))
+    const { port } = free.address() as AddressInfo
+    await new Promise((r) => free.close(r))
+    const file = join(root, 'config.json')
+    writeFileSync(file, JSON.stringify({ ...config, port }))
+    const first = startMain(file)
+    await expect.poll(first.output, { timeout: 5000 }).toContain(`http://localhost:${port}`)
+    const second = startMain(file)
+    expect(await second.exit).toBe(1)
+    expect(second.output()).toMatch(new RegExp(`${port}.*in use`))
+    expect((await fetch(`http://127.0.0.1:${port}/api/state`)).status).toBe(200)
+    first.p.kill('SIGINT')
+    expect(await first.exit).toBe(0)
+  }, 15_000)
+})

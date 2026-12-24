@@ -21,7 +21,7 @@
 - Task logs, tool calls, subagent traffic and user ↔ agent turns never appear.
 - A new message appears within 2 seconds.
 - Names: `Alex W Admin`, `Robin L Admin`, `Nora L News`, `Sam W News`. Women's photos only for liaisons; workers get men's photos. Name and photo match by gender: Alex, Robin and Sam are men, Nora is a woman.
-- Look: mockup `.superpowers/brainstorm/91083-1798133938/content/tower-v6.html` (local file). Body text 15.5px. Names and text written by workers use `ui-monospace, "SF Mono", Menlo, Consolas, monospace` at 15px, in all three views; liaisons keep the normal font.
+- Look: mockup `.superpowers/brainstorm/91083-1798133938/content/tower-v6.html` (local file). Body text 15.5px. Names and text written by workers use `ui-monospace, "SF Mono", Menlo, Consolas, monospace` at 15px, in all three views; liaisons keep the normal font. (The font rule changed later: see "Message" in the design.)
 - Tests use invented transcripts, never real ones. At least 80% coverage for `src/server` and `src/shared`.
 - Server TypeScript must run without a build step: type-only syntax, `import type`, `.ts` in import paths.
 - Work on `feature/002-agent-message-feed`. Commit steps apply only once the user has allowed commits; otherwise leave the work uncommitted and continue.
@@ -396,7 +396,7 @@ for (const s of ['commit 2469d93', 'precipChancePct is optional', 'docs/dev/feat
 // list
 it('renders text exactly, keeps line breaks, and shows <b> as characters')
 it('shows the EverTower logo')      // again in Task 8 for Windows, where it sits in the top bar
-it('uses the console font for workers only')      // class "worker" on worker items, absent on liaison items
+it('marks messages of workers, so that they can look slightly different')   // class "worker" on worker items, absent on liaison items
 it('hides a secret until it is clicked')
 it('labels notes, edited notes, updates, and unconfirmed or failed messages')
 it('stays in place when a message arrives while scrolled up, and offers "New messages"')

@@ -1,0 +1,84 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { profileOf } from '../shared/profile.ts'
+import type { Item, Person, PersonState } from '../shared/types.ts'
+import { send, sendPhoto } from './api.ts'
+import { MessageText } from './MessageText.tsx'
+import { Face } from './people.tsx'
+
+const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+
+interface Props {
+  person: Person; state: PersonState; items: Item[]
+  onClose: () => void; onSaved: () => Promise<void>; onOnlyFrom: (personId: string) => void
+}
+
+function EditPerson({ person, onSaved }: { person: Person; onSaved: () => Promise<void> }) {
+  const [name, setName] = useState(person.name)
+  const [error, setError] = useState<string | null>(null)
+  const run = async (work: () => Promise<void>) => {
+    try {
+      setError(null)
+      await work()
+      await onSaved()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+  const saveName = (e: FormEvent) => {
+    e.preventDefault()
+    void run(() => send('PATCH', `/api/people/${person.id}`, { name }))
+  }
+  return (
+    <form className="edit-person" onSubmit={saveName}>
+      <label htmlFor="person-name">Name</label>
+      <div className="inline">
+        <input id="person-name" type="text" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+        <button type="submit" className="button" disabled={name.trim() === ''}>Save name</button>
+      </div>
+      <label htmlFor="person-photo">Photo</label>
+      <input id="person-photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => {
+        const file = e.target.files?.[0]
+        if (file) void run(() => sendPhoto(person.id, file))
+      }} />
+      <small>JPEG, PNG or WebP, up to 2 MB</small>
+      {error && <p className="error" role="alert">{error}</p>}
+    </form>
+  )
+}
+
+export function Profile({ person, state, items, onClose, onSaved, onOnlyFrom }: Props) {
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const { now, earlier } = profileOf(person.id, items, state)
+  return (
+    <aside className="profile" aria-label={`Profile of ${person.name}`}>
+      <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
+      <Face person={person} size={96} />
+      <h1>{person.name}</h1>
+      <p className="role">{person.repo} {person.role}</p>
+      <h2>Now</h2>
+      <MessageText text={now} />
+      {state.sessions.length > 0 && (
+        <>
+          <h2>{state.sessions.length > 1 ? 'Open sessions' : 'Open session'}</h2>
+          <ul>{state.sessions.map((s, i) => <li key={i}>{s}</li>)}</ul>
+        </>
+      )}
+      <div className="profile-actions">
+        <button type="button" className="button" onClick={() => onOnlyFrom(person.id)}>Show only messages from {person.name}</button>
+        <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Change name or photo</button>
+      </div>
+      {editing && <EditPerson person={person} onSaved={onSaved} />}
+      <h2>Earlier</h2>
+      {earlier.length === 0 && <p className="role">Nothing yet.</p>}
+      <ol className="earlier">
+        {earlier.map((e, i) => <li key={i}><time dateTime={e.at}>{date.format(new Date(e.at))}</time><MessageText text={e.text} /></li>)}
+      </ol>
+    </aside>
+  )
+}

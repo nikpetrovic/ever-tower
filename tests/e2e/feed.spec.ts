@@ -1,0 +1,135 @@
+import { spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { expect, test } from '@playwright/test'
+import { testConfig } from '../config.ts'
+import * as fx from '../fixtures.ts'
+
+const LIVE = { timeout: 2000 }
+let root: string, port: number, tower: ChildProcess
+
+const repo = (name: string) => join(root, name)
+const freePort = () => new Promise<number>((done) => {
+  const s = createServer().listen(0, '127.0.0.1', () => {
+    const { port } = s.address() as AddressInfo
+    s.close(() => done(port))
+  })
+})
+const append = (name: string, session: string, ...lines: string[]) => {
+  const dir = join(root, '.claude/projects', repo(name).replace(/[^a-zA-Z0-9]/g, '-'))
+  mkdirSync(dir, { recursive: true })
+  appendFileSync(join(dir, `${session}.jsonl`), lines.map((l) => `${l}\n`).join(''))
+}
+const inbox = (text: string) => writeFileSync(join(repo('ever-news'), '.claude/liaison/inbox.md'), text)
+const startTower = () => new Promise<void>((done, fail) => {
+  tower = spawn(process.execPath, ['src/server/main.ts', join(root, 'config.json')], { env: { ...process.env, PATH: `${join(root, 'bin')}${delimiter}${process.env.PATH}` } })
+  let output = ''
+  const read = (d: Buffer) => { output += d; if (output.includes('is running at')) done() }
+  tower.stdout!.on('data', read)
+  tower.stderr!.on('data', read)
+  tower.once('exit', () => fail(new Error(output)))
+})
+const stopTower = () => new Promise((done) => { tower.removeAllListeners('exit'); tower.once('exit', done); tower.kill('SIGINT') })
+
+test.beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'tower-e2e-'))
+  port = await freePort()
+  mkdirSync(join(root, 'bin'))
+  mkdirSync(join(repo('ever-news'), '.claude/liaison'), { recursive: true })
+  const agents = [{ sessionId: 'nl', name: 'ever-news-liaison', pid: 1, status: 'busy' }]
+  writeFileSync(join(root, 'bin/claude'), `#!/bin/sh\necho '${JSON.stringify(agents)}'\n`)
+  chmodSync(join(root, 'bin/claude'), 0o755)
+  writeFileSync(join(root, 'config.json'), JSON.stringify({
+    ...testConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: testConfig.repos.map((r) => ({ ...r, path: repo(r.name) })),
+  }))
+  append('ever-news', 'nl', fx.agentSetting('ever-news-liaison', 'nl'), fx.userTurn('start', { sessionId: 'nl', cwd: repo('ever-news') }))
+  append('ever-admin', 'al', fx.agentSetting('ever-admin-liaison', 'al'), fx.agentName('ever-admin-liaison', 'al'), fx.userTurn('start', { sessionId: 'al', cwd: repo('ever-admin') }))
+  inbox('# Inbox\n\n## Needs the user\n\n- 2026-01-01 First question\n')
+  await startTower()
+})
+test.afterEach(async () => {
+  await stopTower()
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('shows messages live, joins both copies, and offers all views', async ({ page }) => {
+  const foreign: string[] = []
+  page.on('request', (r) => { if (new URL(r.url()).host !== `localhost:${port}`) foreign.push(r.url()) })
+  await page.goto(`http://localhost:${port}`)
+  const messages = page.getByRole('article')
+  await expect(messages).toHaveCount(1)
+  await expect(page.locator('.sidebar .dot.working')).toHaveCount(1)
+
+  const text = 'Exact  text\n  with <b>marks</b>'
+  const admin = { sessionId: 'al', cwd: repo('ever-admin') }
+  append('ever-admin', 'al', fx.sent('ever-news-liaison', text, { ...admin, id: 't1' }))
+  const message = messages.filter({ hasText: 'Exact' })
+  await expect(message).toContainText('Delivery not confirmed', LIVE)
+  append('ever-admin', 'al', fx.sentOk('t1', 'm1', admin))
+  append('ever-news', 'nl', fx.received(text, { sessionId: 'nl', cwd: repo('ever-news'), msgId: 'm1', name: 'ever-admin-liaison' }))
+  await expect(message).not.toContainText('Delivery not confirmed', LIVE)
+  await expect(messages).toHaveCount(2)
+  expect(await message.locator('.text').textContent()).toBe(text)
+
+  inbox('# Inbox\n\n## Needs the user\n\n- 2026-01-01 First question\n- 2026-01-02 Second question\n')
+  await expect(messages.filter({ hasText: 'Second question' })).toContainText('Nora L News to you ★ For you', LIVE)
+  await expect(page.getByRole('button', { name: 'To you (2)' })).toBeVisible()
+  inbox('# Inbox\n\n## Needs the user\n\n- [done] 2026-01-01 First question\n- 2026-01-02 Second question\n')
+  await expect(page.getByRole('button', { name: 'To you (1)' })).toBeVisible(LIVE)
+  await page.getByRole('complementary', { name: 'To you' }).getByRole('button', { name: 'Show in list' }).first().click()
+  await expect(page.locator('.target')).toContainText('Second question')
+  await expect(page.locator('.target')).toBeInViewport()
+
+  await page.getByRole('button', { name: '+ New conversation' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Robin L Admin/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Nora L News/ }).click()
+  await page.getByLabel('Name').fill('My two')
+  await page.getByRole('button', { name: 'Create conversation' }).click()
+  await expect(page.getByRole('heading', { name: 'My two' })).toBeVisible()
+  await expect(messages).toHaveCount(4)
+  await page.getByRole('button', { name: 'Lanes' }).click()
+  await expect(page.locator('.lane')).toHaveCount(2)
+  await expect(message.locator('.arrow.right')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Windows' }).click()
+  await expect(page.getByRole('region', { name: 'My two' }).getByRole('article')).toHaveCount(4)
+  expect(foreign).toEqual([])
+})
+
+test('comes back by itself after a restart, with what was missed', async ({ page }) => {
+  await page.goto(`http://localhost:${port}`)
+  await expect(page.getByRole('article')).toHaveCount(1)
+  await stopTower()
+  await expect(page.getByText('Reconnecting')).toBeVisible()
+  append('ever-admin', 'al', fx.sent('ever-news-liaison', 'While you were away', { sessionId: 'al', cwd: repo('ever-admin'), id: 't2' }))
+  await startTower()
+  await expect(page.getByRole('article').filter({ hasText: 'While you were away' })).toBeVisible({ timeout: 6000 })
+  await expect(page.getByText('Reconnecting')).toHaveCount(0)
+})
+
+test('follows new messages until scrolled up, and again after "Follow"', async ({ page }) => {
+  const admin = { sessionId: 'al', cwd: repo('ever-admin') }
+  const say = (from: number, to: number) => append('ever-admin', 'al', ...Array.from({ length: to - from }, (_, i) => fx.sent('ever-news-liaison', `Message ${from + i}.`, { ...admin, id: `n${from + i}`, at: new Date(Date.UTC(2026, 0, 3, 0, from + i)).toISOString() })))
+  const message = (n: number) => page.getByRole('article').filter({ hasText: `Message ${n}.` })
+  say(0, 30)
+  await page.goto(`http://localhost:${port}`)
+  await expect(message(29)).toBeInViewport()
+  say(30, 35)
+  await expect(message(34)).toBeInViewport({ timeout: 3000 })
+  await expect(page.getByRole('button', { name: /^Follow/ })).toHaveCount(0)
+
+  await page.locator('.scroll').hover()
+  await page.mouse.wheel(0, -900)
+  await expect(page.getByRole('button', { name: /^Follow/ })).toBeVisible()
+  say(35, 37)
+  await expect(page.getByRole('button', { name: 'Follow ↓ 2 new' })).toBeVisible({ timeout: 3000 })
+  await expect(message(36)).not.toBeInViewport()
+
+  await page.getByRole('button', { name: /^Follow/ }).click()
+  await expect(message(36)).toBeInViewport()
+  say(37, 38)
+  await expect(message(37)).toBeInViewport({ timeout: 3000 })
+})

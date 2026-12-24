@@ -1,0 +1,60 @@
+import { execFile } from 'node:child_process'
+import { connect, createServer } from 'node:net'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { createCollector } from './collector.ts'
+import { loadConfig } from './config.ts'
+import { buildServer } from './http.ts'
+import { openStore } from './store.ts'
+
+const HOST = '127.0.0.1'
+const AGENTS_TIMEOUT_MS = 4000
+const CONNECT_TIMEOUT_MS = 1000
+
+const listAgents = async () =>
+  (await promisify(execFile)('claude', ['agents', '--json', '--all'], { timeout: AGENTS_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 })).stdout
+
+const answers = (host: string, port: number): Promise<boolean> => new Promise((done) => {
+  const socket = connect({ host, port, timeout: CONNECT_TIMEOUT_MS })
+  const finish = (answer: boolean) => { socket.destroy(); done(answer) }
+  socket.once('connect', () => finish(true)).once('error', () => finish(false)).once('timeout', () => finish(false))
+})
+
+/** Fails when the port is taken, before anything else is touched. */
+async function checkPort(port: number): Promise<void> {
+  // A program on all addresses doesn't stop us from listening on ours, but the browser could reach it instead.
+  if ((await Promise.all(['127.0.0.1', '::1'].map((host) => answers(host, port)))).includes(true)) {
+    throw Object.assign(new Error('Port in use'), { code: 'EADDRINUSE', port })
+  }
+  return new Promise((done, fail) => {
+    const probe = createServer().once('error', fail).listen(port, HOST, () => probe.close(() => done()))
+  })
+}
+
+async function main(): Promise<void> {
+  const config = loadConfig(resolve(process.argv[2] ?? join(import.meta.dirname, '../../ever-tower.config.json')))
+  await checkPort(config.port)
+  const store = openStore(join(config.dataDir, 'tower.db'), config)
+  const collector = createCollector({ config, store, listAgents })
+  const app = buildServer({ config, store, collector })
+  await app.listen({ host: HOST, port: config.port })
+  collector.start()
+  console.log(`ever-tower is running at http://localhost:${config.port} (stop with Ctrl+C)`)
+
+  const stop = async () => {
+    collector.stop()
+    await app.close()
+    store.close()
+    process.exit(0)
+  }
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
+}
+
+main().catch((error: NodeJS.ErrnoException) => {
+  const message = error.code === 'EADDRINUSE'
+    ? `Port ${(error as { port?: number }).port} is already in use. Is ever-tower already running? Otherwise change "port" in ever-tower.config.json.`
+    : `ever-tower could not start: ${error.message}`
+  console.error(message)
+  process.exit(1)
+})

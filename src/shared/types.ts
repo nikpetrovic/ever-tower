@@ -1,0 +1,61 @@
+export type Role = 'worker' | 'liaison'
+export type Status = 'working' | 'waiting' | 'idle' | 'offline'
+
+export interface Person {
+  id: string
+  repo: string
+  role: Role
+  name: string
+  photo: string
+}
+
+export type Party =
+  | { type: 'person'; personId: string }
+  | { type: 'you' }
+  | { type: 'outside'; name: string }
+
+export interface Item {
+  id: string
+  kind: 'cross' | 'within' | 'update'
+  via: 'message' | 'note' | 'recap'
+  /** ISO time */
+  at: string
+  /** True for inbox bullets that existed on the first run: only their date is known. */
+  dateOnly: boolean
+  from: Party
+  /** Null for updates. */
+  to: Party | null
+  text: string
+  summary: string | null
+  /** Null unless `via` is 'message'. */
+  delivery: 'confirmed' | 'unconfirmed' | 'failed' | null
+  edited: boolean
+  /** For notes to the user: still waiting, finished, or replaced by a newer version. Null for everything else. */
+  forYou: 'open' | 'done' | 'replaced' | null
+}
+
+export interface Conversation {
+  id: string
+  name: string
+  members: string[] | 'all'
+  updates: 'none' | 'with' | 'only'
+}
+
+export interface PersonState {
+  personId: string
+  status: Status
+  sessions: string[]
+}
+
+export interface TowerState {
+  people: Person[]
+  states: PersonState[]
+  conversations: Conversation[]
+  items: Item[]
+  warnings: string[]
+}
+
+export type TowerEvent =
+  | { type: 'items'; items: Item[]; removed: string[] }
+  | { type: 'states'; states: PersonState[] }
+  | { type: 'warnings'; warnings: string[] }

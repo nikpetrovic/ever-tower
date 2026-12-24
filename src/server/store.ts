@@ -1,0 +1,151 @@
+import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import type { Conversation, Person } from '../shared/types.ts'
+import type { Config } from './config.ts'
+import type { InboxNote } from './inbox.ts'
+import type { Position } from './tail.ts'
+
+/** Facts as read from the files. Everything shown on the page is derived from these. */
+export interface SessionRow { id: string; cwd: string | null; agent: string | null; names: string[] }
+export interface SendRow { toolUseId: string; sessionId: string; at: string; to: string; text: string; summary: string | null; ok: boolean | null; msgId: string | null }
+export interface ReceiptRow { key: string; sessionId: string; at: string; msgId: string | null; fromAddress: string; fromName: string | null; text: string }
+export interface RecapRow { recordId: string; sessionId: string; at: string; text: string }
+export interface NoteRow { id: string; repo: string; section: InboxNote['section']; text: string; at: string; dateOnly: boolean; edited: boolean }
+export interface TouchRow { sessionId: string; at: string }
+export interface Facts {
+  sessions: SessionRow[]; subagents: Set<string>; sends: SendRow[]; receipts: ReceiptRow[]
+  recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]
+}
+
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, cwd TEXT, agent TEXT);
+  CREATE TABLE IF NOT EXISTS session_names (session TEXT, name TEXT, PRIMARY KEY (session, name));
+  CREATE TABLE IF NOT EXISTS subagents (session TEXT, name TEXT, PRIMARY KEY (session, name));
+  CREATE TABLE IF NOT EXISTS sends (id TEXT PRIMARY KEY, session TEXT, at TEXT, recipient TEXT, text TEXT, summary TEXT, ok INTEGER, msg_id TEXT);
+  CREATE TABLE IF NOT EXISTS receipts (key TEXT PRIMARY KEY, session TEXT, at TEXT, msg_id TEXT, from_address TEXT, from_name TEXT, text TEXT);
+  CREATE TABLE IF NOT EXISTS recaps (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
+  CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, repo TEXT, section TEXT, text TEXT, at TEXT, date_only INTEGER, edited INTEGER);
+  CREATE TABLE IF NOT EXISTS touches (session TEXT, at TEXT, PRIMARY KEY (session, at));
+  CREATE TABLE IF NOT EXISTS positions (file TEXT PRIMARY KEY, offset INTEGER, inode INTEGER);
+  CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
+  CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT);
+  CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT);
+`
+
+function firstConversations({ repos, people }: Config): Conversation[] {
+  const ids = (test: (p: Person) => boolean) => people.filter(test).map((p) => p.id)
+  return [
+    { id: 'everything', name: 'Everything', members: 'all', updates: 'with' },
+    { id: 'liaisons', name: 'Liaisons', members: ids((p) => p.role === 'liaison'), updates: 'none' },
+    ...repos.map((r): Conversation => ({ id: `team-${r.name}`, name: `${r.name} team`, members: ids((p) => p.repo === r.name), updates: 'with' })),
+    { id: 'updates', name: 'Worker updates', members: ids((p) => p.role === 'worker'), updates: 'only' },
+  ]
+}
+
+/** How long to wait when another program is using the database. */
+const BUSY_TIMEOUT_MS = 500
+
+/** Creates the file first, so that it is never readable by others, not even for a moment. */
+function preparePrivateFile(file: string): void {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  closeSync(openSync(file, 'a', 0o600))
+  chmodSync(file, 0o600)
+}
+
+export type Store = ReturnType<typeof openStore>
+
+export function openStore(file: string, config: Config) {
+  if (file !== ':memory:') preparePrivateFile(file)
+  const db = new DatabaseSync(file, { timeout: BUSY_TIMEOUT_MS })
+  db.exec(SCHEMA)
+
+  const statements = new Map<string, ReturnType<DatabaseSync['prepare']>>()
+  const prepare = (sql: string) => {
+    const known = statements.get(sql) ?? db.prepare(sql)
+    statements.set(sql, known)
+    return known
+  }
+  const run = (sql: string, ...values: (string | number | null)[]) => Number(prepare(sql).run(...values).changes) > 0
+  const all = <T>(sql: string, ...values: string[]) => prepare(sql).all(...values) as T[]
+  const get = <T>(sql: string, ...values: string[]) => prepare(sql).get(...values) as T | undefined
+
+  const store = {
+    // Facts. Each returns true when something was added or changed.
+    addSession: (id: string, facts: { cwd?: string; agent?: string; name?: string }) => {
+      // The first folder wins: a session keeps its project when it later works elsewhere.
+      const session = run(`INSERT INTO sessions VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET cwd = COALESCE(cwd, excluded.cwd), agent = COALESCE(excluded.agent, agent)
+        WHERE (cwd IS NULL AND excluded.cwd IS NOT NULL) OR (excluded.agent IS NOT NULL AND agent IS NOT excluded.agent)`, id, facts.cwd ?? null, facts.agent ?? null)
+      const name = facts.name ? run('INSERT OR IGNORE INTO session_names VALUES (?, ?)', id, facts.name) : false
+      return session || name
+    },
+    addSubagent: (session: string, name: string) => run('INSERT OR IGNORE INTO subagents VALUES (?, ?)', session, name),
+    addSend: (s: Omit<SendRow, 'ok' | 'msgId'>) => run('INSERT OR IGNORE INTO sends VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)', s.toolUseId, s.sessionId, s.at, s.to, s.text, s.summary),
+    setSendResult: (id: string, ok: boolean, msgId: string | null) =>
+      run('UPDATE sends SET ok = ?, msg_id = ? WHERE id = ? AND ok IS NULL', Number(ok), msgId, id),
+    addReceipt: (r: ReceiptRow) => run('INSERT OR IGNORE INTO receipts VALUES (?, ?, ?, ?, ?, ?, ?)', r.key, r.sessionId, r.at, r.msgId, r.fromAddress, r.fromName, r.text),
+    addRecap: (r: RecapRow) => run('INSERT OR IGNORE INTO recaps VALUES (?, ?, ?, ?)', r.recordId, r.sessionId, r.at, r.text),
+    addNote: (n: NoteRow) => run('INSERT OR IGNORE INTO notes VALUES (?, ?, ?, ?, ?, ?, ?)', n.id, n.repo, n.section, n.text, n.at, Number(n.dateOnly), Number(n.edited)),
+    addTouch: (t: TouchRow) => run('INSERT OR IGNORE INTO touches VALUES (?, ?)', t.sessionId, t.at),
+    facts: (): Facts => {
+      const names = Map.groupBy(all<{ session: string; name: string }>('SELECT session, name FROM session_names ORDER BY rowid'), (n) => n.session)
+      return {
+        sessions: all<Omit<SessionRow, 'names'>>('SELECT id, cwd, agent FROM sessions ORDER BY rowid').map((s) => ({ ...s, names: (names.get(s.id) ?? []).map((n) => n.name) })),
+        subagents: new Set(all<{ key: string }>("SELECT session || ' ' || name AS key FROM subagents").map((s) => s.key)),
+        sends: all<Omit<SendRow, 'ok'> & { ok: number | null }>('SELECT id AS toolUseId, session AS sessionId, at, recipient AS "to", text, summary, ok, msg_id AS msgId FROM sends ORDER BY at')
+          .map((s) => ({ ...s, ok: s.ok === null ? null : s.ok === 1 })),
+        receipts: all<ReceiptRow>('SELECT key, session AS sessionId, at, msg_id AS msgId, from_address AS fromAddress, from_name AS fromName, text FROM receipts ORDER BY at'),
+        recaps: all<RecapRow>('SELECT id AS recordId, session AS sessionId, at, text FROM recaps ORDER BY at'),
+        notes: all<Omit<NoteRow, 'dateOnly' | 'edited'> & { dateOnly: number; edited: number }>('SELECT id, repo, section, text, at, date_only AS dateOnly, edited FROM notes ORDER BY at, rowid')
+          .map((n) => ({ ...n, dateOnly: n.dateOnly === 1, edited: n.edited === 1 })),
+        touches: all<TouchRow>('SELECT session AS sessionId, at FROM touches'),
+      }
+    },
+
+    // Reading progress
+    position: (path: string): Position | null => {
+      const p = get<Position>('SELECT offset, inode FROM positions WHERE file = ?', path)
+      return p ? { ...p } : null
+    },
+    setPosition: (path: string, p: Position): void => { run('INSERT OR REPLACE INTO positions VALUES (?, ?, ?)', path, p.offset, p.inode) },
+    inboxText: (repo: string): string | null => get<{ text: string }>('SELECT text FROM inboxes WHERE repo = ?', repo)?.text ?? null,
+    setInboxText: (repo: string, text: string): void => { run('INSERT OR REPLACE INTO inboxes VALUES (?, ?)', repo, text) },
+
+    // The user's own settings
+    people: (): Person[] => {
+      const changes = new Map(all<{ id: string; name: string | null; photo: string | null }>('SELECT * FROM people').map((p) => [p.id, p]))
+      return config.people.map((p) => ({ ...p, name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo }))
+    },
+    updatePerson: (id: string, patch: { name?: string; photo?: string }): Person => {
+      run('INSERT INTO people VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = COALESCE(excluded.name, name), photo = COALESCE(excluded.photo, photo)', id, patch.name ?? null, patch.photo ?? null)
+      const person = store.people().find((p) => p.id === id)
+      if (!person) throw new Error(`Unknown person ${id}`)
+      return person
+    },
+    conversations: (): Conversation[] =>
+      all<{ id: string; name: string; members: string; updates: Conversation['updates'] }>('SELECT id, name, members, updates FROM conversations ORDER BY position')
+        .map((c) => ({ ...c, members: JSON.parse(c.members) as Conversation['members'] })),
+    saveConversation: (c: Conversation): void => {
+      run(`INSERT INTO conversations VALUES (?, (SELECT COALESCE(MAX(position), 0) + 1 FROM conversations), ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET name = excluded.name, members = excluded.members, updates = excluded.updates`, c.id, c.name, JSON.stringify(c.members), c.updates)
+    },
+    deleteConversation: (id: string): void => { run('DELETE FROM conversations WHERE id = ?', id) },
+
+    transaction: <T>(work: () => T): T => {
+      db.exec('BEGIN')
+      try {
+        const result = work()
+        db.exec('COMMIT')
+        return result
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    },
+    close: (): void => db.close(),
+  }
+
+  // "Everything" can't be deleted, so its absence means a new database.
+  if (store.conversations().length === 0) firstConversations(config).forEach(store.saveConversation)
+  return store
+}

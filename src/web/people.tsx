@@ -1,0 +1,35 @@
+import { createContext, useContext } from 'react'
+import { STATUS_TEXT } from '../shared/profile.ts'
+import type { Party, Person, PersonState } from '../shared/types.ts'
+
+export interface Directory { people: Person[]; states: PersonState[]; openPerson: (id: string) => void }
+export const DirectoryContext = createContext<Directory>({ people: [], states: [], openPerson: () => {} })
+
+export function useParty(party: Party | null): { person: Person | undefined; name: string } {
+  const { people } = useContext(DirectoryContext)
+  const person = party?.type === 'person' ? people.find((p) => p.id === party.personId) : undefined
+  return { person, name: person?.name ?? (party?.type === 'outside' ? party.name : party?.type === 'you' ? 'you' : 'Unknown') }
+}
+
+export function Face({ person, size }: { person: Person; size: number }) {
+  const { states } = useContext(DirectoryContext)
+  const status = states.find((s) => s.personId === person.id)?.status ?? 'offline'
+  return (
+    <span className="face" title={STATUS_TEXT[status]}>
+      <img src={person.photo} alt="" width={size} height={size} />
+      <i className={`dot ${status}`} />
+    </span>
+  )
+}
+
+/** A face that opens the person's profile. */
+export function PersonButton({ person, size }: { person: Person; size: number }) {
+  const { openPerson } = useContext(DirectoryContext)
+  return <button type="button" className="person" aria-label={`Open profile of ${person.name}`} onClick={() => openPerson(person.id)}><Face person={person} size={size} /></button>
+}
+
+export function PartyFace({ party, size }: { party: Party; size: number }) {
+  const { person, name } = useParty(party)
+  if (person) return <PersonButton person={person} size={size} />
+  return <span className="face stranger" style={{ width: size, height: size }} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+}

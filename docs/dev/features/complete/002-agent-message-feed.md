@@ -1,6 +1,6 @@
 # 002 — Agent message feed
 
-Status: **approved by the user on 2026-12-24**. Follows from [001 kickoff](../../architecture/plan/001-ever-tower-kickoff.md).
+Status: **complete** (EVRTWR-002-FEAT, approved and built on 2026-12-24). Follows from [001 kickoff](../../architecture/plan/001-ever-tower-kickoff.md).
 
 Markers: **[user]** = decided by the user. **[call]** = proposed by the agent, open to correction.
 
@@ -42,15 +42,18 @@ The user runs several AI agents in two repositories, ever-admin and ever-news. E
 
 ## What the user sees
 
-The look follows mockup version 6: `.superpowers/brainstorm/91083-1798133938/content/tower-v6.html` (local, not in git). Its text is sample data.
+The look follows mockup version 6, except for the font rules below, which the user changed after seeing the app: `.superpowers/brainstorm/91083-1798133938/content/tower-v6.html` (local, not in git). Its text is sample data.
 
 - **Logo:** the outline of a round castle tower with a small lamp and a light grey beam that points diagonally down and fades out, above the name "EverTower" **[user]**. File: [`assets/evertower-icon.svg`](assets/evertower-icon.svg). Top left in every view, kept low in height. The browser tab uses the same icon **[call]**.
 - **Sidebar:** saved conversations ("Everything", "Liaisons", one per repo team, "Worker updates", "+ New conversation") and people.
 - **Three views** of the selection, switched at the top right: **List** (opens first), **Windows** (one column per saved conversation), **Lanes** (one column per person, arrows from sender to recipient).
 - **Type filters:** Between repos, Within a repo, Updates.
-- **Message:** photo, time, sender, recipient, full text. Background green for ever-admin, pink for ever-news, yellow for updates. Body text about 15.5px. Text written by workers uses a console-style (monospace) font of about 15px; liaisons keep the normal font **[user]**.
+- **Message:** photo, time, sender, recipient, full text. Background green for ever-admin, pink for ever-news, yellow for updates. Body text about 15.5px. All names and messages use the same normal font. Only code, paths, file names and names from code use a console-style font **[user]**. Bold text, lists, headings and code blocks are shown as such; the signs that make them (`**`, backticks) are hidden, the words never change. Messages of workers differ slightly from those of liaisons **[user]**: a coloured line at the left edge and a slightly stronger background **[call]**.
 - **Order [call]:** oldest at the top, newest at the bottom, with day separators. The page follows new messages only when already at the bottom; otherwise it shows a "New messages" button.
 - **New conversation:** pick two or more people, name it, choose whether to include their updates. It contains messages where both sender and recipient are chosen. Conversations can be renamed and deleted, and are saved in the database.
+- **Short messages [user]:** a text over 160 characters shows only the summary its author sent with it, or its first sentence when there is none. "Show all" opens the exact text. No model is involved, so this uses no tokens.
+- **Following [user]:** new messages slide in and the list scrolls to them. Scrolling up stops this and shows a "Follow" button with the number of new messages.
+- **To you [user]:** a panel on the right with the notes under "Needs the user", newest first; finished ones are folded away. "Show in list" jumps to the note. In the list, open notes have an orange background, a thick line and "★ For you". A note is finished when it is marked `[done]` or `DONE`, or no longer under "Needs the user" **[call]**. The panel only reads; replies and urgent messages get their own design.
 - **Profile** (click a photo): name, role, status, one line on current work, dated list of earlier work, and "Show only messages from …".
 
 ### People
@@ -118,7 +121,7 @@ Readers sit behind one small interface so pi can be added later.
 - Sends nothing outside. No remote fonts, images or analytics.
 - Only reads `~/.claude` and the repos; never writes there.
 - Shows message text as plain text, never as HTML.
-- Text that looks like a password, key or token is masked until clicked **[call]**. This is the only change to a message's text.
+- Text that looks like a password, key or token is masked until clicked **[call]**. Apart from hidden formatting signs, this is the only change to how a message's text is shown.
 - Tests use invented transcripts, never real ones.
 
 ## Steps

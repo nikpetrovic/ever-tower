@@ -9,3 +9,6 @@ data/
 captures/
 # brainstorming mockups
 .superpowers/
+coverage/
+test-results/
+playwright-report/
