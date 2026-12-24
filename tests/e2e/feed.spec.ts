@@ -62,7 +62,7 @@ test('shows messages live, joins both copies, and offers all views', async ({ pa
   await page.goto(`http://localhost:${port}`)
   const messages = page.getByRole('article')
   await expect(messages).toHaveCount(1)
-  await expect(page.locator('aside .dot.working')).toHaveCount(1)
+  await expect(page.locator('.sidebar .dot.working')).toHaveCount(1)
 
   const text = 'Exact  text\n  with <b>marks</b>'
   const admin = { sessionId: 'al', cwd: repo('ever-admin') }
@@ -76,7 +76,13 @@ test('shows messages live, joins both copies, and offers all views', async ({ pa
   expect(await message.locator('.text').textContent()).toBe(text)
 
   inbox('# Inbox\n\n## Needs the user\n\n- 2026-01-01 First question\n- 2026-01-02 Second question\n')
-  await expect(messages.filter({ hasText: 'Second question' })).toContainText('Nora L News to you (note)', LIVE)
+  await expect(messages.filter({ hasText: 'Second question' })).toContainText('Nora L News to you ★ For you', LIVE)
+  await expect(page.getByRole('button', { name: 'To you (2)' })).toBeVisible()
+  inbox('# Inbox\n\n## Needs the user\n\n- [done] 2026-01-01 First question\n- 2026-01-02 Second question\n')
+  await expect(page.getByRole('button', { name: 'To you (1)' })).toBeVisible(LIVE)
+  await page.getByRole('complementary', { name: 'To you' }).getByRole('button', { name: 'Show in list' }).first().click()
+  await expect(page.locator('.target')).toContainText('Second question')
+  await expect(page.locator('.target')).toBeInViewport()
 
   await page.getByRole('button', { name: '+ New conversation' }).click()
   await page.getByRole('dialog').getByRole('button', { name: /Robin L Admin/ }).click()
@@ -84,12 +90,12 @@ test('shows messages live, joins both copies, and offers all views', async ({ pa
   await page.getByLabel('Name').fill('My two')
   await page.getByRole('button', { name: 'Create conversation' }).click()
   await expect(page.getByRole('heading', { name: 'My two' })).toBeVisible()
-  await expect(messages).toHaveCount(3)
+  await expect(messages).toHaveCount(4)
   await page.getByRole('button', { name: 'Lanes' }).click()
   await expect(page.locator('.lane')).toHaveCount(2)
   await expect(message.locator('.arrow.right')).toHaveCount(1)
   await page.getByRole('button', { name: 'Windows' }).click()
-  await expect(page.getByRole('region', { name: 'My two' }).getByRole('article')).toHaveCount(3)
+  await expect(page.getByRole('region', { name: 'My two' }).getByRole('article')).toHaveCount(4)
   expect(foreign).toEqual([])
 })
 

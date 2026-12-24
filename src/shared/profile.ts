@@ -1,4 +1,4 @@
-import { findSecrets } from './mask.ts'
+import { shorten } from './short.ts'
 import type { Item, PersonState, Status } from './types.ts'
 
 export const STATUS_TEXT: Record<Status, string> = { working: 'Working', waiting: 'Waiting for you', idle: 'Idle', offline: 'Not running' }
@@ -9,14 +9,7 @@ const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
 
 export const formatTime = (iso: string): string => clock.format(new Date(iso))
 
-/** Cuts long text, but never through a secret: half a key would no longer be recognised and hidden. */
-function shorten(text: string): string {
-  if (text.length <= SHORT_LENGTH) return text
-  const cut = findSecrets(text).find((r) => r.start < SHORT_LENGTH && r.end > SHORT_LENGTH)?.start ?? SHORT_LENGTH
-  return `${text.slice(0, cut).trimEnd()}…`
-}
-
-const describeItem = (i: Item): string => (i.kind === 'update' ? i.text : i.summary ?? shorten(i.text))
+const describeItem = (i: Item): string => (i.kind === 'update' ? i.text : i.summary ?? shorten(i.text, SHORT_LENGTH))
 
 export interface Profile { now: string; earlier: { at: string; text: string }[] }
 

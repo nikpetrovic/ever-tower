@@ -10,6 +10,7 @@ import { MessageList } from './MessageList.tsx'
 import { DirectoryContext } from './people.tsx'
 import { Profile } from './Profile.tsx'
 import { Sidebar } from './Sidebar.tsx'
+import { ToYouPanel } from './ToYouPanel.tsx'
 import { useStored } from './useStored.ts'
 import { useTower } from './useTower.ts'
 import { WindowsView } from './WindowsView.tsx'
@@ -32,6 +33,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [kinds, setKinds] = useState<Filters['kinds']>(new Set(KINDS.map((k) => k.kind)))
   const [onlyFrom, setOnlyFrom] = useState<string | null>(null)
   const [dialog, setDialog] = useState<{ editing: Conversation | null } | null>(null)
+  const [toYou, setToYou] = useStored('toYou', 'open')
+  const [target, setTarget] = useState<string | null>(null)
   const [profileId, setProfileId] = useState<string | null>(null)
 
   const { people, states, conversations, items, warnings } = state
@@ -43,6 +46,9 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const filterKey = `${[...kinds].join()} ${onlyFrom}`
   const shown = useMemo(() => selectItems(items, conversation, filters), [items, conversation, filters])
   const closeDialog = useCallback(() => setDialog(null), [])
+  const forYou = useMemo(() => items.filter((i) => i.forYou !== null).toSorted((a, b) => a.at.localeCompare(b.at)), [items])
+  const openCount = forYou.filter((i) => i.forYou === 'open').length
+  const clearTarget = useCallback(() => setTarget(null), [])
   const closeProfile = useCallback(() => setProfileId(null), [])
 
   const toggleKind = (kind: Item['kind']) => setKinds(new Set(kinds.has(kind) ? [...kinds].filter((k) => k !== kind) : [...kinds, kind]))
@@ -51,6 +57,13 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     setCurrentId(EVERYTHING)
     setProfileId(null)
     if (view === 'Windows') setView('List')
+  }
+  const showInList = (id: string) => {
+    setView('List')
+    setCurrentId(EVERYTHING)
+    setKinds(new Set(KINDS.map((k) => k.kind)))
+    setOnlyFrom(null)
+    setTarget(id)
   }
   const afterSave = async (createdId?: string) => {
     await reload()
@@ -77,14 +90,16 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
             <div className="views" role="group" aria-label="View">
               {VIEWS.map((v) => <button key={v} type="button" aria-pressed={v === view} onClick={() => setView(v)}>{v}</button>)}
             </div>
+            <button type="button" className={openCount > 0 ? 'to-you-button waiting' : 'to-you-button'} aria-pressed={toYou === 'open'} onClick={() => setToYou(toYou === 'open' ? 'closed' : 'open')}>To you ({openCount})</button>
           </header>
           {!connected && <p className="notice" role="status">Reconnecting… New messages will appear when ever-tower is back.</p>}
           {warnings.map((w) => <p key={w} className="notice" role="status">{w}</p>)}
-          {view === 'List' && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} render={(item) => <Message item={item} repos={repos} />} />}
+          {view === 'List' && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
           {inWindows && <WindowsView conversations={conversations} people={people} items={items} filters={filters} filterKey={filterKey} repos={repos} />}
           {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} items={shown} people={people.filter((p) => conversation.members === 'all' || conversation.members.includes(p.id))} repos={repos} />}
         </main>
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
+        {toYou === 'open' && !profile && <ToYouPanel items={forYou} onClose={() => setToYou('closed')} onShow={showInList} />}
         {profile && <Profile key={profile.id} person={profile} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} />}
       </div>
     </DirectoryContext>

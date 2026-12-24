@@ -106,6 +106,7 @@ export function createCollector({ config, store, listAgents }: Deps) {
     store.transaction(() => {
       compareInbox(before, after).forEach((note) => joiner.applyNote(repo.name, note, changedAt, before === null))
       store.setInboxText(repo.name, after)
+      joiner.inboxChanged()
     })
   }
 

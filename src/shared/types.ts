@@ -30,6 +30,8 @@ export interface Item {
   /** Null unless `via` is 'message'. */
   delivery: 'confirmed' | 'unconfirmed' | 'failed' | null
   edited: boolean
+  /** For notes to the user: still waiting, finished, or replaced by a newer version. Null for everything else. */
+  forYou: 'open' | 'done' | 'replaced' | null
 }
 
 export interface Conversation {

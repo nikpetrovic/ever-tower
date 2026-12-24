@@ -6,15 +6,16 @@ const NEAR_BOTTOM_PX = 40
 const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 const NOTHING: ReadonlySet<string> = new Set()
 
-interface Props { items: Item[]; render: (item: Item) => ReactNode; header?: ReactNode }
+interface Props { items: Item[]; render: (item: Item) => ReactNode; header?: ReactNode; target?: string | null; onTargetShown?: () => void }
 
 /** Scrolling list with day headings. Follows new messages until the reader scrolls up. */
-export function MessageList({ items, render, header }: Props) {
+export function MessageList({ items, render, header, target, onTargetShown }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const known = useRef<ReadonlySet<string> | null>(null)
   const lastTop = useRef(0)
   const [following, setFollowing] = useState(true)
   const [arriving, setArriving] = useState(NOTHING)
+  const [highlighted, setHighlighted] = useState<string | null>(null)
   const [unseen, setUnseen] = useState(0)
   /** Off for the first jump to the end, so that opening a conversation doesn't scroll through all of it. */
   const [smooth, setSmooth] = useState(false)
@@ -39,6 +40,15 @@ export function MessageList({ items, render, header }: Props) {
     // Only a change of the messages counts here; "follow" scrolls by itself.
   }, [items])
 
+  useLayoutEffect(() => {
+    const element = target ? document.getElementById(`message-${target}`) : null
+    if (!target || !element || !box.current) return
+    box.current.scrollTop = element.offsetTop - box.current.clientHeight / 3
+    setFollowing(false)
+    setHighlighted(target)
+    onTargetShown?.()
+  }, [target, onTargetShown])
+
   const onScroll = () => {
     const { scrollTop, clientHeight, scrollHeight } = box.current!
     const movedUp = scrollTop < lastTop.current
@@ -60,7 +70,7 @@ export function MessageList({ items, render, header }: Props) {
         {items.map((item, i) => (
           <Fragment key={item.id}>
             {days[i] !== days[i - 1] && <h2 className="day">{days[i]}</h2>}
-            <div className={arriving.has(item.id) ? 'arriving' : undefined}>{render(item)}</div>
+            <div id={`message-${item.id}`} className={item.id === highlighted ? 'target' : arriving.has(item.id) ? 'arriving' : undefined}>{render(item)}</div>
           </Fragment>
         ))}
       </div>

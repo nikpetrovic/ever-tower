@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { Item, Party } from '../shared/types.ts'
 import { repoForPath } from './config.ts'
 import type { Config } from './config.ts'
+import { isDone, parseInbox, start } from './inbox.ts'
 import type { InboxNote } from './inbox.ts'
 import type { Facts, NoteRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
 import { shortUpdate } from './transcript.ts'
@@ -88,7 +89,7 @@ function messageItems(facts: Facts, d: Directory): Item[] {
     const sameRepo = isPerson(from) && isPerson(to) && d.repoOf(from) === d.repoOf(to)
     return {
       id: s?.toolUseId ?? r!.key, kind: sameRepo ? 'within' : 'cross', via: 'message', at: s?.at ?? r!.at, dateOnly: false, from, to,
-      text: r?.text ?? s!.text, summary: s?.summary ?? null, delivery: r ? 'confirmed' : s!.ok === false ? 'failed' : 'unconfirmed', edited: false,
+      text: r?.text ?? s!.text, summary: s?.summary ?? null, delivery: r ? 'confirmed' : s!.ok === false ? 'failed' : 'unconfirmed', edited: false, forYou: null,
     }
   }
   const fromSends = sends.map((s) => {
@@ -100,7 +101,15 @@ function messageItems(facts: Facts, d: Directory): Item[] {
   return [...fromSends, ...receiptsOnly].filter((i) => i !== null)
 }
 
-function noteItem(n: NoteRow, facts: Facts, d: Directory): Item[] {
+/** Where a note for the user stands. Without a saved inbox only its own text can tell. */
+function forYouState(n: NoteRow, notes: NoteRow[], current: InboxNote[] | null): Item['forYou'] {
+  const now = current?.find((c) => c.text === n.text)
+  if (now?.section === 'user' || !current) return isDone(n.text) ? 'done' : 'open'
+  const newer = notes.slice(notes.indexOf(n) + 1).some((m) => m.repo === n.repo && m.text !== n.text && start(m.text) === start(n.text))
+  return !now && newer ? 'replaced' : 'done'
+}
+
+function noteItem(n: NoteRow, facts: Facts, d: Directory, current: InboxNote[] | null): Item[] {
   const worker = d.personIn(n.repo, 'worker')
   const liaison = d.personIn(n.repo, 'liaison')
   if (!worker || !liaison) return []
@@ -108,10 +117,12 @@ function noteItem(n: NoteRow, facts: Facts, d: Directory): Item[] {
     .filter((t) => time(t.at) >= time(n.at) - TOUCH_BEFORE_MS && time(t.at) <= time(n.at) + TOUCH_AFTER_MS)
     .map((t) => d.personForSession(t.sessionId)))
   const author = writers.has(worker) && !writers.has(liaison) ? worker : liaison
+  // A note that moved to "Needs the user" is for the user from then on.
+  const isForUser = n.section === 'user' || current?.some((c) => c.section === 'user' && c.text === n.text)
   return [{
     id: n.id, kind: 'within', via: 'note', at: n.at, dateOnly: n.dateOnly, from: { type: 'person', personId: author },
-    to: n.section === 'user' ? { type: 'you' } : { type: 'person', personId: worker },
-    text: n.text, summary: null, delivery: null, edited: n.edited,
+    to: isForUser ? { type: 'you' } : { type: 'person', personId: worker },
+    text: n.text, summary: null, delivery: null, edited: n.edited, forYou: isForUser ? forYouState(n, facts.notes, current) : null,
   }]
 }
 
@@ -123,7 +134,7 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
     const text = shortUpdate(r.text)
     if (previous.get(personId) === text) return []
     previous.set(personId, text)
-    return [{ id: r.recordId, kind: 'update', via: 'recap', at: r.at, dateOnly: false, from: { type: 'person', personId }, to: null, text, summary: null, delivery: null, edited: false }]
+    return [{ id: r.recordId, kind: 'update', via: 'recap', at: r.at, dateOnly: false, from: { type: 'person', personId }, to: null, text, summary: null, delivery: null, edited: false, forYou: null }]
   })
 }
 
@@ -137,7 +148,11 @@ export function createJoiner(store: Store, config: Config) {
     const facts = store.facts()
     const d = createDirectory(config, facts)
     directory = d
-    return [...messageItems(facts, d), ...facts.notes.flatMap((n) => noteItem(n, facts, d)), ...updateItems(facts, d, config)]
+    const inboxes = new Map(config.repos.map((r) => {
+      const text = store.inboxText(r.name)
+      return [r.name, text === null ? null : parseInbox(text)] as const
+    }))
+    return [...messageItems(facts, d), ...facts.notes.flatMap((n) => noteItem(n, facts, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config)]
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const save = (e: RawEvent): boolean => {
@@ -159,6 +174,10 @@ export function createJoiner(store: Store, config: Config) {
       const id = createHash('sha256').update(`${repo}\n${note.text}`).digest('hex').slice(0, 24)
       const at = firstRun && note.date ? new Date(`${note.date}T00:00:00`).toISOString() : seenAt
       if (store.addNote({ ...note, id, repo, at, dateOnly: firstRun })) changed = true
+    },
+    /** Call after saving a new inbox text: notes may be finished or moved without a new one. */
+    inboxChanged(): void {
+      changed = true
     },
     /** Works out the items again and says what is different since the last call. */
     flush(): { changed: Item[]; removed: string[] } {

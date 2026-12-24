@@ -19,6 +19,9 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 ## What you can do
 
 - **List, Windows, Lanes:** three views of the same messages, switched at the top right.
+- **To you:** a panel with everything the agents need from you. The same notes are marked in orange in the list.
+- **Show all:** long messages show a short summary first; this opens the exact text.
+- **Follow:** the list moves with new messages until you scroll up. The button starts it again.
 - **Conversations:** choose two or more people and see only what they say to each other. They are saved.
 - **Types:** turn messages between repos, messages within a repo, and updates on or off.
 - **People:** click a photo to see current and earlier work, show only that person's messages, or change the name and photo.

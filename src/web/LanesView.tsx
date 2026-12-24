@@ -1,15 +1,15 @@
 import type { Item, Person } from '../shared/types.ts'
 import { laneSpan } from './lanes.ts'
-import { DeliveryTag, Time, useItemClass } from './Message.tsx'
+import { DeliveryTag, ForYouTag, Time, useItemClass } from './Message.tsx'
 import { MessageList } from './MessageList.tsx'
-import { MessageText } from './MessageText.tsx'
+import { MessageBody } from './MessageBody.tsx'
 import { PersonButton, useParty } from './people.tsx'
 
 function HopWho({ item }: { item: Item }) {
   const from = useParty(item.from)
   const to = useParty(item.to)
   const words = item.kind === 'update' ? ' update' : item.via === 'note' ? (item.edited ? ' changed a note for ' : ' left a note for ') : ' to '
-  return <div className="who"><b>{from.name}</b>{words}{item.to && <b>{to.name}</b>}<DeliveryTag item={item} /></div>
+  return <div className="who"><b>{from.name}</b>{words}{item.to && <b>{to.name}</b>}<DeliveryTag item={item} />{item.forYou === 'open' && <> <ForYouTag /></>}</div>
 }
 
 function Hop({ item, order, repos }: { item: Item; order: string[]; repos: string[] }) {
@@ -20,7 +20,7 @@ function Hop({ item, order, repos }: { item: Item; order: string[]; repos: strin
       <article className={`hop ${useItemClass(item, repos)}`} style={{ gridColumn: `${from + 1} / ${to + 2}` }}>
         <div className="hop-head"><HopWho item={item} /><Time item={item} /></div>
         {arrow && <div className={`arrow ${arrow}`} />}
-        <MessageText text={item.text} />
+        <MessageBody item={item} />
       </article>
     </div>
   )

@@ -8,7 +8,7 @@ export const item = (o: Partial<Omit<Item, 'from' | 'to'>> & { from?: string | P
   const party = (p: string | Party) => (typeof p === 'string' ? person(p) : p)
   return {
     id: `i${++n}`, kind: 'cross', via: 'message', at: '2026-01-02T10:00:00.000Z', dateOnly: false, from: party(from), to: to === null ? null : party(to),
-    text: 'Hello', summary: null, delivery: 'confirmed', edited: false, ...rest,
+    text: 'Hello', summary: null, delivery: 'confirmed', edited: false, forYou: null, ...rest,
   }
 }
 export const update = (from: string, text: string, at?: string) => item({ from, to: null, kind: 'update', via: 'recap', delivery: null, text, ...(at && { at }) })

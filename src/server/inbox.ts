@@ -49,7 +49,11 @@ export function parseInbox(markdown: string): InboxNote[] {
 }
 
 const withoutMark = (text: string) => text.replace(/^\[done[^\]]*\]\s*/i, '')
-const start = (text: string) => withoutMark(text).replace(/^\d{4}-\d{2}-\d{2}\s*/, '').slice(0, SAME_START)
+/** Marked as finished, at the start or anywhere later as DONE. */
+export const isDone = (text: string): boolean => /^\[done\b/i.test(text) || /\bDONE\b/.test(text)
+
+/** The beginning of a note, which stays the same when it is edited. */
+export const start = (text: string): string => withoutMark(text).replace(/^\d{4}-\d{2}-\d{2}\s*/, '').slice(0, SAME_START)
 
 /** Bullets that are new or changed since `before`, whatever section they are in. */
 export function compareInbox(before: string | null, after: string): InboxNote[] {
