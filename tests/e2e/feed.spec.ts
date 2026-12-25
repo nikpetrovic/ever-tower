@@ -282,6 +282,20 @@ test('the panel waits at a question until it is answered, then goes to the next 
     await page.keyboard.type('This one')
     await page.keyboard.press('Enter')
   }
+  // A refresh keeps the place, also one the reader has scrolled to.
+  const log = panel.getByRole('log')
+  const place = () => log.evaluate((e) => e.scrollTop)
+  await log.hover()
+  await page.mouse.wheel(0, -230)
+  await page.waitForTimeout(500)
+  const before = await place()
+  await page.reload()
+  await expect.poll(async () => Math.abs(await place() - before)).toBeLessThan(3)
+  // At the lower edge, where the growing text box would cover it.
+  await note('Which colour?').evaluate((e) => {
+    const list = e.closest<HTMLElement>('[role="log"]')!
+    list.scrollTo({ top: e.closest<HTMLElement>('[data-id]')!.offsetTop + e.clientHeight - list.clientHeight, behavior: 'instant' })
+  })
   await answer('Which colour?')
   await expect(note('Which size?')).toBeInViewport({ ratio: 0.95, timeout: 4000 })
   await answer('Which size?')
