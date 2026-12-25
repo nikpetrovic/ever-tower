@@ -1,5 +1,5 @@
 import { useContext } from 'react'
-import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
+import type { ComponentProps, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import type { Person, Status } from '../shared/types.ts'
 import { StatusTag } from './Consoles.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
@@ -8,17 +8,18 @@ import { activityOf, describing, DirectoryContext, PersonButton, useActivity } f
 const MOST_INTERESTING_FIRST: Status[] = ['working', 'waiting', 'standby', 'idle', 'offline']
 const MAX_FACES = 3
 
-interface HeadProps { faces: ReactNode; name: string; count?: number; status?: Status; /** Whose status it is. */ whose: string; /** Shown in full under the mouse. */ about: string; onRemove?: () => void; children?: ReactNode; box?: ComponentProps<'div'> & { 'data-lane'?: string } }
+interface HeadProps { faces: ReactNode; name: string; count?: number; status?: Status; /** Whose status it is. */ whose: string; /** Shown in full under the mouse. */ about: string; onOpen?: () => void; onRemove?: () => void; children?: ReactNode; box?: ComponentProps<'div'> & { 'data-lane'?: string } }
 
 /** Always the same three rows (name, status, what it is about), so that nothing jumps when someone starts working. */
-function Head({ faces, name, count, status, whose, about, onRemove, children, box }: HeadProps) {
+function Head({ faces, name, count, status, whose, about, onOpen, onRemove, children, box }: HeadProps) {
   const changes = useStatusChanges(status, whose)
+  const label = <>{name}{count !== undefined && ` (${count})`}</>
   return (
     <div {...box} className={`lane ${box?.className ?? ''}`.trim()}>
       {changes > 0 && <i key={changes} className={`lane-flash ${status ?? ''}`} />}
       {faces}
       <div className="lane-text">
-        <b className="lane-row-text">{name}{count !== undefined && ` (${count})`}</b>
+        <b className="lane-row-text">{onOpen ? <button type="button" className="open-lane" aria-haspopup="dialog" title="Choose lanes" onClick={onOpen}>{label}</button> : label}</b>
         <div className="lane-row-text">{status && <StatusTag status={status} changes={changes} />}</div>
         <small className="lane-row-text" title={about}>{about}</small>
       </div>
@@ -45,13 +46,15 @@ export function LaneHead({ person, onRemove, onStep, box }: LaneHeadProps) {
 }
 
 /** Everyone without a lane: the most interesting status, and who has it. */
-export function OthersHead({ people, onRemove }: { people: Person[]; onRemove: () => void }) {
+export function OthersHead({ people, onChoose, onRemove }: { people: Person[]; onChoose: () => void; onRemove: () => void }) {
   const { states } = useContext(DirectoryContext)
   const activity = people.map((person) => ({ person, status: activityOf(person.id, states).status }))
   const status = MOST_INTERESTING_FIRST.find((s) => activity.some((a) => a.status === s))
   const faces = <div className="lane-faces">{people.slice(0, MAX_FACES).map((p) => <PersonButton key={p.id} person={p} size={people.length === 1 ? 42 : 30} />)}</div>
+  // The name is the button for the keyboard; with the mouse, everything around the photos and × works too.
+  const onClick = (e: MouseEvent<HTMLElement>) => { if (!(e.target as Element).closest('button')) onChoose() }
   return (
     <Head faces={faces} name="Others" count={people.length} status={status} whose={people.map((p) => p.id).join()}
-      about={activity.filter((a) => a.status === status).map((a) => a.person.name).join(', ') || 'Other projects'} onRemove={onRemove} />
+      about={activity.filter((a) => a.status === status).map((a) => a.person.name).join(', ') || 'Other projects'} onOpen={onChoose} onRemove={onRemove} box={{ onClick, className: 'openable' }} />
   )
 }
