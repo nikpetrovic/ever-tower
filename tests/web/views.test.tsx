@@ -113,10 +113,11 @@ describe('profile', () => {
     ] })
     await click('Lanes')
     const rows = [...document.querySelectorAll('.lane')].map((l) => [...l.querySelectorAll('.lane-row-text')].map((r) => r.textContent))
-    expect(rows).toContainEqual(['Alex W Admin', 'WorkingFix login', 'ever-admin worker'])
-    expect(rows).toContainEqual(['Sam W News', 'IdleRain', 'ever-news worker'])
+    expect(rows).toContainEqual(['Alex W Admin', 'Working', 'Fix login'])
+    expect(rows).toContainEqual(['Sam W News', 'Idle', 'Rain'])
     expect(rows).toContainEqual(['Robin L Admin', 'Offline', 'ever-admin liaison'])
-    expect(rows).toContainEqual(['Nora L News', 'Waitingever-news-liaison', 'ever-news liaison'])
+    // Her session is only named after her role.
+    expect(rows).toContainEqual(['Nora L News', 'Waiting', 'ever-news liaison'])
   })
   it('tells how to open the console of a background session', async () => {
     const writeText = vi.fn(async () => {})
