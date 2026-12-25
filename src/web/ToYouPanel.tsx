@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from 'react'
+import { useContext, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { placeOf } from '../shared/asks.ts'
 import { gather } from '../shared/broadcast.ts'
@@ -15,11 +15,12 @@ import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
 import { DirectoryContext, PartyFace, useParty } from './people.tsx'
+import { ReadyAnswers } from './ReadyAnswers.tsx'
 import { ResizablePanel } from './ResizablePanel.tsx'
 
 interface Props { items: Item[]; /** Everything in the feed. */ feed: Item[]; draft: Draft; onDraft: (draft: Draft) => void; onClose: () => void; onShow: (id: string) => void }
 
-function Note({ item, actions }: { item: Item; actions: ReactNode }) {
+function Note({ item, actions, answers }: { item: Item; actions: ReactNode; answers?: ReactNode }) {
   const from = useParty(item.from)
   const to = useParty(item.to)
   const colour = item.forYou === 'open' ? ' for-you' : item.outgoing ? ' mine' : ''
@@ -32,6 +33,7 @@ function Note({ item, actions }: { item: Item; actions: ReactNode }) {
       </div>
       {item.outgoing ? <OutgoingState item={item} outgoing={item.outgoing} /> : <div className="labels"><Labels item={item} /></div>}
       <MessageBody item={item} actions={actions} />
+      {answers}
       <AnswerPlaceHint item={item} />
     </div>
   )
@@ -46,6 +48,8 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
   const [failed, setFailed] = useState(false)
   const { people, states } = useContext(DirectoryContext)
   const sessionOf = (i: Item) => (i.sessionId ? states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === i.sessionId)?.name : undefined)
+  const lastClick = useRef(0)
+  const isAnswered = (i: Item) => feed.some((x) => x.outgoing?.answers === i.id && x.outgoing.state !== 'failed')
   const isLost = (i: Item): boolean => i.copies?.some(isLost) ?? (i.outgoing?.state === 'failed' || i.outgoing?.state === 'unknown')
   /** Only for those who didn't get it. */
   const again = (i: Item): Item => {
@@ -58,7 +62,7 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
   const setAside = (i: Item, aside: boolean) =>
     send(aside ? 'PUT' : 'DELETE', `/api/items/${encodeURIComponent(i.id)}/aside`).then(() => setFailed(false), () => setFailed(true))
   const note = (i: Item) => (
-    <Note key={i.id} item={i} actions={<>
+    <Note key={i.id} item={i} answers={<ReadyAnswers item={i} session={sessionOf(i)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
       {i.from.type === 'person' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
       {i.forYou === 'open' && <button type="button" onClick={() => void setAside(i, true)}>Not needed</button>}
       {i.aside && <button type="button" onClick={() => void setAside(i, false)}>Still needed</button>}
