@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { gather } from '../shared/broadcast.ts'
 import { selectItems } from '../shared/select.ts'
 import type { Filters } from '../shared/select.ts'
 import type { Conversation, Item, TowerState } from '../shared/types.ts'
@@ -49,7 +50,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
   const filters = useMemo(() => ({ kinds, onlyFrom }), [kinds, onlyFrom])
   const filterKey = `${[...kinds].join()} ${onlyFrom}`
-  const shown = useMemo(() => selectItems(items, conversation, filters), [items, conversation, filters])
+  const shown = useMemo(() => gather(selectItems(items, conversation, filters)), [items, conversation, filters])
   const closeDialog = useCallback(() => setDialog(null), [])
   const forYou = useMemo(() => items.filter((i) => i.kind === 'closing' || i.forYou !== null || i.outgoing).toSorted((a, b) => a.at.localeCompare(b.at)), [items])
   const openCount = forYou.filter((i) => i.forYou === 'open').length

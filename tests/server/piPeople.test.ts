@@ -78,6 +78,17 @@ describe('people who work in pi', () => {
     expect(c.items().find((i) => i.id === question!.id)).toMatchObject({ forYou: 'done' })
     expect(c.items()).toHaveLength(2)
   })
+  it('keep their question open after a message to everyone', async () => {
+    const { c, outbox } = make()
+    write(file('p1'), pi.header('p1', { cwd: root }), pi.answer('Which colour?', { at: at(-1) }))
+    sessions = [{ sessionId: 'p1', cwd: root, name: 'Logo', busy: false }]
+    c.tick()
+    await c.refreshStates()
+    await outbox.send({ id: 'a', to: [{ personId: 'max', session: 'Logo' }], text: 'Lunch', urgent: false, answers: null, audience: 'affected' })
+    write(file('p1'), pi.prompt('TO EVERYONE: reply only if this affects your work. Otherwise carry on and don’t reply.\nLunch', at(1)))
+    c.tick()
+    expect(c.items().map((i) => i.outgoing?.state ?? i.forYou)).toEqual(['open', 'read'])
+  })
   it('read two equal messages one after the other', async () => {
     const { c, outbox } = make()
     write(file('p1'), pi.header('p1', { cwd: root }))

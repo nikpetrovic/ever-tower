@@ -1,6 +1,8 @@
 import { useContext, useMemo } from 'react'
 import type { ReactNode } from 'react'
+import { gather } from '../shared/broadcast.ts'
 import { formatTime } from '../shared/profile.ts'
+import { withoutEveryone } from '../shared/tags.ts'
 import type { Item } from '../shared/types.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { Composer } from './Composer.tsx'
@@ -23,7 +25,7 @@ function Note({ item, actions }: { item: Item; actions: ReactNode }) {
     <div className={`note${colour}`}>
       <PartyFace party={item.from} size={32} />
       <div className="note-head">
-        <span><b>{from.name}</b>{item.to?.type === 'person' && ` to ${to.name}`}</span>
+        <span><b>{from.name}</b>{item.to?.type === 'person' && ` to ${item.copies ? 'everyone' : to.name}`}</span>
         {!item.dateOnly && <time dateTime={item.at}>{formatTime(item.at)}</time>}
       </div>
       {item.outgoing ? <OutgoingState item={item} outgoing={item.outgoing} /> : <div className="labels"><Labels item={item} /></div>}
@@ -38,14 +40,20 @@ const isFinishedNote = (i: Item) => i.via === 'note' && i.forYou === 'done'
 /** The conversation between the user and the agents, newest at the bottom. */
 export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Props) {
   const finished = useMemo(() => items.filter(isFinishedNote), [items])
-  const current = useMemo(() => items.filter((i) => !isFinishedNote(i) && (i.forYou !== 'replaced' || i.kind === 'closing')), [items])
-  const { states } = useContext(DirectoryContext)
+  const current = useMemo(() => gather(items).filter((i) => !isFinishedNote(i) && (i.forYou !== 'replaced' || i.kind === 'closing')), [items])
+  const { people, states } = useContext(DirectoryContext)
   const sessionOf = (i: Item) => (i.sessionId ? states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === i.sessionId)?.name : undefined)
-  const isLost = (i: Item) => i.outgoing?.state === 'failed' || i.outgoing?.state === 'unknown'
+  const isLost = (i: Item): boolean => i.copies?.some(isLost) ?? (i.outgoing?.state === 'failed' || i.outgoing?.state === 'unknown')
+  /** Only for those who didn't get it. */
+  const again = (i: Item): Item => {
+    if (!i.copies) return i
+    const lost = i.copies.filter(isLost).flatMap((c) => people.filter((p) => c.to?.type === 'person' && c.to.personId === p.id))
+    return { ...i, text: [...lost.map((p) => `@${p.name}`), withoutEveryone(i.text)].join(' ') }
+  }
   const note = (i: Item) => (
     <Note key={i.id} item={i} actions={<>
       {i.from.type === 'person' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
-      {isLost(i) && <button type="button" onClick={() => onDraft(withOldMessage(draft, i))}>Write again</button>}
+      {isLost(i) && <button type="button" onClick={() => onDraft(withOldMessage(draft, again(i)))}>Write again</button>}
       <button type="button" onClick={() => onShow(i.id)}>Show in list</button>
     </>} />
   )

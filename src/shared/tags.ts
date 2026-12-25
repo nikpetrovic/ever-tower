@@ -39,6 +39,17 @@ export function taggedPeople(text: string, people: Person[]): Person[] {
   return people.filter((p) => tagged.includes(p))
 }
 
+const EVERYONE = /(?<![\p{L}\p{N}._-])@all(?![\p{L}\p{N}_-])/iu
+export const tagsEveryone = (text: string): boolean => EVERYONE.test(text)
+export const withoutEveryone = (text: string): string => text.replace(EVERYONE, '').trim()
+
+/** The first tag that is neither a person nor everyone: most likely a mistyped name. */
+export function unknownTag(text: string, people: Person[]): string | null {
+  const isKnown = (rest: string) => tagsEveryone(rest.slice(0, 5)) || taggedPeople(rest, people).some((p) => rest.startsWith(p.name, 1))
+  const found = [...text.matchAll(TAG_MARK)].map(({ index }) => text.slice(index)).find((rest) => rest === '@' || (/^@[\p{L}\p{N}]/u.test(rest) && !isKnown(rest)))
+  return found ? /^@(?:[\p{L}\p{N}._/-]*[\p{L}\p{N}])?/u.exec(found)![0] : null
+}
+
 /** The beginning of a message, so that its author knows which one is answered. Its tags are taken out: only the user decides who gets a message. */
 export function quoteOf(item: Item): string {
   const question = item.kind === 'closing' ? safeAsksOf(item.text).at(-1) : undefined

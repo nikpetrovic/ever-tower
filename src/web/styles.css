@@ -227,6 +227,8 @@ small.lane-row-text { display: -webkit-box; -webkit-box-orient: vertical; -webki
 .composer .error { margin-top: 6px; }
 .receivers { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 8px; padding: 0; list-style: none; }
 .receivers li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; max-width: 100%; padding: 2px 10px; border-radius: 14px; background: var(--chosen); font-size: 14px; font-weight: 600; }
+.everyone { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--chosen); font-size: 14px; }
+.everyone p { margin: 0; }
 .receivers .error { width: 100%; margin: 0; font-weight: 400; }
 .receivers select { max-width: 100%; padding: 1px 4px; border: 1px solid var(--strong-line); border-radius: 4px; background: #fff; font-weight: 400; }
 blockquote { max-height: 30vh; margin: 14px 0; padding: 10px 14px; overflow: auto; border-left: 4px solid #a3261b; background: var(--panel); white-space: pre-wrap; overflow-wrap: anywhere; }

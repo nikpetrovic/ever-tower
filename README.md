@@ -22,6 +22,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **To you:** a panel with everything the agents need from you. The same notes are marked in orange in the list. Drag its left edge to change the width; a double click resets it.
 - **Labels:** icons and colours show what a message is: for you, question, done, replaced by a newer version, information, note or update.
 - **Answering:** click "Answer" on a note, or type `@` in the panel to choose one or more agents. Enter sends, and Shift+Enter starts a new line. You see whether each agent has read it. An agent that isn't running can't get messages.
+- **Everyone:** a message without a tag goes to every running agent, and only those it affects reply. With `@all`, everyone has to reply, and you see whose reply is still missing. Agents that aren't running don't get it.
 - **Urgent:** asks the agents you tick to stop. You see the exact text and every running agent first, and nothing is sent before you confirm.
 - **Show all:** long messages show a short summary first; this opens the exact text.
 - **Follow:** the list moves with new messages until you scroll up. The button starts it again.

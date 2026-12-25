@@ -65,8 +65,14 @@ function laneOf(party: Party | null, { ids, others }: LaneOrder): number {
   return own < 0 && others ? ids.length : own
 }
 
+const copyLanes = (copies: Item[], order: LaneOrder) => copies.map((c) => laneOf(c.to, order)).filter((lane) => lane >= 0)
+
 /** The lanes an item covers. Without a second lane it stays in the only one. */
 export function laneSpan(item: Item, order: LaneOrder): LaneSpan {
+  if (item.copies) {
+    const lanes = copyLanes(item.copies, order)
+    return { from: Math.min(...lanes), to: Math.max(...lanes), arrow: null }
+  }
   const sender = laneOf(item.from, order)
   const recipient = laneOf(item.to, order)
   if (sender < 0 || recipient < 0 || sender === recipient) {
@@ -76,4 +82,4 @@ export function laneSpan(item: Item, order: LaneOrder): LaneSpan {
   return { from: Math.min(sender, recipient), to: Math.max(sender, recipient), arrow: sender < recipient ? 'right' : 'left' }
 }
 
-export const hasLane = (item: Item, order: LaneOrder): boolean => laneOf(item.from, order) >= 0 || laneOf(item.to, order) >= 0
+export const hasLane = (item: Item, order: LaneOrder): boolean => (item.copies ? copyLanes(item.copies, order).length > 0 : laneOf(item.from, order) >= 0 || laneOf(item.to, order) >= 0)

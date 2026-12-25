@@ -1,5 +1,5 @@
-import { quoteOf, taggedPeople } from '../shared/tags.ts'
-import type { Item, Person, PersonState } from '../shared/types.ts'
+import { quoteOf, taggedPeople, tagsEveryone, unknownTag } from '../shared/tags.ts'
+import type { Item, Outgoing, Person, PersonState } from '../shared/types.ts'
 
 /** What the user is writing. */
 export interface Draft {
@@ -48,8 +48,30 @@ export function receiverFor(person: Person, draft: Draft, states: PersonState[])
   return { person, sessions, session: sessions.length === 1 ? sessions[0]! : null, closed: null }
 }
 
-/** The author of the answered note and everyone tagged, with the session that gets the message. */
+/** Set for a message to everyone. An urgent one needs a tag: without it the user ticks the agents one by one. */
+export function audienceOf(draft: Draft, people: Person[]): NonNullable<Outgoing['audience']> | null {
+  const text = ownText(draft)
+  if (tagsEveryone(text)) return 'all'
+  return hasContent(draft) && !draft.urgent && !draft.answers && taggedPeople(text, people).length === 0 && !unknownTag(text, people) ? 'affected' : null
+}
+
+/** A mistyped name, when nobody else would get the message. */
+export const strangerIn = (draft: Draft, people: Person[]): string | null => {
+  const text = ownText(draft)
+  return !draft.answers && !tagsEveryone(text) && taggedPeople(text, people).length === 0 ? unknownTag(text, people) : null
+}
+
+/** Someone with several sessions gets a message to everyone where the work is, unless the user chooses another one. */
+function broadcastReceiver(person: Person, draft: Draft, states: PersonState[]): DraftReceiver {
+  const receiver = receiverFor(person, draft, states)
+  if (receiver.session || receiver.closed) return receiver
+  const working = states.find((s) => s.personId === person.id)?.consoles?.find((c) => c.status === 'working')?.name
+  return { ...receiver, session: working ?? receiver.sessions[0] ?? null }
+}
+
+/** Everyone who is running, or else the author of the answered note and everyone tagged, with the session that gets the message. */
 export function receiversOf(draft: Draft, people: Person[], states: PersonState[]): DraftReceiver[] {
+  if (audienceOf(draft, people)) return people.map((p) => broadcastReceiver(p, draft, states)).filter((r) => r.sessions.length > 0)
   const tagged = taggedPeople(ownText(draft), people)
   return people.filter((p) => tagged.includes(p) || p.id === draft.answers?.personId).map((p) => receiverFor(p, draft, states))
 }

@@ -72,6 +72,29 @@ describe("the user's own messages", () => {
   })
 })
 
+describe('a message to everyone', () => {
+  const TO_ALL = 'TO EVERYONE: please reply, even if this changes nothing for you.\n'
+  const closings = () => items().filter((i) => i.kind === 'closing').map((i) => i.forYou)
+  it('answers no open question by itself, and knows who has replied', () => {
+    feed(fx.closing('Which colour?', { sessionId: 'nl', cwd: '/x/ever-news', at: at(0) }))
+    add({ at: at(1), audience: 'all' })
+    set('r1', { state: 'sent', reason: null, msgId: 'm1' })
+    feed(arrives(`${TO_ALL}Yes, do it`, { msgId: 'm1', min: 2 }))
+    const mine = () => items().find((i) => i.id === 'r1')
+    expect(mine()).toMatchObject({ text: 'Yes, do it', outgoing: { state: 'read', audience: 'all', replied: false } })
+    expect(closings()).toEqual(['open'])
+    feed(fx.closing('Working on the map.', { sessionId: 'nl', cwd: '/x/ever-news', at: at(3) }))
+    expect(mine()).toMatchObject({ outgoing: { replied: true } })
+    expect(closings()).toEqual(['open', null])
+  })
+  it('settles no direct answer either', () => {
+    add()
+    feed(arrives('Yes, do it', { msgId: 'm1' }), agentWrites('EverTower', 'Blue or red?', 2))
+    add({ id: 'r2', at: at(3), text: 'Lunch', audience: 'affected' })
+    expect(items().find((i) => i.text === 'Blue or red?')).toMatchObject({ forYou: 'open' })
+  })
+})
+
 describe("an agent's direct answer", () => {
   const conversation = () => {
     add()

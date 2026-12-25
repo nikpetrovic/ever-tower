@@ -1,6 +1,7 @@
 import { mkdtempSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { openStore } from '../../src/server/store.ts'
 import { testConfig } from '../config.ts'
@@ -48,5 +49,18 @@ describe('store', () => {
     const s = openStore(':memory:', testConfig)
     expect(() => s.transaction(() => { s.setInboxText('ever-admin', 'x'); throw new Error('stop') })).toThrow('stop')
     expect(s.inboxText('ever-admin')).toBeNull()
+  })
+})
+
+describe('a database from before messages to everyone', () => {
+  it('keeps its messages and takes new ones', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'tower-')), 'tower.db')
+    const old = new DatabaseSync(file)
+    old.exec("CREATE TABLE outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT); INSERT INTO outgoing VALUES ('a', '1', 'p', 'Old', 0, NULL, 'sent', NULL, 'm')")
+    old.close()
+    const store = openStore(file, testConfig)
+    store.addOutgoing({ id: 'b', at: '2', to: 'p', text: 'New', urgent: false, answers: null, audience: 'all', state: 'sending', reason: null, msgId: null })
+    expect(store.facts().outgoing.map((o) => [o.text, o.audience ?? null])).toEqual([['Old', null], ['New', 'all']])
+    store.close()
   })
 })

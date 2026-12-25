@@ -110,6 +110,7 @@ function addMessages(app: FastifyInstance, { config, outbox }: Deps): void {
     text: z.string().max(MAX_TEXT_LENGTH, 'The message is too long').refine((t) => t.trim() !== '', 'Please write a message'),
     urgent: z.boolean(),
     answers: z.string().nullable(),
+    audience: z.enum(['all', 'affected']).nullable().optional(),
   })
   app.post('/api/messages', (request, reply) => {
     // The result arrives as a live event: sending takes a few seconds.

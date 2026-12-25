@@ -5,6 +5,7 @@ import { repoForPath } from './config.ts'
 import { HELPER_NAME } from './courier.ts'
 import type { Config } from './config.ts'
 import { asksOf, needsApproval } from '../shared/asks.ts'
+import { sentText } from '../shared/broadcast.ts'
 import { isDone } from '../shared/labels.ts'
 import { parseInbox, start } from './inbox.ts'
 import { PI_AGENT } from './pi.ts'
@@ -84,9 +85,6 @@ function pairCopies(sends: SendRow[], receipts: ReceiptRow[], d: Directory): Map
   return pairs
 }
 
-/** What is really sent: agents recognise an urgent message by its first line. */
-export const sentText = ({ text, urgent }: Pick<OutgoingRow, 'text' | 'urgent'>) => (urgent ? `URGENT\n${text}` : text)
-
 /** Finds the received copies of the user's own messages. A name alone proves nothing: any session can call itself EverTower. */
 function pairReplies({ outgoing, receipts }: Facts, d: Directory): Map<ReceiptRow, OutgoingRow> {
   const pairs = new Map<ReceiptRow, OutgoingRow>()
@@ -107,14 +105,27 @@ function pairReplies({ outgoing, receipts }: Facts, d: Directory): Map<ReceiptRo
 function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>): Item[] {
   const read = new Set(replies.values())
   return facts.outgoing.map((o): Item => {
-    const { urgent, answers } = o
+    const { urgent, answers, audience } = o
     // Once it is read, only a warning about a message that was sent still matters.
     const outgoing = read.has(o) ? { state: 'read' as const, reason: o.state === 'sent' ? o.reason : null } : { state: o.state, reason: o.reason }
     return {
       id: o.id, kind: 'within', via: 'reply', at: o.at, dateOnly: false, from: { type: 'you' }, to: { type: 'person', personId: o.to },
-      text: o.text, summary: null, delivery: null, edited: false, forYou: null, outgoing: { ...outgoing, urgent, answers },
+      text: o.text, summary: null, delivery: null, edited: false, forYou: null, outgoing: { ...outgoing, urgent, answers, ...(audience && { audience }) },
     }
   })
+}
+
+/** A message to everyone says nothing about what one agent has asked. */
+const isPersonal = (o: Pick<OutgoingRow, 'audience' | 'answers'>) => !o.audience || o.answers !== null
+
+/** Marks who has written to the user since reading a message that everyone has to answer. */
+function withReplied(items: Item[], replies: Map<ReceiptRow, OutgoingRow>): Item[] {
+  const readAt = new Map([...replies].map(([r, o]) => [o.id, { sessionId: r.sessionId, at: time(r.at) }]))
+  const hasReplied = ({ id, to }: Item) => {
+    const read = readAt.get(id)
+    return read !== undefined && items.some((i) => i.to?.type === 'you' && isDeepStrictEqual(i.from, to) && time(i.at) > read.at && (i.kind !== 'closing' || i.sessionId === read.sessionId))
+  }
+  return items.map((i) => (i.outgoing?.audience === 'all' ? { ...i, outgoing: { ...i.outgoing, replied: hasReplied(i) } } : i))
 }
 
 /** Agents answer whoever wrote to them. The helper is gone by then, but the answer is meant for the user. */
@@ -130,7 +141,7 @@ function answerItems(settling: OutgoingRow[], answers: Set<SendRow>, d: Director
     const from = d.partyFor(s.sessionId)
     const isAfter = (at: string) => time(at) > time(s.at)
     const isFinished = sorted.slice(index + 1).some((x) => isDeepStrictEqual(d.partyFor(x.sessionId), from))
-      || settling.some((o) => from.type === 'person' && o.to === from.personId && (o.answers === s.toolUseId || isAfter(o.at)))
+      || settling.some((o) => from.type === 'person' && o.to === from.personId && (o.answers === s.toolUseId || (isPersonal(o) && isAfter(o.at))))
     return {
       id: s.toolUseId, kind: 'within', via: 'message', at: s.at, dateOnly: false, from, to: { type: 'you' },
       text: s.text, summary: s.summary, delivery: 'confirmed', edited: false, forYou: isFinished ? 'done' : 'open', outgoing: null,
@@ -205,7 +216,7 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
     return (c: ClosingRow) => last.get(c.sessionId) ?? 0
   }
   const lastTyped = lastIn(facts.typed)
-  const lastFromHere = lastIn([...replies.keys()])
+  const lastFromHere = lastIn([...replies].filter(([, o]) => isPersonal(o)).map(([r]) => r))
   const lastClosing = lastIn(facts.closings)
   const asking = facts.closings.filter((c) => asksOf(c.text).length > 0)
   const newestQuestion = new Map(asking.map((c) => [c.sessionId, c]))
@@ -253,7 +264,7 @@ export function createJoiner(store: Store, config: Config) {
     const read = new Set(replies.values())
     const settling = facts.outgoing.filter((o) => read.has(o) || o.state === 'sending' || o.state === 'sent')
     const others = { ...facts, receipts: facts.receipts.filter((r) => !replies.has(r)), sends: facts.sends.filter((s) => !answers.has(s)) }
-    return [...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, replies, d)]
+    return withReplied([...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, replies, d)], replies)
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {
@@ -264,7 +275,8 @@ export function createJoiner(store: Store, config: Config) {
   const savePiPrompt = ({ sessionId, recordId, personId, at, text }: Extract<RawEvent, { type: 'piPrompt' }>): boolean => {
     const message = store.unreadOutgoing(personId).find((o) => sentText(o).trim() === text.trim())
     const isRead = message !== undefined && store.addReceipt({ key: recordId, sessionId, at, msgId: message.id, fromAddress: PI_AGENT, fromName: HELPER_NAME, text })
-    return store.addTyped({ sessionId, at }) || isRead
+    const isTyped = (!message || isPersonal(message)) && store.addTyped({ sessionId, at })
+    return isTyped || isRead
   }
   const save = (e: RawEvent): boolean => {
     switch (e.type) {
