@@ -6,6 +6,9 @@ import { MessageBody } from './MessageBody.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
 import { PartyFace, useParty } from './people.tsx'
 
+/** As many as styles.css has. */
+const REPO_COLOURS = 5
+
 function DeliveryTag({ item }: { item: Item }) {
   if (item.outgoing) return <OutgoingState item={item} outgoing={item.outgoing} />
   if (item.delivery === 'unconfirmed') return <span className="tag">Delivery not confirmed</span>
@@ -20,7 +23,7 @@ export function Time({ item }: { item: Item }) {
 /** "worker" gets a line at its edge and a slightly stronger background; the repo or "update" gives the colour. */
 export function useItemClass(item: Item, repos: string[]): string {
   const { person } = useParty(item.from)
-  const colour = item.outgoing ? 'mine' : person ? `repo-${repos.indexOf(person.repo)}` : 'outside'
+  const colour = item.outgoing ? 'mine' : person ? `repo-${repos.indexOf(person.repo) % REPO_COLOURS}` : 'outside'
   return [person?.role === 'worker' && 'worker', colour, item.kind === 'update' && 'update', item.forYou === 'open' && 'for-you'].filter(Boolean).join(' ')
 }
 

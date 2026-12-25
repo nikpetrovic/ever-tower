@@ -7,8 +7,14 @@ import type { Person } from '../shared/types.ts'
 export interface RepoConfig {
   name: string
   path: string
-  liaisonAgent: string
+  /** Missing in projects without a liaison. */
+  liaisonAgent?: string
+  /** Only the folder itself and its worktrees belong to it, not other projects below it. */
+  exact?: true
 }
+
+/** Without `agent`, someone gets every session of the project that nobody else does. Null means sessions without an agent. */
+export interface Member extends Person { agent?: string | null }
 
 export interface PiConfig {
   dir: string
@@ -23,7 +29,7 @@ export interface Config {
   claudeDir: string
   dataDir: string
   repos: RepoConfig[]
-  people: Person[]
+  people: Member[]
   pi?: PiConfig
 }
 
@@ -32,21 +38,22 @@ const schema = z.object({
   port: z.number().int().min(1).max(65535),
   claudeDir: text,
   dataDir: text,
-  repos: z.array(z.object({ name: text, path: text, liaisonAgent: text })).min(1),
-  people: z.array(z.object({ id: text, repo: text, role: z.enum(['worker', 'liaison']), name: text, photo: text })),
+  repos: z.array(z.object({ name: text, path: text, liaisonAgent: text.optional() })).min(1),
+  people: z.array(z.object({ id: text, repo: text, role: text, name: text, photo: text, agent: text.optional() })),
   pi: z.object({ dir: text, linkDir: text, people: z.array(z.object({ path: text, person: text })) }).optional(),
 })
 
-function checkPeople(file: string, repos: RepoConfig[], people: Person[], inPi: string[]): void {
+function checkPeople(file: string, repos: RepoConfig[], people: Member[], inPi: string[]): void {
   const missing = inPi.find((id) => !people.some((p) => p.id === id))
   if (missing) throw new Error(`${file}: "${missing}" works in pi, but is not in people`)
   const stranger = people.find((p) => !inPi.includes(p.id) && !repos.some((r) => r.name === p.repo))
   if (stranger) throw new Error(`${file}: ${stranger.name} belongs to "${stranger.repo}", which is not in repos`)
   for (const repo of repos) {
-    for (const role of ['worker', 'liaison'] as const) {
-      const count = people.filter((p) => !inPi.includes(p.id) && p.repo === repo.name && p.role === role).length
-      if (count !== 1) throw new Error(`${file}: ${repo.name} needs exactly one ${role} in people, found ${count}`)
-    }
+    const own = people.filter((p) => !inPi.includes(p.id) && p.repo === repo.name)
+    if (own.length === 0) throw new Error(`${file}: ${repo.name} needs someone in people`)
+    const agents = own.map((p) => p.agent ?? (p.role === 'liaison' ? repo.liaisonAgent : undefined))
+    const second = agents.findIndex((a, i) => agents.indexOf(a) !== i)
+    if (second >= 0) throw new Error(`${file}: ${own[agents.indexOf(agents[second])]!.name} and ${own[second]!.name} would get the same sessions. Give one of them an "agent".`)
   }
 }
 
@@ -67,6 +74,10 @@ export function loadConfig(file: string): Config {
   }
 }
 
+const WORKTREES = `.claude${sep}worktrees${sep}`
+
+/** The innermost project counts. */
 export function repoForPath(config: Config, cwd: string): RepoConfig | null {
-  return config.repos.find((r) => cwd === r.path || cwd.startsWith(r.path + sep)) ?? null
+  const around = config.repos.filter((r) => cwd === r.path || cwd.startsWith(r.path + sep + (r.exact ? WORKTREES : '')))
+  return around.toSorted((a, b) => b.path.length - a.path.length)[0] ?? null
 }

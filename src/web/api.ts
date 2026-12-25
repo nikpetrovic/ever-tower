@@ -17,6 +17,10 @@ export async function send(method: 'PATCH' | 'DELETE' | 'PUT', url: string, body
 export const createConversation = async (conversation: Omit<Conversation, 'id'>): Promise<Conversation> =>
   (await check(await fetch('/api/conversations', json('POST', conversation)))).json() as Promise<Conversation>
 
+export async function addPerson(person: { sessionId: string; name: string; role: string; photo: string }): Promise<void> {
+  await check(await fetch('/api/people', json('POST', person)))
+}
+
 export async function sendPhoto(personId: string, file: File): Promise<void> {
   await check(await fetch(`/api/people/${personId}/photo`, { method: 'PUT', headers: { 'content-type': file.type }, body: file }))
 }

@@ -34,6 +34,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Closing replies:** "To you" has the last text of every turn. An open question says whether you can answer it here or need the agent's console.
 - **Choose lanes:** in Lanes view, remove an agent with × or tick who gets a lane under "Choose lanes". Everyone else shares the "Others" lane. Drag a lane by its top to change the order. Each conversation remembers its own lanes.
 - **Status:** the top of each lane and the dot on each photo show Working (green), Waiting for you (orange), Waiting for a message or an answer (blue), Idle (grey) or Offline.
+- **New agents:** a blue button at the top says when an agent is running that EverTower doesn't know. Click it for details; a name, a role and a matching photo are filled in. **Add to EverTower** gives it a lane, a status and its messages at once. You can take it out again in its profile. Until you add it, only its name, folder and status are known.
 - **People:** click a photo to see current and earlier work, show only that person's messages, or change the name and photo.
 - **Your own picture:** save it as `you.png`, `you.jpg` or `you.webp` in `data/photos/` and reload the page.
 
@@ -55,7 +56,9 @@ A message from EverTower arrives in pi as if you had typed it there, so an appro
 
 ## Add a repo
 
-Edit `ever-tower.config.json` and restart. Add the repo to `repos` (a path relative to this folder, and the name of its liaison agent), and its worker and liaison to `people` (with a photo in `src/web/public/faces/`, then run `npm run build`). Default conversations are created only once, so add new ones on the page.
+Start an agent there and add it on the page ("New agents"). A project can have one or more people with any role.
+
+To have it in the settings file instead, edit `ever-tower.config.json` and restart. Add the repo to `repos` (a path relative to this folder, and the name of its liaison agent, if it has one), and at least one person to `people` (with a photo in `src/web/public/faces/`, then run `npm run build`). Default conversations are created only once, so add new ones on the page. When a project has several people, give all but one an `agent`: the name their sessions are started with (`claude --agent <name>`).
 
 ## Your data
 

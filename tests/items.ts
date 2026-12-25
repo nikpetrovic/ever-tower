@@ -26,5 +26,5 @@ export const towerState = (o: Partial<TowerState> = {}): TowerState => ({
     { id: 'liaisons', name: 'Liaisons', members: ['admin-liaison', 'news-liaison'], updates: 'none' },
     { id: 'updates', name: 'Worker updates', members: ['admin-worker', 'news-worker'], updates: 'only' },
   ],
-  items: [], warnings: [], yourPhoto: null, ...o,
+  running: [], items: [], warnings: [], yourPhoto: null, ...o,
 })

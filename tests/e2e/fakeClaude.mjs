@@ -8,7 +8,7 @@ const args = process.argv.slice(2)
 const print = (record) => console.log(JSON.stringify(record))
 
 if (args[0] === 'agents') {
-  console.log(JSON.stringify(agents.map(({ transcript, cwd, ...a }) => a)))
+  console.log(JSON.stringify(agents.map(({ transcript, ...a }) => a)))
 } else {
   const to = JSON.parse(/"to" set to ("(?:[^"\\]|\\.)*")/.exec(args.at(-1))[1])
   const message = /^===== BEGIN (\S+) =====\n([\s\S]*)\n===== END \1 =====$/.exec(readFileSync(0, 'utf8'))[2]

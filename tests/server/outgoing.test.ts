@@ -24,7 +24,7 @@ const agentWrites = (to: string, text: string, min: number, id = `t${min}`) => f
 
 beforeEach(() => {
   store = openStore(':memory:', testConfig)
-  joiner = createJoiner(store, testConfig)
+  joiner = createJoiner(store)
   feed(fx.agentSetting('ever-news-liaison', 'nl'), fx.userTurn('x', { sessionId: 'nl', cwd: '/x/ever-news' }))
 })
 
