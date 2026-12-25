@@ -162,6 +162,7 @@ describe('a panel with open questions', () => {
   const all = (e: HTMLElement) => [...e.closest('[role="log"]')?.querySelectorAll('[data-id]') ?? []]
   beforeEach(() => {
     fake('offsetTop', function () { return all(this).indexOf(this) * 100 })
+    fake('offsetHeight', function () { return this.dataset.id ? 100 : 0 })
     for (const [name, get] of [['clientHeight', () => 200], ['scrollHeight', function (this: HTMLElement) { return all(this).length * 100 }]] as const) {
       vi.spyOn(Element.prototype, name, 'get').mockImplementation(get as () => number)
     }
@@ -199,13 +200,80 @@ describe('a panel with open questions', () => {
     rerender(tower([info(1), info(3), info(4), info(7), info(8), info(9), info(10)]))
     expect(position()).toBe(700)
   })
-  it('moves on when an answer still needs the console, and goes back to earlier ones', () => {
+  it('moves on when an answer still needs the console, and never back up', () => {
     const items = [question(0), info(1), question(2), info(3)]
     const { rerender } = render(tower(items))
     rerender(tower([...items, answer('q2', 4)]))
-    expect(position()).toBe(0)
+    expect(position()).toBe(500)
     rerender(tower([...items, answer('q2', 4), answer('q0', 5)]))
     expect(position()).toBe(200)
+  })
+  const scrollTo = (top: number) => { log().scrollTop = top; fireEvent.scroll(log()) }
+  const five = [question(0), info(1), question(2), info(3), info(4), question(5), info(6), info(7), info(8)]
+  const settled = (id: string) => five.map((i) => (i.id === id ? { ...i, forYou: 'done' as const } : i))
+
+  it('goes on from the message you scrolled to, also without a direct answer', () => {
+    const { rerender } = render(tower(five))
+    scrollTo(200)
+    rerender(tower(settled('q2')))
+    // The finished note has left the list, so everything after it is one place higher.
+    expect(position()).toBe(400)
+  })
+  it('stays when a question out of sight is settled elsewhere', () => {
+    const { rerender } = render(tower(five))
+    scrollTo(600)
+    rerender(tower(settled('q0')))
+    expect(position()).toBe(600)
+  })
+  it('does not move a second time when an answer is confirmed later', () => {
+    const { rerender } = render(tower(five))
+    rerender(tower([...five, answer('q0', 9)]))
+    expect(position()).toBe(200)
+    scrollTo(50)
+    rerender(tower([...settled('q0'), answer('q0', 9)]))
+    expect(position()).toBe(50)
+  })
+  describe('after a refresh', () => {
+    const reopen = (items: Item[]) => { cleanup(); render(tower(items)) }
+    it('shows the message you were looking at, at the same height', () => {
+      render(tower(five))
+      scrollTo(330)
+      reopen([...five, question(9)])
+      expect(position()).toBe(330)
+    })
+    it('shows the next message when that one has left the list', () => {
+      render(tower(five))
+      scrollTo(200)
+      reopen(settled('q2'))
+      expect(position()).toBe(200)
+      expect(all(log().querySelector('[data-id]')!)[2]!.getAttribute('data-id')).toBe('n3')
+    })
+    it('does not follow new messages when you had scrolled up', () => {
+      const items = [info(0), info(1), info(2), info(3), info(4)]
+      render(tower(items))
+      scrollTo(300)
+      scrollTo(100)
+      cleanup()
+      const { rerender } = render(tower(items))
+      expect(position()).toBe(100)
+      rerender(tower([...items, info(5)]))
+      expect(position()).toBe(100)
+    })
+    it('opens at the end, or at a new question, when you were following', () => {
+      const items = [info(0), info(1), info(2), info(3), info(4)]
+      render(tower(items))
+      scrollTo(100)
+      scrollTo(300)
+      reopen([...items, info(5)])
+      expect(position()).toBe(600)
+      reopen([...items, question(5), info(6), info(7)])
+      expect(position()).toBe(500)
+    })
+    it('ignores a broken entry', () => {
+      localStorage.setItem('toYouPlace', '{"id":5}')
+      render(tower(five))
+      expect(position()).toBe(0)
+    })
   })
   it('stops at a question that arrives while following', () => {
     const items = [info(0), info(1), info(2)]
