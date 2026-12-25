@@ -282,6 +282,19 @@ test('the panel waits at a question until it is answered, then goes to the next 
   await expect(panel.getByRole('button', { name: /below/ })).toHaveCount(0)
 })
 
+test('puts a question aside, also after a reload, and brings it back', async ({ page }) => {
+  inbox('# Inbox\n')
+  append('ever-news', 'nl', fx.closing('Which colour?', { sessionId: 'nl', cwd: repo('ever-news') }))
+  await page.goto(`http://localhost:${port}`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  await panel.getByRole('button', { name: 'Not needed' }).click({ timeout: 4000 })
+  await expect(page.getByRole('button', { name: 'To you (0)' })).toBeVisible()
+  await page.reload()
+  await panel.getByText('Done (1)').click()
+  await panel.getByRole('button', { name: 'Still needed' }).click()
+  await expect(page.getByRole('button', { name: 'To you (1)' })).toBeVisible()
+})
+
 test('writes to everyone at once, as one message', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   const panel = page.getByRole('complementary', { name: 'To you' })

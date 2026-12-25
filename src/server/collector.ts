@@ -161,7 +161,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       showChanges()
       emitWarnings()
     },
-    /** Shows a message from the user, or its new state, without waiting for the next round. */
+    /** Shows a message from the user, its new state, or one that was put aside, without waiting for the next round. */
     outgoingChanged(): void {
       joiner.outgoingChanged()
       showChanges()

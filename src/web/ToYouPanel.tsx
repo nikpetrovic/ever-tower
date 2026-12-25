@@ -1,4 +1,4 @@
-import { useContext, useMemo } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { placeOf } from '../shared/asks.ts'
 import { gather } from '../shared/broadcast.ts'
@@ -6,6 +6,7 @@ import { formatTime } from '../shared/profile.ts'
 import { withoutEveryone } from '../shared/tags.ts'
 import type { Item } from '../shared/types.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
+import { send } from './api.ts'
 import { Composer } from './Composer.tsx'
 import { withAnswer, withOldMessage } from './draft.ts'
 import type { Draft } from './draft.ts'
@@ -42,6 +43,7 @@ const isFinishedNote = (i: Item) => i.via === 'note' && i.forYou === 'done'
 export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Props) {
   const finished = useMemo(() => items.filter(isFinishedNote), [items])
   const current = useMemo(() => gather(items).filter((i) => !isFinishedNote(i) && (i.forYou !== 'replaced' || i.kind === 'closing')), [items])
+  const [failed, setFailed] = useState(false)
   const { people, states } = useContext(DirectoryContext)
   const sessionOf = (i: Item) => (i.sessionId ? states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === i.sessionId)?.name : undefined)
   const isLost = (i: Item): boolean => i.copies?.some(isLost) ?? (i.outgoing?.state === 'failed' || i.outgoing?.state === 'unknown')
@@ -53,9 +55,13 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
   }
   /** A question of a closed session can't be answered here, so nothing waits for it. */
   const waitsForYou = (i: Item) => i.from.type === 'person' && i.forYou === 'open' && placeOf(i, states.find((s) => i.from.type === 'person' && s.personId === i.from.personId))?.why !== 'closed'
+  const setAside = (i: Item, aside: boolean) =>
+    send(aside ? 'PUT' : 'DELETE', `/api/items/${encodeURIComponent(i.id)}/aside`).then(() => setFailed(false), () => setFailed(true))
   const note = (i: Item) => (
     <Note key={i.id} item={i} actions={<>
       {i.from.type === 'person' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
+      {i.forYou === 'open' && <button type="button" onClick={() => void setAside(i, true)}>Not needed</button>}
+      {i.aside && <button type="button" onClick={() => void setAside(i, false)}>Still needed</button>}
       {isLost(i) && <button type="button" onClick={() => onDraft(withOldMessage(draft, again(i)))}>Write again</button>}
       <button type="button" onClick={() => onShow(i.id)}>Show in list</button>
     </>} />
@@ -71,6 +77,7 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
       <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
       <h1>To you</h1>
       <MessageList items={current} label="Messages for you" empty="Nothing is waiting for you." header={header} render={note} waitsFor={waitsForYou} />
+      {failed && <p className="error" role="alert">That did not work. Is EverTower running?</p>}
       <Composer feed={feed} draft={draft} onDraft={onDraft} />
     </ResizablePanel>
   )

@@ -115,7 +115,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .label-done, .label-answered { background: #cdebd3; color: #1c5e30; }
 .label-info { background: #cfe5f8; color: #17517f; }
 .label-update { background: #ffe39a; color: #654700; }
-.label-note, .label-editedNote, .label-replaced { background: #dde4ea; color: #43525f; }
+.label-note, .label-editedNote, .label-replaced, .label-aside { background: #dde4ea; color: #43525f; }
 .body { max-width: 88ch; }
 .body-actions { display: flex; gap: 16px; }
 .body-actions button { color: var(--soft); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }

@@ -21,6 +21,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **List, Windows, Lanes:** three views of the same messages, switched at the top right.
 - **To you:** a panel with everything the agents need from you. The same notes are marked in orange in the list. Drag its left edge to change the width; a double click resets it.
 - **Open questions:** the "To you" panel stays at a question until you have answered it, and says how many messages are below. Then it goes to the next question, or to the end when there is none.
+- **Not needed:** puts an open question aside without an answer. It moves to "Done", where **Still needed** brings it back. The agent isn't told.
 - **Labels:** icons and colours show what a message is: for you, question, done, replaced by a newer version, information, note or update.
 - **Answering:** click "Answer" on a note, or type `@` in the panel to choose one or more agents. Enter sends, and Shift+Enter starts a new line. You see whether each agent has read it. An agent that isn't running can't get messages.
 - **Everyone:** a message without a tag goes to every running agent, and only those it affects reply. With `@all`, everyone has to reply, and you see whose reply is still missing. Agents that aren't running don't get it.

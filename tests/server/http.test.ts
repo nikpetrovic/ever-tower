@@ -47,6 +47,19 @@ describe('server', () => {
     expect((await call('GET', '/api/state', undefined, { origin: 'https://evil.example' })).statusCode).toBe(403)
     expect((await call('GET', '/api/state', undefined, { host: '127.0.0.1:4317', origin: 'http://127.0.0.1:4317' })).statusCode).toBe(200)
   })
+  it('puts a question aside and brings it back, live', async () => {
+    const dir = join(root, '.claude/projects', join(root, 'ever-news').replace(/[^a-zA-Z0-9]/g, '-'))
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'nw.jsonl'), `${fx.closing('Which colour?', { sessionId: 'nw', cwd: join(root, 'ever-news'), id: 'c/1' })}\n`)
+    collector.tick()
+    const events: TowerEvent[] = []
+    collector.subscribe((e) => events.push(e))
+    expect((await call('PUT', '/api/items/c%2F1/aside')).statusCode).toBe(204)
+    expect(events).toMatchObject([{ type: 'items', items: [{ id: 'c/1', forYou: 'done', aside: true }] }])
+    expect((await call('DELETE', '/api/items/c%2F1/aside')).statusCode).toBe(204)
+    expect((await state()).items).toMatchObject([{ forYou: 'open' }])
+    expect((await call('PUT', '/api/items/unknown/aside')).statusCode).toBe(404)
+  })
   describe('messages', () => {
     const id = '3f1c2a52-6b0e-4a5e-9f43-0d8c5a1b7e11'
     const valid = { id, to: [{ personId: 'news-liaison', session: 'ever-news-liaison' }], text: 'Yes', urgent: false, answers: null }

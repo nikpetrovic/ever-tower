@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { labelsOf } from '../../src/shared/labels.ts'
-import { item, noteToYou, reply, update } from '../items.ts'
+import { closing, item, noteToYou, reply, update } from '../items.ts'
 
 const note = (text: string, o = {}) => ({ ...item({ via: 'note', kind: 'within', delivery: null, text }), ...o })
 
@@ -12,6 +12,10 @@ describe('labelsOf', () => {
   it('says why other messages to the user need nothing', () => {
     expect(labelsOf({ ...noteToYou('news-liaison', 'Blue or green?'), forYou: 'done' })).toEqual(['done'])
     expect(labelsOf({ ...noteToYou('news-liaison', 'Blue or green?'), forYou: 'replaced' })).toEqual(['replaced'])
+  })
+  it('says that the user has put a message aside', () => {
+    expect(labelsOf({ ...noteToYou('news-liaison', 'Blue?'), forYou: 'done', aside: true })).toEqual(['aside'])
+    expect(labelsOf({ ...closing('news-worker', 'Blue?'), forYou: 'done', aside: true })).toEqual(['aside'])
   })
   it('tells notes, information, finished notes and updates apart', () => {
     expect(labelsOf(note('Use the new rule.'))).toEqual(['note'])

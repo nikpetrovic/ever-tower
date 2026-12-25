@@ -10,7 +10,7 @@ export const loadState = async (): Promise<TowerState> => (await check(await fet
 
 const json = (method: string, body: object): RequestInit => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
-export async function send(method: 'PATCH' | 'DELETE', url: string, body?: object): Promise<void> {
+export async function send(method: 'PATCH' | 'DELETE' | 'PUT', url: string, body?: object): Promise<void> {
   await check(await fetch(url, body ? json(method, body) : { method }))
 }
 

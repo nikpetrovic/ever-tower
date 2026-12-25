@@ -8,6 +8,7 @@ const LABELS: Record<Label | 'urgent', { words: string; hint?: string; icon: Rea
   question: { words: 'Question', icon: <><path d="M5 5.6a3 3 0 1 1 4.4 2.6C8.4 8.8 8 9.3 8 10.4" /><path d="M8 13.3v.1" /></> },
   done: { words: 'Done', hint: 'Nothing left to do here', icon: <path d="M2.8 8.6l3.4 3.4 7-7.6" /> },
   answered: { words: 'Answered', hint: 'You have written to this session since', icon: <path d="M2.8 8.6l3.4 3.4 7-7.6" /> },
+  aside: { words: 'Not needed', hint: 'You have put it aside', icon: <path d="M3 8h10" /> },
   replaced: { words: 'Replaced', hint: 'A newer message took its place', icon: <><path d="M13 8a5 5 0 1 1-1.6-3.7" /><path d="M13.2 1.8v3h-3" /></> },
   info: { words: 'Info', icon: <><path d="M8 7.2v5.4" /><path d="M8 3.5v.1" /></> },
   note: { words: 'Note', icon: <path d="M3 13l.7-3L11 2.7 13.3 5 6 12.3z" /> },

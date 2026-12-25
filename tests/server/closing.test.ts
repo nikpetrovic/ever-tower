@@ -74,6 +74,18 @@ describe('closing replies', () => {
     feed(fx.userTurn('Merge it', worker(3)))
     expect(states()).toEqual(['done'])
   })
+  it('can be put aside without an answer, and brought back', () => {
+    feed(fx.closing('Which colour?', { ...worker(0), id: 'c1' }))
+    store.setAside('c1', true)
+    joiner.outgoingChanged()
+    expect(states()).toEqual(['done'])
+    expect(joiner.items()[0]).toMatchObject({ aside: true })
+    feed(fx.closing('Which size?', worker(1)))
+    expect(states()).toEqual(['replaced', 'open'])
+    store.setAside('c1', false)
+    joiner.outgoingChanged()
+    expect(joiner.items()[0]).not.toHaveProperty('aside')
+  })
   it('are found in transcripts that an older version has already read', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'tower-')), 'tower.db')
     const first = openStore(file, testConfig)

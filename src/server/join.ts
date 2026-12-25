@@ -264,7 +264,9 @@ export function createJoiner(store: Store, config: Config) {
     const read = new Set(replies.values())
     const settling = facts.outgoing.filter((o) => read.has(o) || o.state === 'sending' || o.state === 'sent')
     const others = { ...facts, receipts: facts.receipts.filter((r) => !replies.has(r)), sends: facts.sends.filter((s) => !answers.has(s)) }
-    return withReplied([...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, replies, d)], replies)
+    const asides = store.asides()
+    const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
+    return withReplied([...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, replies, d)], replies).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {
@@ -308,7 +310,7 @@ export function createJoiner(store: Store, config: Config) {
     inboxChanged(): void {
       changed = true
     },
-    /** Call after saving a message from the user. */
+    /** Call after saving a message from the user, or putting one aside. */
     outgoingChanged(): void {
       changed = true
     },
