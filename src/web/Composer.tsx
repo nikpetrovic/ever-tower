@@ -2,12 +2,12 @@ import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { findSecrets } from '../shared/mask.ts'
 import { formatTime } from '../shared/profile.ts'
-import { findTag, matchPeople } from '../shared/tags.ts'
+import { findTag, matchPeople, taggedPeople } from '../shared/tags.ts'
 import type { Item, Person } from '../shared/types.ts'
-import { audienceOf, EMPTY_DRAFT, hasContent, receiversOf, strangerIn, withoutAnswer } from './draft.ts'
+import { audienceOf, chatReceivers, EMPTY_DRAFT, hasContent, receiversOf, strangerIn, withoutAnswer } from './draft.ts'
 import type { Draft, DraftReceiver } from './draft.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
-import { DirectoryContext } from './people.tsx'
+import { DirectoryContext, listNames } from './people.tsx'
 import { SessionChoice } from './SessionChoice.tsx'
 import { TagBox } from './TagBox.tsx'
 import { UrgentDialog } from './UrgentDialog.tsx'
@@ -19,6 +19,10 @@ const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 const CALLS_EVERYONE = /\b(?:everyone|everybody|all of you|you all)\b/i
 
 interface Props { draft: Draft; onDraft: (draft: Draft) => void }
+/** The conversation that is written to. Without one, tags decide who gets the message. */
+interface Chat { id: string; members: Person[] }
+
+const EVERYONE_HINT = 'Write to everyone, or type @ to choose who gets it. Shift+Enter starts a new line.'
 
 function Receiver({ receiver, draft, onDraft }: Props & { receiver: DraftReceiver }) {
   const { person, sessions, asleep } = receiver
@@ -45,12 +49,25 @@ function Everyone({ audience, receivers, people }: { audience: 'all' | 'affected
   )
 }
 
+/** Who of a chat doesn't get the message. */
+function ChatHints({ draft, onDraft, chat, unreachable, outsiders }: Props & { chat: Chat; unreachable: Person[]; outsiders: Person[] }) {
+  return (
+    <>
+      {draft.only && <p className="role" role="status">Only to {listNames(chat.members.filter((p) => draft.only!.includes(p.id)))}. <button type="button" className="quiet" onClick={() => onDraft({ ...draft, only: undefined })}>Send to everyone here</button></p>}
+      {unreachable.length > 0 && <p className="error" role="status">{listNames(unreachable)} {unreachable.length > 1 ? 'are' : 'is'} not running and won’t get this.</p>}
+      {outsiders.length > 0 && <p className="error" role="status">{listNames(outsiders)} {outsiders.length > 1 ? 'aren’t' : 'isn’t'} in this conversation and won’t get this.</p>}
+    </>
+  )
+}
+
 /** Where the user writes to the agents. Nothing is sent before Enter or the button is pressed. */
-export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
+export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[]; chat?: Chat }) {
   const { people, states } = useContext(DirectoryContext)
   const box = useRef<HTMLTextAreaElement>(null)
   const answered = useRef(draft.answers)
-  const { busy, error, send, clearError } = useSend(draft, people, onDraft)
+  const question = draft.answers && feed.find((i) => i.id === draft.answers?.itemId)
+  // An answer from the panel belongs to the conversation where the question was asked.
+  const { busy, error, send, clearError } = useSend(draft, people, onDraft, { chat: chat?.id ?? question?.chat, isChat: chat !== undefined })
   const latest = useRef(draft)
   latest.current = draft
   const [warnsOfSecret, setWarnsOfSecret] = useState(false)
@@ -64,14 +81,15 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
     answered.current = draft.answers
   }, [draft.answers])
 
-  const question = draft.answers && feed.find((i) => i.id === draft.answers?.itemId)
-  const receivers = receiversOf(draft, people, states)
-  const audience = audienceOf(draft, people)
+  const chosen = chat ? chatReceivers(draft, chat.members, states) : receiversOf(draft, people, states)
+  const isUnreachable = (r: DraftReceiver) => chat !== undefined && r.session === null && r.closed === null
+  const receivers = chosen.filter((r) => !isUnreachable(r))
+  const audience = chat ? null : audienceOf(draft, people)
   // Not while a name is still being typed.
   const typed = findTag(draft.text, draft.text.length)
-  const stranger = typed && matchPeople(people, typed.query).length > 0 ? null : strangerIn(draft, people)
-  // For everyone, only those with something to choose are listed.
-  const listed = audience ? receivers.filter((r) => r.sessions.length > 1 || r.closed) : receivers
+  const stranger = chat || (typed && matchPeople(people, typed.query).length > 0) ? null : strangerIn(draft, people)
+  // For everyone, only those with something to choose or to know are listed.
+  const listed = audience || chat ? receivers.filter((r) => r.sessions.length > 1 || r.closed || r.asleep) : receivers
   // Who gets an urgent message is decided in its own dialog.
   const isReady = hasContent(draft) && !busy && (draft.urgent || (receivers.length > 0 && receivers.every((r) => r.session !== null)))
   const change = (next: Draft) => {
@@ -104,14 +122,15 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
     <form className="composer" aria-label="Write to the agents" onSubmit={(e) => e.preventDefault()}>
       {audience && <Everyone audience={audience} receivers={receivers} people={people} />}
       {listed.length > 0 && <ul className="receivers" aria-label="Receivers">{listed.map((r) => <Receiver key={r.person.id} receiver={r} draft={draft} onDraft={change} />)}</ul>}
+      {chat && <ChatHints draft={draft} onDraft={change} chat={chat} unreachable={chosen.filter(isUnreachable).map((r) => r.person)} outsiders={taggedPeople(draft.text, people).filter((p) => !chat.members.some((m) => m.id === p.id))} />}
       {question && <AnswerPlaceHint item={question} />}
-      <TagBox box={box} text={draft.text} people={people} onChange={(text) => change({ ...draft, text })} onEnter={onEnter} />
-      {!audience && !draft.urgent && !draft.answers && receivers.length > 0 && CALLS_EVERYONE.test(draft.text) && <p className="role" role="status">Only {receivers.map((r) => r.person.name).join(', ')} {receivers.length > 1 ? 'get' : 'gets'} this. Type @all to reach everyone.</p>}
+      <TagBox box={box} text={draft.text} people={chat?.members ?? people} placeholder={chat ? `Write to ${listNames(chat.members)}. Shift+Enter starts a new line.` : EVERYONE_HINT} offersAll={!chat} onChange={(text) => change({ ...draft, text })} onEnter={onEnter} />
+      {!chat && !audience && !draft.urgent && !draft.answers && receivers.length > 0 && CALLS_EVERYONE.test(draft.text) && <p className="role" role="status">Only {receivers.map((r) => r.person.name).join(', ')} {receivers.length > 1 ? 'get' : 'gets'} this. Type @all to reach everyone.</p>}
       {stranger && !draft.urgent && <p className="error" role="status">“{stranger}” is nobody here. Choose a name, or type @all.</p>}
       {warnsOfSecret && <p className="error">This looks like it contains a password or key. The agent will see it.</p>}
       {error && !confirming && <p className="error" role="alert">{error}</p>}
       <div className="actions">
-        <label><input type="checkbox" checked={draft.urgent} onChange={(e) => change({ ...draft, urgent: e.target.checked })} /> Urgent</label>
+        {!chat && <label><input type="checkbox" checked={draft.urgent} onChange={(e) => change({ ...draft, urgent: e.target.checked })} /> Urgent</label>}
         <button type="button" className="primary" disabled={!isReady} onClick={onClick}>{label}</button>
       </div>
       {confirming && <UrgentDialog draft={draft} feed={feed} busy={busy} error={error} onDraft={change} onClose={() => setConfirming(false)} onSend={(chosen) => void sendTo(chosen)} />}

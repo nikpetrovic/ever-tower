@@ -1,18 +1,21 @@
 import { useCallback, useMemo, useState } from 'react'
 import { gather } from '../shared/broadcast.ts'
+import { isChat } from '../shared/chat.ts'
 import { attachReactions } from '../shared/reactions.ts'
 import { selectItems } from '../shared/select.ts'
 import type { Filters } from '../shared/select.ts'
 import type { Conversation, Item, Person, RunningAgent, TowerState } from '../shared/types.ts'
 import { AgentDialog } from './AgentDialog.tsx'
+import { ChatView } from './ChatView.tsx'
 import { ConversationDialog } from './ConversationDialog.tsx'
 import { EMPTY_DRAFT } from './draft.ts'
+import type { Draft } from './draft.ts'
 import { LanesView } from './LanesView.tsx'
 import { parseChoice, showEveryone } from './lanes.ts'
 import { Logo } from './Logo.tsx'
 import { Message } from './Message.tsx'
 import { MessageList } from './MessageList.tsx'
-import { DirectoryContext } from './people.tsx'
+import { DirectoryContext, PersonButton } from './people.tsx'
 import { Profile } from './Profile.tsx'
 import { RoleDialog } from './RoleDialog.tsx'
 import { Sidebar } from './Sidebar.tsx'
@@ -20,6 +23,7 @@ import { ToYouPanel } from './ToYouPanel.tsx'
 import { useNewAgents } from './useNewAgents.ts'
 import { useStored } from './useStored.ts'
 import { useTower } from './useTower.ts'
+import { useUnread } from './useUnread.ts'
 import { WindowsView } from './WindowsView.tsx'
 
 const VIEWS = ['List', 'Windows', 'Lanes']
@@ -43,8 +47,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [onlyFrom, setOnlyFrom] = useState<string | null>(null)
   const [dialog, setDialog] = useState<{ editing: Conversation | null } | null>(null)
   const [toYou, setToYou] = useStored('toYou', 'open')
-  // Kept here, so that it survives closing the panel.
-  const [draft, setDraft] = useState(EMPTY_DRAFT)
+  // Kept here, so that they survive closing the panel. Every chat has its own.
+  const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({})
   const [target, setTarget] = useState<string | null>(null)
   const [profileId, setProfileId] = useState<string | null>(null)
 
@@ -57,8 +61,12 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const { unseen, markSeen } = useNewAgents(running)
   const openAgent = (r: RunningAgent) => { markSeen(r.sessionId); setAgent(r) }
   const closeAgent = useCallback(() => setAgent(null), [])
-  const view = VIEWS.includes(storedView) ? storedView : 'List'
   const conversation = conversations.find((c) => c.id === currentId) ?? conversations[0]!
+  const chat = isChat(conversation) ? conversation : null
+  const view = chat ? 'Chat' : VIEWS.includes(storedView) ? storedView : 'List'
+  const draftKey = chat?.id ?? EVERYTHING
+  const draft = drafts[draftKey] ?? EMPTY_DRAFT
+  const setDraft = (next: Draft) => setDrafts((all) => ({ ...all, [draftKey]: next }))
   const isMember = (p: Person) => conversation.members === 'all' || conversation.members.includes(p.id)
   const showEveryoneInLanes = () => {
     // The lanes read it when they open for the other conversation.
@@ -77,6 +85,14 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const openCount = forYou.filter((i) => i.forYou === 'open').length
   const clearTarget = useCallback(() => setTarget(null), [])
   const closeProfile = useCallback(() => setProfileId(null), [])
+  // The windows show several conversations at once, so they have the panel too.
+  const hasPanel = conversation.id === EVERYTHING || view === 'Windows'
+  const showsPanel = hasPanel && toYou === 'open' && profileId === null
+  const chatItems = useMemo(() => (chat ? selectItems(items, chat, filters) : []), [items, chat, filters])
+  const toYouItems = useMemo(() => forYou.filter((i) => !i.outgoing), [forYou])
+  const onScreen = useMemo(() => (chat ? chatItems.filter((i) => !i.outgoing) : showsPanel ? toYouItems : []), [chat, chatItems, showsPanel, toYouItems])
+  const countUnread = useUnread(toYouItems, onScreen)
+  const unread = Object.fromEntries(conversations.flatMap((c) => (c.id === EVERYTHING ? [[c.id, countUnread(toYouItems)]] : isChat(c) ? [[c.id, countUnread(toYouItems.filter((i) => i.chat === c.id))]] : [])))
 
   const toggleKind = (kind: Item['kind']) => setTurnedOff(KINDS.map((k) => k.kind).filter((k) => kinds.has(k) === (k === kind)).join(' '))
   const showOnlyFrom = (id: string) => {
@@ -104,25 +120,27 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={conversations} people={people} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} />}
+        {!inWindows && <Sidebar conversations={conversations} unread={unread} people={people} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}
             <h1>{inWindows ? 'Your windows' : conversation.name}</h1>
             {inWindows && <button type="button" className="quiet" onClick={newConversation}>+ New conversation</button>}
             {!inWindows && conversation.members !== 'all' && <button type="button" className="quiet" aria-label="Edit conversation" onClick={() => setDialog({ editing: conversation })}>Edit</button>}
-            <div className="chips">
+            {chat && <div className="chat-members">{people.filter(isMember).map((p) => <PersonButton key={p.id} person={p} size={34} />)}</div>}
+            {!chat && <div className="chips">
               {onlyFrom && <button type="button" aria-pressed="true" onClick={() => setOnlyFrom(null)}>Only from {people.find((p) => p.id === onlyFrom)?.name} ×</button>}
               {KINDS.map(({ kind, label }) => <button key={kind} type="button" aria-pressed={kinds.has(kind)} onClick={() => toggleKind(kind)}>{label}</button>)}
-            </div>
-            <div className="views" role="group" aria-label="View">
+            </div>}
+            {!chat && <div className="views" role="group" aria-label="View">
               {VIEWS.map((v) => <button key={v} type="button" aria-pressed={v === view} onClick={() => setView(v)}>{v}</button>)}
-            </div>
+            </div>}
             {unseen.length > 0 && <button type="button" className="new-agents" onClick={() => openAgent(unseen[0]!)}>{unseen.length} new agent{unseen.length > 1 && 's'}</button>}
-            <button type="button" className={openCount > 0 ? 'to-you-button waiting' : 'to-you-button'} aria-pressed={toYou === 'open'} onClick={() => setToYou(toYou === 'open' ? 'closed' : 'open')}>To you ({openCount})</button>
+            {hasPanel && <button type="button" className={openCount > 0 ? 'to-you-button waiting' : 'to-you-button'} aria-pressed={toYou === 'open'} onClick={() => setToYou(toYou === 'open' ? 'closed' : 'open')}>To you ({openCount})</button>}
           </header>
           {!connected && <p className="notice" role="status">Reconnecting… New messages will appear when ever-tower is back.</p>}
           {warnings.map((w) => <p key={w} className="notice" role="status">{w}</p>)}
+          {chat && <ChatView key={chat.id} conversation={chat} members={people.filter(isMember)} items={chatItems} feed={items} draft={draft} onDraft={setDraft} />}
           {view === 'List' && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
           {inWindows && <WindowsView conversations={conversations} people={people} items={items} filters={filters} filterKey={filterKey} repos={repos} />}
           {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} conversationName={conversation.name} items={shown} people={people.filter(isMember)} missing={people.filter((p) => !isMember(p))} onShowEveryone={showEveryoneInLanes} repos={repos} />}
@@ -130,7 +148,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
         {showsRoles && <RoleDialog roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} roles={roles} people={people} onClose={closeAgent} onAdded={reload} />}
-        {toYou === 'open' && !profile && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
+        {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
         {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} />}
       </div>
     </DirectoryContext>

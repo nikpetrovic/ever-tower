@@ -5,12 +5,12 @@ import type { TypedTag } from '../shared/tags.ts'
 import type { Person } from '../shared/types.ts'
 import { Face } from './people.tsx'
 
-interface Props { box: RefObject<HTMLTextAreaElement | null>; text: string; people: Person[]; onChange: (text: string) => void; onEnter: () => void }
+interface Props { box: RefObject<HTMLTextAreaElement | null>; text: string; people: Person[]; onChange: (text: string) => void; onEnter: () => void; placeholder: string; /** Whether "@all" is offered. */ offersAll: boolean }
 
 interface Offer { name: string; about: string; /** Missing for everyone. */ person?: Person }
 
 /** A text box that offers people after an "@". Enter chooses a person or sends; Shift+Enter starts a new line. */
-export function TagBox({ box, text, people, onChange, onEnter }: Props) {
+export function TagBox({ box, text, people, onChange, onEnter, placeholder, offersAll }: Props) {
   const listId = useId()
   const [tag, setTag] = useState<TypedTag | null>(null)
   const [active, setActive] = useState(0)
@@ -19,7 +19,7 @@ export function TagBox({ box, text, people, onChange, onEnter }: Props) {
   const offers: Offer[] = tag ? [
     ...matchPeople(people, tag.query).map((p) => ({ name: p.name, about: `${p.repo} ${p.role}`, person: p })),
     // Last, so that Enter after "@" never chooses everyone by accident.
-    ...('all'.startsWith(tag.query.toLowerCase()) ? [{ name: 'all', about: 'Everyone running, and everyone has to reply' }] : []),
+    ...(offersAll && 'all'.startsWith(tag.query.toLowerCase()) ? [{ name: 'all', about: 'Everyone running, and everyone has to reply' }] : []),
   ] : []
   const matches = offers.filter((o) => o.name !== tag!.query)
 
@@ -78,7 +78,7 @@ export function TagBox({ box, text, people, onChange, onEnter }: Props) {
           ))}
         </ul>
       )}
-      <textarea ref={box} value={text} rows={4} maxLength={10_000} placeholder="Write to everyone, or type @ to choose who gets it. Shift+Enter starts a new line."
+      <textarea ref={box} value={text} rows={4} maxLength={10_000} placeholder={placeholder}
         role="combobox" aria-label="Message" aria-autocomplete="list" aria-expanded={matches.length > 0} aria-controls={listId}
         aria-activedescendant={matches.length > 0 ? `${listId}-${active}` : undefined}
         onChange={(e) => { onChange(e.target.value); look() }} onSelect={look} onKeyDown={onKeyDown} onBlur={() => setTag(null)} />

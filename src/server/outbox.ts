@@ -9,13 +9,15 @@ import type { Woken } from './wake.ts'
 
 export interface Receiver { personId: string; /** Name of the session that gets the message. */ session: string; /** ID of the closed session to wake for it. */ wake?: string }
 /** `id` is made by the page, so that a repeated request can't send the message again. */
-export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null }
+export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null; /** The conversation it is written in. */ chat?: string }
 
 interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
 
 /** Long sessions forget what they were told. */
 const REPEAT_AFTER_MS = 24 * 60 * 60 * 1000
+
+const list = new Intl.ListFormat('en')
 
 const CHANGED = 'The helper changed something while sending. Check in the agent’s terminal what arrived.'
 
@@ -58,6 +60,13 @@ export function createOutbox({ store, courier, pi, states, wake, onChange }: Dep
     const known = store.introduction(sleeper ?? sessionKey(personId, session))
     return known?.text === text && Date.parse(at) - Date.parse(known.at) < REPEAT_AFTER_MS ? undefined : text
   }
+  /** Only when the conversation still exists and nobody else gets the message. */
+  const chatFor = ({ chat, to, audience }: NewMessage): string | undefined => {
+    const members = store.conversations().find((c) => c.id === chat)?.members
+    return !audience && Array.isArray(members) && to.every((r) => members.includes(r.personId)) ? chat : undefined
+  }
+  const othersIn = (to: Receiver[], personId: string): string =>
+    list.format(to.filter((r) => r.personId !== personId).map((r) => store.people().find((p) => p.id === r.personId)?.name ?? r.personId))
   const pass = async (row: OutgoingRow, session: string): Promise<SendOutcome> => {
     const text = sentText(row)
     if (store.people().find((p) => p.id === row.to)?.tool !== 'pi') return courier(session, text)
@@ -106,10 +115,13 @@ export function createOutbox({ store, courier, pi, states, wake, onChange }: Dep
       return Promise.all(notes.flatMap((n) => (n.session ? [deliver(n, { session: n.session })] : []))).then(() => undefined)
     },
     /** Throws at once when a receiver can't be reached; nothing is sent then. Otherwise ends when every result is known. */
-    send({ id, to, text, urgent, answers, audience }: NewMessage): Promise<void> {
+    send(message: NewMessage): Promise<void> {
+      const { id, to, text, urgent, answers, audience } = message
+      const chat = chatFor(message)
+      const isShared = chat !== undefined && to.length > 1
       const at = new Date().toISOString()
       const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at) })).map(({ receiver, intro }) => ({
-        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
+        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat }), ...(isShared && { also: othersIn(to, receiver.personId) }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
       }))
       const isNew = planned.filter(({ row }) => !store.hasOutgoing(row.id))
       isNew.forEach(({ receiver }) => checkReceiver(receiver))

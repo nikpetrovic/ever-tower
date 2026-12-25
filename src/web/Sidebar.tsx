@@ -5,7 +5,7 @@ import { useStatusChanges } from './useStatusChanges.ts'
 import { describing, Face, useActivity } from './people.tsx'
 
 interface Props {
-  conversations: Conversation[]; people: Person[]; running: RunningAgent[]; current: string
+  conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; running: RunningAgent[]; current: string
   onChoose: (id: string) => void; onNew: () => void; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void
 }
 
@@ -15,14 +15,16 @@ function WorkingIn({ person }: { person: Person }) {
   return status === 'working' && <span className="working-in"><StatusTag status={status} changes={changes} />{describing(person, sessions).map((name, i) => <small key={i}>{name}</small>)}</span>
 }
 
-export function Sidebar({ conversations, people, running, current, onChoose, onNew, onPerson, onAgent, onRoles }: Props) {
+export function Sidebar({ conversations, unread, people, running, current, onChoose, onNew, onPerson, onAgent, onRoles }: Props) {
   return (
     <aside className="sidebar">
       <Logo />
       <h2>Conversations</h2>
       <nav>
         {conversations.map((c) => (
-          <button key={c.id} type="button" className="entry" aria-current={c.id === current || undefined} onClick={() => onChoose(c.id)}>{c.name}</button>
+          <button key={c.id} type="button" className="entry" aria-current={c.id === current || undefined} onClick={() => onChoose(c.id)}>
+            {c.name}{unread[c.id]! > 0 && <>{' '}<span className="badge" title={`${unread[c.id]} new`}>{unread[c.id]}</span></>}
+          </button>
         ))}
         <button type="button" className="entry" onClick={onNew}>+ New conversation</button>
       </nav>

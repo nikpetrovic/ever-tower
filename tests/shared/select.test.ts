@@ -4,7 +4,7 @@ import type { Conversation, Item } from '../../src/shared/types.ts'
 import { item, noteToYou, reply, update } from '../items.ts'
 
 const all: Conversation = { id: 'e', name: 'E', members: 'all', updates: 'with' }
-const of = (updates: Conversation['updates'], ...members: string[]): Conversation => ({ id: 'c', name: 'C', members, updates })
+const of = (updates: Conversation['updates'], ...members: string[]): Conversation => ({ id: 'team-c', name: 'C', members, updates })
 const every = { kinds: new Set<Item['kind']>(['cross', 'within', 'update']), onlyFrom: null }
 
 describe('selectItems', () => {
@@ -12,6 +12,12 @@ describe('selectItems', () => {
     const a = item(), b = item({ to: 'news-worker' })
     expect(selectItems([a, b], of('none', 'admin-liaison', 'news-liaison'), every)).toEqual([a])
     expect(selectItems([a, b], all, every)).toEqual([a, b])
+  })
+  it('shows only what was said there in a conversation the user created', () => {
+    const chat: Conversation = { id: 'c1', name: 'C', members: ['admin-liaison', 'news-liaison'], updates: 'none' }
+    const there = reply('news-liaison'), other = reply('news-liaison')
+    const inside = { ...there, chat: 'c1' }
+    expect(selectItems([item(), inside, other, { ...other, chat: 'c2' }], chat, every)).toEqual([inside])
   })
   it('follows the updates setting', () => {
     const m = item({ from: 'admin-worker', to: 'news-worker' }), u = update('admin-worker', 'Built')

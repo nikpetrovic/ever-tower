@@ -74,6 +74,8 @@ export interface Item {
   forYou: 'open' | 'done' | 'replaced' | null
   /** The user has put it aside without an answer. */
   aside?: true
+  /** The conversation it was written in, for the user's messages there and the replies to them. */
+  chat?: string
   /** Null unless the user wrote it in EverTower. */
   outgoing: Outgoing | null
   /** Only on the page: a message to everyone stands for the copies its receivers got. */

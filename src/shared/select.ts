@@ -1,3 +1,4 @@
+import { isChat } from './chat.ts'
 import type { Conversation, Item, Party } from './types.ts'
 
 export interface Filters {
@@ -8,7 +9,9 @@ export interface Filters {
 
 const personId = (p: Party | null) => (p?.type === 'person' ? p.personId : null)
 
-function belongs(item: Item, { members, updates }: Conversation): boolean {
+function belongs(item: Item, conversation: Conversation): boolean {
+  if (isChat(conversation)) return item.chat === conversation.id
+  const { members, updates } = conversation
   const isMember = (p: Party | null) => members === 'all' || (p?.type === 'person' && members.includes(p.personId))
   if (item.kind === 'update') return updates !== 'none' && isMember(item.from)
   if (updates === 'only') return false

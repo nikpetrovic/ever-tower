@@ -12,7 +12,6 @@ const MIN_PEOPLE = 2
 export function ConversationDialog({ people, editing, onClose, onSaved }: Props) {
   const [members, setMembers] = useState<string[]>([])
   const [typedName, setTypedName] = useState<string | null>(editing?.name ?? null)
-  const [withUpdates, setWithUpdates] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const chosen = people.filter((p) => members.includes(p.id))
@@ -31,7 +30,7 @@ export function ConversationDialog({ people, editing, onClose, onSaved }: Props)
     e.preventDefault()
     void run(() => (editing
       ? send('PATCH', `/api/conversations/${editing.id}`, { name })
-      : createConversation({ name, members: chosen.map((p) => p.id), updates: withUpdates ? 'with' : 'none' }).then((c) => c.id)))
+      : createConversation({ name, members: chosen.map((p) => p.id), updates: 'none' }).then((c) => c.id)))
   }
   const title = editing ? 'Edit conversation' : 'New conversation'
   const ready = name.trim() !== '' && (editing !== null || chosen.length >= MIN_PEOPLE)
@@ -41,7 +40,7 @@ export function ConversationDialog({ people, editing, onClose, onSaved }: Props)
         <h1>{title}</h1>
         {!editing && (
           <>
-            <p>Choose two or more people.</p>
+            <p>Choose two or more people. What you write there goes to all of them.</p>
             <div className="choices">
               {people.map((p) => (
                 <button key={p.id} type="button" aria-pressed={members.includes(p.id)} onClick={() => toggle(p.id)}>
@@ -54,7 +53,6 @@ export function ConversationDialog({ people, editing, onClose, onSaved }: Props)
         )}
         <label htmlFor="conversation-name">Name</label>
         <input id="conversation-name" type="text" value={name} maxLength={80} onChange={(e) => setTypedName(e.target.value)} />
-        {!editing && <label className="check"><input type="checkbox" checked={withUpdates} onChange={(e) => setWithUpdates(e.target.checked)} /> Include their updates</label>}
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
           {editing && <button type="button" className="danger" onClick={() => void run(() => send('DELETE', `/api/conversations/${editing.id}`))}>Delete</button>}

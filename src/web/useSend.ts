@@ -6,13 +6,13 @@ import type { Draft, DraftReceiver } from './draft.ts'
 import type { Person } from '../shared/types.ts'
 
 /** Sends a draft. Returns true when the server has it. */
-export function useSend(draft: Draft, people: Person[], onDraft: (draft: Draft) => void) {
+export function useSend(draft: Draft, people: Person[], onDraft: (draft: Draft) => void, { chat, isChat }: { chat?: string; /** Goes to all members, whatever the text says. */ isChat: boolean }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const send = async (receivers: DraftReceiver[]): Promise<boolean> => {
     const message: Omit<OutgoingMessage, 'id'> = {
-      to: receivers.map(addressOf), text: draft.text, urgent: draft.urgent, answers: draft.answers?.itemId ?? null, audience: audienceOf(draft, people),
+      to: receivers.map(addressOf), text: draft.text, urgent: draft.urgent, answers: draft.answers?.itemId ?? null, audience: isChat ? null : audienceOf(draft, people), ...(chat && { chat }),
     }
     // The same message keeps its id, so trying again after a lost connection can't send it twice.
     const content = JSON.stringify(message)

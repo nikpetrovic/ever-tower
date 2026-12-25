@@ -1,6 +1,6 @@
 # 046: Liaisons only answer the user
 
-**Status:** complete (EVRTWR-046-FEAT, 25 December 2026)
+**Status:** complete (EVRTWR-046-FEAT, 25 December 2026). The hour and the notes below were replaced by [049](../../issues/complete/049-liaisons-stay-quiet.md): only the direct reply counts, and a liaison's notes go to its worker.
 
 - Liaisons can't contact the user first; only the user can start **[user]**. Workers talk to the user directly, and keep the liaisons informed with their summaries **[user]**.
 - **Why the app has to help:** every turn ends with a closing reply, also when only another agent wrote. Instructions can't prevent that.
