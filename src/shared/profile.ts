@@ -1,7 +1,7 @@
 import { shorten } from './short.ts'
 import type { Item, PersonState, Status } from './types.ts'
 
-export const STATUS_TEXT: Record<Status, string> = { working: 'Working', waiting: 'Waiting for you', idle: 'Idle', offline: 'Not running' }
+export const STATUS_TEXT: Record<Status, string> = { working: 'Working', waiting: 'Waiting for you', standby: 'Waiting', idle: 'Idle', offline: 'Offline' }
 
 const SHORT_LENGTH = 80
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })

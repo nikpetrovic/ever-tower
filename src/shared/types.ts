@@ -1,5 +1,6 @@
 export type Role = 'worker' | 'liaison'
-export type Status = 'working' | 'waiting' | 'idle' | 'offline'
+/** "waiting" needs the user in its console. "standby" has stopped until someone writes to it, as a liaison does between messages. */
+export type Status = 'working' | 'waiting' | 'standby' | 'idle' | 'offline'
 
 export interface Person {
   id: string

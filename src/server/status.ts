@@ -3,13 +3,12 @@ import type { Status } from '../shared/types.ts'
 export interface AgentSession { sessionId: string; name: string; status: Status; attachId: string | null }
 
 const FROM_CLAUDE: Record<string, Status> = { busy: 'working', waiting: 'waiting' }
-const MOST_IMPORTANT_FIRST: Status[] = ['waiting', 'working', 'idle', 'offline']
+const MOST_IMPORTANT_FIRST: Status[] = ['waiting', 'working', 'standby', 'idle', 'offline']
 
 function toStatus({ pid, status, state }: Record<string, unknown>): Status {
   // Closed sessions stay in the list with their last state, but only a running process gets messages.
   if (typeof pid !== 'number') return 'offline'
-  if (state === 'blocked') return 'waiting'
-  return FROM_CLAUDE[String(status)] ?? 'idle'
+  return FROM_CLAUDE[String(status)] ?? (state === 'blocked' ? 'standby' : 'idle')
 }
 
 /** The page shows this ID in a command to copy, so it must look like one. */

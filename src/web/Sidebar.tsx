@@ -1,7 +1,7 @@
 import type { Conversation, Person } from '../shared/types.ts'
 import { Logo } from './Logo.tsx'
-import { WorkingTag } from './Consoles.tsx'
-import { Face, useBusySessions } from './people.tsx'
+import { StatusTag } from './Consoles.tsx'
+import { Face, useActivity } from './people.tsx'
 
 interface Props {
   conversations: Conversation[]; people: Person[]; current: string
@@ -9,8 +9,8 @@ interface Props {
 }
 
 function WorkingIn({ personId }: { personId: string }) {
-  const busy = useBusySessions(personId)
-  return busy.length > 0 && <span className="working-in"><WorkingTag />{busy.map((name, i) => <small key={i}>{name}</small>)}</span>
+  const { status, sessions } = useActivity(personId)
+  return status === 'working' && <span className="working-in"><StatusTag status={status} />{sessions.map((name, i) => <small key={i}>{name}</small>)}</span>
 }
 
 export function Sidebar({ conversations, people, current, onChoose, onNew, onPerson }: Props) {

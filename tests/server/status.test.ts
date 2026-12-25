@@ -10,7 +10,9 @@ describe('parseAgents', () => {
     expect(status({ pid: 1, status: 'idle' })).toBe('idle')
     expect(status({ pid: 1, status: 'waiting' })).toBe('waiting')
     expect(status({ pid: 1, status: 'something new' })).toBe('idle')
-    expect(status({ pid: 1, status: 'idle', state: 'blocked' })).toBe('waiting')
+    expect(status({ pid: 1, status: 'idle', state: 'blocked' })).toBe('standby')
+    expect(status({ pid: 1, status: 'waiting', state: 'blocked' })).toBe('waiting')
+    expect(status({ pid: 1, status: 'busy', state: 'blocked' })).toBe('working')
     expect(status({ status: 'busy' })).toBe('offline')
   })
   it('counts a session as open exactly while its process is running', () => {
@@ -38,6 +40,8 @@ describe('combineStatus', () => {
   it('shows the most important status', () => {
     expect(combineStatus(['idle', 'working'])).toBe('working')
     expect(combineStatus(['working', 'waiting'])).toBe('waiting')
+    expect(combineStatus(['idle', 'standby'])).toBe('standby')
+    expect(combineStatus(['standby', 'working'])).toBe('working')
     expect(combineStatus(['offline', 'idle'])).toBe('idle')
     expect(combineStatus([])).toBe('offline')
   })
