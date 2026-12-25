@@ -124,9 +124,10 @@ describe('profile', () => {
       { personId: 'news-worker', status: 'idle', sessions: ['Rain'], consoles: [{ name: 'Rain', status: 'idle', attachId: null }] },
     ] })
     await click('Lanes')
-    const heads = [...document.querySelectorAll('.lane')].map((l) => l.textContent)
-    expect(heads).toContain('Alex W AdminWorkingFix login')
-    expect(heads).toContain('Sam W Newsever-news worker')
+    const rows = [...document.querySelectorAll('.lane')].map((l) => [...l.querySelectorAll('.lane-row-text')].map((r) => r.textContent))
+    expect(rows).toContainEqual(['Alex W Admin', 'WorkingFix login', 'ever-admin worker'])
+    // The row stays, so that nothing jumps.
+    expect(rows).toContainEqual(['Sam W News', '', 'ever-news worker'])
   })
   it('tells how to open the console of a background session', async () => {
     const writeText = vi.fn(async () => {})
