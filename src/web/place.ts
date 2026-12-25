@@ -1,5 +1,5 @@
 /** Where the reader was in a list: the topmost visible message, and how far it was scrolled out of view. */
-export interface Place { id: string; at: string; offset: number }
+export interface Place { id: string; at: string; offset: number; /** The reader was at the end, and this is the last message. */ end?: true }
 
 function isPlace(value: unknown): value is Place {
   if (typeof value !== 'object' || value === null) return false
@@ -17,7 +17,4 @@ export function loadPlace(key: string): Place | null {
   }
 }
 
-export function savePlace(key: string, place: Place | null): void {
-  if (place) localStorage.setItem(key, JSON.stringify(place))
-  else localStorage.removeItem(key)
-}
+export const savePlace = (key: string, place: Place): void => localStorage.setItem(key, JSON.stringify(place))

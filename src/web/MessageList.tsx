@@ -17,7 +17,7 @@ interface Props {
   /** Jumps to this message and marks it. */
   target?: string | null
   onTargetShown?: () => void
-  /** Messages the reader has to answer. The list stays at one until it is answered, and then goes to the next. */
+  /** Messages the reader has to answer. The list goes to every new message, but stays at one of these until it is answered, and then goes to the next. */
   waitsFor?: (item: Item) => boolean
   /** Remembers under this name where the reader was, for the next visit. */
   placeKey?: string
@@ -31,7 +31,7 @@ const END: Stop = { to: 'end', edge: 'bottom' }
 
 const NO_MATCH = 'No messages match. Choose another conversation or turn on more message types.'
 
-/** Scrolling list with day headings. Follows new messages until the reader scrolls up. */
+/** Scrolling list with day headings. Follows new messages until the reader scrolls up, or with `waitsFor`, until one has to be answered. */
 export function MessageList({ items, render, header, label = 'Messages', empty = NO_MATCH, target, onTargetShown, waitsFor, placeKey, answering }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const known = useRef<ReadonlySet<string> | null>(null)
@@ -46,7 +46,12 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
   const inView = useRef<string[]>([])
   /** The last question answered from here. Its mark changes later, which is no reason to move again. */
   const answeredLast = useRef<string | null>(null)
-  const [isWaiting, setIsWaiting] = useState(false)
+  /** The same, without those that are mostly out of sight. The list stays at them. */
+  const holding = useRef<string[]>([])
+  /** Questions that came later and that the reader hasn't seen yet. */
+  const unread = useRef<ReadonlySet<string>>(new Set())
+  /** On the way to the end, or there. During the animation, questions only pass by. */
+  const toEnd = useRef(false)
   /** The question whose lower edge stays at the lower edge of the list, until the reader scrolls or clicks. */
   const [aligned, setAligned] = useState<string | null>(null)
   /** How many messages begin below the visible part. Null at the end. */
@@ -58,6 +63,8 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     if (box.current) box.current.scrollTop = box.current.scrollHeight
   }
   const follow = () => {
+    toEnd.current = true
+    unread.current = new Set()
     setAligned(null)
     setFollowing(true)
     setUnseen(0)
@@ -70,15 +77,21 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     if (row) box.current!.scrollTop = Math.max(0, row.offsetTop + row.offsetHeight - box.current!.clientHeight)
   }
   const countBelow = () => {
-    const { scrollTop, clientHeight, scrollHeight } = box.current!
+    const { clientHeight, scrollHeight } = box.current!
+    const scrollTop = toEnd.current ? Math.max(0, scrollHeight - clientHeight) : box.current!.scrollTop
     const edge = scrollTop + clientHeight
     const rows = [...box.current!.querySelectorAll<HTMLElement>('[data-id]')]
     const visible = new Set(rows.filter((r) => r.offsetTop < edge && r.offsetTop + r.offsetHeight > scrollTop).map((r) => r.dataset.id))
+    const isMostlyVisible = (r: HTMLElement) =>
+      Math.min(edge, r.offsetTop + r.offsetHeight) - Math.max(scrollTop, r.offsetTop) >= Math.min(r.offsetHeight, clientHeight) / 2
+    const mostly = new Set(rows.filter(isMostlyVisible).map((r) => r.dataset.id))
     inView.current = waitsFor ? items.filter((i) => visible.has(i.id) && waitsFor(i)).map((i) => i.id) : []
+    holding.current = inView.current.filter((id) => mostly.has(id))
+    unread.current = new Set([...unread.current].filter((id) => !mostly.has(id)))
     setBelow(edge >= scrollHeight - NEAR_BOTTOM_PX ? null : rows.filter((r) => r.offsetTop >= edge).length)
   }
   /** Where to go when the messages have changed: a message, the end, or nowhere. */
-  const nextPlace = (added: string[], wasWaiting: boolean, isFirst: boolean): Stop | null => {
+  const nextPlace = (added: string[], isFirst: boolean): Stop | null => {
     const waiting = waitsFor ? items.filter(waitsFor).map((i) => i.id) : []
     const isSettled = (id: string) => {
       const forYou = items.find((i) => i.id === id)?.forYou
@@ -93,17 +106,25 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
       const next = waiting.find((id) => id !== answered && (!order.current.includes(id) || order.current.indexOf(id) > place))
       return next === undefined ? END : { to: next, edge: 'bottom' }
     }
-    if (isFirst || (following && !wasWaiting)) return waiting[0] === undefined ? END : { to: waiting[0], edge: 'top' }
-    return null
+    if (isFirst) return waiting[0] === undefined ? END : { to: waiting[0], edge: 'top' }
+    if (!waitsFor) return following ? END : null
+    const isHeld = answering || [...holding.current, aligned].some((id) => id !== null && waiting.includes(id))
+    if (isHeld) {
+      toEnd.current = false
+      return null
+    }
+    const next = waiting.find((id) => unread.current.has(id))
+    if (added.length > 0 && next !== undefined) return { to: next, edge: 'bottom' }
+    return added.length > 0 || toEnd.current ? END : null
   }
 
   const isAtEnd = () => {
     const { scrollTop, clientHeight, scrollHeight } = box.current!
     return scrollTop + clientHeight >= scrollHeight - NEAR_BOTTOM_PX
   }
-  /** Nothing is remembered while following: the list then opens at the end, or at a new question. */
   const remember = (key: string) => {
-    if (isAtEnd() && !isWaiting) return savePlace(key, null)
+    const last = items.at(-1)
+    if (last && (toEnd.current || isAtEnd())) return savePlace(key, { id: last.id, at: last.at, offset: 0, end: true })
     const { scrollTop } = box.current!
     const row = [...box.current!.querySelectorAll<HTMLElement>('[data-id]')].find((r) => r.offsetTop + r.offsetHeight > scrollTop)
     const item = items.find((i) => i.id === row?.dataset.id)
@@ -112,6 +133,12 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
   /** Goes to where the reader was on the last visit. False when there is no such place. */
   const restore = (key: string): boolean => {
     const place = loadPlace(key)
+    if (place?.end) {
+      const next = items.find((i) => i.at > place.at && waitsFor?.(i))
+      if (next) box.current!.scrollTop = rowOf(next.id)!.offsetTop
+      else follow()
+      return true
+    }
     const same = items.find((i) => i.id === place?.id)
     const row = rowOf((same ?? items.find((i) => place !== null && i.at >= place.at))?.id ?? '')
     if (!place || !row) return false
@@ -127,13 +154,14 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     known.current = new Set(items.map((i) => i.id))
     const added = before ? items.filter((i) => !before.has(i.id)).map((i) => i.id) : []
     if (added.length > 0) setArriving(new Set(added))
+    if (waitsFor && added.length > 0) unread.current = new Set([...unread.current, ...items.filter((i) => added.includes(i.id) && waitsFor(i)).map((i) => i.id)])
     const isRestored = before === null && placeKey !== undefined && restore(placeKey)
-    const place = isRestored ? null : nextPlace(added, isWaiting, before === null)
+    const place = isRestored ? null : nextPlace(added, before === null)
     order.current = items.map((i) => i.id)
-    setIsWaiting(waitsFor !== undefined && items.some(waitsFor))
     if (place === END) {
       follow()
     } else if (place !== null) {
+      toEnd.current = false
       setAligned(place.edge === 'bottom' ? place.to : null)
       if (place.edge === 'bottom') alignBottom(place.to)
       else box.current!.scrollTop = rowOf(place.to)!.offsetTop
@@ -156,11 +184,11 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
 
   // The list gets smaller when the text box below it grows.
   useEffect(() => {
-    if (!following || isWaiting || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(toBottom)
+    if (!following || aligned !== null || answering || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => { if (!waitsFor || toEnd.current) toBottom() })
     observer.observe(box.current!)
     return () => observer.disconnect()
-  }, [following, isWaiting])
+  }, [following, aligned, answering])
 
   // The text box gets smaller after sending, and hints in the question come and go.
   useEffect(() => {
@@ -190,6 +218,8 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     const { scrollTop } = box.current!
     const movedUp = scrollTop < lastTop.current
     lastTop.current = scrollTop
+    if (movedUp) toEnd.current = false
+    else if (isAtEnd()) toEnd.current = true
     if (waitsFor) countBelow()
     if (placeKey) remember(placeKey)
     if (isAtEnd()) {
@@ -214,7 +244,7 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
           </Fragment>
         ))}
       </div>
-      {isWaiting
+      {waitsFor
         ? below !== null && <button type="button" className="follow" aria-label={below > 0 ? `↓ ${below} more below` : '↓ More below'} title={below > 0 ? `${below} more below` : 'More below'} onClick={follow}>↓{below > 0 && ` ${below}`}</button>
         : !following && <button type="button" className="follow" onClick={follow}>Follow ↓{unseen > 0 && ` ${unseen} new`}</button>}
     </div>
