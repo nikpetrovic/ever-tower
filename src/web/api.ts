@@ -1,4 +1,4 @@
-import type { Conversation, Outgoing, TowerState } from '../shared/types.ts'
+import type { Conversation, Outgoing, Role, TowerState } from '../shared/types.ts'
 
 async function check(response: Response): Promise<Response> {
   if (response.ok) return response
@@ -16,6 +16,10 @@ export async function send(method: 'PATCH' | 'DELETE' | 'PUT', url: string, body
 
 export const createConversation = async (conversation: Omit<Conversation, 'id'>): Promise<Conversation> =>
   (await check(await fetch('/api/conversations', json('POST', conversation)))).json() as Promise<Conversation>
+
+export async function createRole(role: Omit<Role, 'id'>): Promise<void> {
+  await check(await fetch('/api/roles', json('POST', role)))
+}
 
 export async function addPerson(person: { sessionId: string; name: string; role: string; photo: string }): Promise<void> {
   await check(await fetch('/api/people', json('POST', person)))

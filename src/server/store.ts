@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { Conversation, Outgoing, Person } from '../shared/types.ts'
+import { DEFAULT_ROLES, isSameRole } from '../shared/roles.ts'
+import type { Conversation, Outgoing, Person, Role } from '../shared/types.ts'
 import type { Config } from './config.ts'
 import type { InboxNote } from './inbox.ts'
 import { withAdded } from './roster.ts'
@@ -40,6 +42,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
   CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT);
   CREATE TABLE IF NOT EXISTS added (id TEXT PRIMARY KEY, path TEXT, agent TEXT, tool TEXT, repo TEXT, role TEXT, name TEXT, photo TEXT, removed INTEGER);
+  CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT);
 `
 
@@ -163,6 +166,21 @@ export function openStore(file: string, config: Config) {
       run('DELETE FROM people WHERE id = ?', r.id)
       current = null
     },
+    roles: (): Role[] => all<Role>('SELECT id, name, description FROM roles ORDER BY rowid').map((r) => ({ ...r })),
+    /** A new name also changes the people with this role. */
+    saveRole: (role: Role): void => {
+      const before = store.roles().find((r) => r.id === role.id)
+      run('INSERT INTO roles VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description', role.id, role.name, role.description)
+      if (before) run('UPDATE added SET role = ? WHERE role = ?', role.name, before.name)
+      current = null
+    },
+    deleteRole: (id: string): void => { run('DELETE FROM roles WHERE id = ?', id) },
+    /** Only for people the user has added. */
+    setRoleOf: (person: string, role: string): boolean => {
+      const isChanged = run('UPDATE added SET role = ? WHERE id = ? AND removed = 0', role, person)
+      current = null
+      return isChanged
+    },
     /** False for people of the settings file. */
     removeAdded: (id: string): boolean => {
       const isRemoved = run('UPDATE added SET removed = 1 WHERE id = ? AND removed = 0', id)
@@ -204,5 +222,9 @@ export function openStore(file: string, config: Config) {
 
   // "Everything" can't be deleted, so its absence means a new database.
   if (store.conversations().length === 0) firstConversations(config).forEach(store.saveConversation)
+  if (store.roles().length === 0) DEFAULT_ROLES.forEach(store.saveRole)
+  for (const { role } of config.people) {
+    if (!store.roles().some((r) => isSameRole(r.name, role))) store.saveRole({ id: randomUUID(), name: role, description: '' })
+  }
   return store
 }

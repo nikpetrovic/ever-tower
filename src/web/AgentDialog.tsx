@@ -1,21 +1,26 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { portraitsFor, ROLES, suggestName } from '../shared/portraits.ts'
-import type { Person, RunningAgent } from '../shared/types.ts'
-import { addPerson } from './api.ts'
+import { portraitsFor, suggestName } from '../shared/portraits.ts'
+import type { Person, Role, RunningAgent } from '../shared/types.ts'
+import { addPerson, createRole } from './api.ts'
 import { StatusTag } from './Consoles.tsx'
 import { Modal } from './Modal.tsx'
 
-interface Props { agent: RunningAgent; people: Person[]; onClose: () => void; onAdded: () => Promise<void> }
+const NEW_ROLE = '+'
+
+interface Props { agent: RunningAgent; roles: Role[]; people: Person[]; onClose: () => void; onAdded: () => Promise<void> }
 
 /** What is known about a running agent, and everything needed to add it, filled in already. */
-export function AgentDialog({ agent, people, onClose, onAdded }: Props) {
-  const [role, setRole] = useState('worker')
+export function AgentDialog({ agent, roles, people, onClose, onAdded }: Props) {
+  const [chosenRole, setChosenRole] = useState('worker')
+  const [newRole, setNewRole] = useState({ name: '', description: '' })
   const [photo, setPhoto] = useState<string | null>(null)
   const [typedName, setTypedName] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
 
+  const isNewRole = chosenRole === NEW_ROLE
+  const role = isNewRole ? newRole.name.trim() : chosenRole
   const portraits = portraitsFor(role, people)
   const portrait = portraits.find((p) => p.photo === photo) ?? portraits[0]!
   const name = typedName ?? suggestName(portrait, role, agent.project)
@@ -24,7 +29,12 @@ export function AgentDialog({ agent, people, onClose, onAdded }: Props) {
     setAdding(true)
     setError(null)
     try {
-      await addPerson({ sessionId: agent.sessionId, name, role: role.trim(), photo: portrait.photo })
+      if (isNewRole) {
+        await createRole({ name: role, description: newRole.description.trim() })
+        // It exists from now on, also when the next step fails.
+        setChosenRole(role)
+      }
+      await addPerson({ sessionId: agent.sessionId, name, role, photo: portrait.photo })
       onClose()
       await onAdded()
     } catch (e) {
@@ -53,13 +63,26 @@ export function AgentDialog({ agent, people, onClose, onAdded }: Props) {
         <label htmlFor="agent-name">Name</label>
         <input id="agent-name" type="text" value={name} maxLength={80} onChange={(e) => setTypedName(e.target.value)} />
         <label htmlFor="agent-role">Role</label>
-        <input id="agent-role" type="text" list="agent-roles" value={role} maxLength={40} onChange={(e) => setRole(e.target.value)} />
-        <datalist id="agent-roles">{ROLES.map((r) => <option key={r} value={r} />)}</datalist>
+        <select id="agent-role" value={chosenRole} onChange={(e) => setChosenRole(e.target.value)}>
+          {roles.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
+          {!isNewRole && !roles.some((r) => r.name === chosenRole) && <option value={chosenRole}>{chosenRole}</option>}
+          <option value={NEW_ROLE}>New role…</option>
+        </select>
+        {isNewRole
+          ? (
+            <>
+              <label htmlFor="new-role">Name of the new role</label>
+              <input id="new-role" type="text" value={newRole.name} maxLength={40} onChange={(e) => setNewRole({ ...newRole, name: e.target.value })} />
+              <label htmlFor="new-role-description">Description</label>
+              <textarea id="new-role-description" rows={2} value={newRole.description} maxLength={500} onChange={(e) => setNewRole({ ...newRole, description: e.target.value })} />
+            </>
+          )
+          : <p className="role hint">{roles.find((r) => r.name === role)?.description}</p>}
         <p className="role hint">EverTower reads its messages only after you add it.</p>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
           <button type="button" onClick={onClose}>Not now</button>
-          <button type="submit" className="primary" disabled={adding || name.trim() === '' || role.trim() === ''}>{adding ? 'Adding…' : 'Add to EverTower'}</button>
+          <button type="submit" className="primary" disabled={adding || name.trim() === '' || role === ''}>{adding ? 'Adding…' : 'Add to EverTower'}</button>
         </div>
       </form>
     </Modal>

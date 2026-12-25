@@ -10,7 +10,8 @@ import type { Collector } from './collector.ts'
 import type { Config } from './config.ts'
 import type { Outbox } from './outbox.ts'
 import { fitsRole, PORTRAITS } from '../shared/portraits.ts'
-import { addPerson } from './roster.ts'
+import { isFixed, isSameRole } from '../shared/roles.ts'
+import { addPerson, changeRole } from './roster.ts'
 import type { Store } from './store.ts'
 
 const PAGE_DIR = resolve(import.meta.dirname, '../../dist')
@@ -86,14 +87,56 @@ function addConversations(app: FastifyInstance, { store }: Deps): void {
   })
 }
 
+const NEEDS_MAN = 'A worker needs a man’s photo'
+const isFitting = (photo: string, role: string) => PORTRAITS.every((p) => p.photo !== photo || fitsRole(p, role))
+
+function addRoles(app: FastifyInstance, { store }: Deps): void {
+  const newRole = z.object({
+    name: z.string().trim().min(1, 'Please enter a name').max(40, 'The name is too long'),
+    description: z.string().trim().max(500, 'The description is too long'),
+  })
+  const find = (id: string) => store.roles().find((r) => r.id === id)
+  const isTaken = (role: string, id?: string) => store.roles().some((r) => r.id !== id && isSameRole(r.name, role))
+
+  app.post('/api/roles', (request, reply) => {
+    const role = { id: randomUUID(), ...newRole.parse(request.body) }
+    if (isTaken(role.name)) return refuse(reply, 409, `The role “${role.name}” exists already`)
+    store.saveRole(role)
+    return reply.code(201).send(role)
+  })
+  app.patch<{ Params: { id: string } }>('/api/roles/:id', (request, reply) => {
+    const before = find(request.params.id)
+    if (!before) return refuse(reply, 404, 'This role no longer exists')
+    const role = { id: before.id, ...newRole.parse(request.body) }
+    if (role.name !== before.name) {
+      const fixed = store.people().find((p) => !p.added && isSameRole(p.role, before.name))
+      if (isFixed(before)) return refuse(reply, 400, `EverTower needs the role “${before.name}” under this name`)
+      if (fixed) return refuse(reply, 400, `${fixed.name} has this role in ever-tower.config.json`)
+      if (isTaken(role.name, role.id)) return refuse(reply, 409, `The role “${role.name}” exists already`)
+    }
+    store.saveRole(role)
+    return reply.send(role)
+  })
+  app.delete<{ Params: { id: string } }>('/api/roles/:id', (request, reply) => {
+    const role = find(request.params.id)
+    if (!role) return refuse(reply, 404, 'This role no longer exists')
+    if (isFixed(role)) return refuse(reply, 400, `EverTower needs the role “${role.name}”`)
+    const having = store.people().filter((p) => isSameRole(p.role, role.name)).map((p) => p.name)
+    if (having.length > 0) return refuse(reply, 409, `Still the role of ${having.join(', ')}`)
+    store.deleteRole(role.id)
+    return reply.code(204).send()
+  })
+}
+
 function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: string): void {
   const isPerson = (id: string) => store.config().people.some((p) => p.id === id)
+  const knownRole = z.string().refine((role) => store.roles().some((r) => r.name === role), 'Unknown role')
   const newPerson = z.object({
     sessionId: z.string().min(1),
     name,
-    role: z.string().trim().min(1, 'Please enter a role').max(40, 'The role is too long'),
+    role: knownRole,
     photo: z.string().refine((photo) => PORTRAITS.some((p) => p.photo === photo), 'Please choose one of the photos'),
-  }).refine(({ role, photo }) => PORTRAITS.every((p) => p.photo !== photo || fitsRole(p, role)), 'A worker needs a man’s photo')
+  }).refine(({ role, photo }) => isFitting(photo, role), NEEDS_MAN)
 
   app.post('/api/people', (request, reply) => {
     const { sessionId, ...person } = newPerson.parse(request.body)
@@ -112,8 +155,16 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
   })
 
   app.patch<{ Params: { id: string } }>('/api/people/:id', (request, reply) => {
-    if (!isPerson(request.params.id)) return refuse(reply, 404, 'Unknown person')
-    return reply.send(store.updatePerson(request.params.id, z.object({ name }).parse(request.body)))
+    const { id } = request.params
+    const person = store.people().find((p) => p.id === id)
+    if (!person) return refuse(reply, 404, 'Unknown person')
+    const { role, ...patch } = z.object({ name: name.optional(), role: knownRole.optional() }).parse(request.body)
+    if (role !== undefined) {
+      if (!isFitting(person.photo, role)) return refuse(reply, 400, NEEDS_MAN)
+      if (!changeRole(store, id, role)) return refuse(reply, 400, 'This person’s role is in ever-tower.config.json')
+      collector.peopleChanged()
+    }
+    return reply.send(store.updatePerson(id, patch))
   })
 
   app.addContentTypeParser(Object.keys(IMAGES), { parseAs: 'buffer', bodyLimit: MAX_PHOTO_BYTES }, (_request, body, done) => done(null, body))
@@ -180,12 +231,13 @@ export function buildServer(deps: Deps): FastifyInstance {
   addLiveEvents(app, collector)
   addConversations(app, deps)
   addPeople(app, deps, photosDir)
+  addRoles(app, deps)
   addMessages(app, deps)
   addAsides(app, deps)
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), states: collector.states(), running: collector.running(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
+      people: store.people(), states: collector.states(), running: collector.running(), roles: store.roles(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)
