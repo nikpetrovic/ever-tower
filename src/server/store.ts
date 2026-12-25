@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { DEFAULT_ROLES, isSameRole } from '../shared/roles.ts'
+import { DEFAULT_ROLES, FIRST_ROLE_IDS, isSameRole } from '../shared/roles.ts'
 import type { Conversation, Outgoing, Person, Role } from '../shared/types.ts'
 import type { Config } from './config.ts'
 import type { InboxNote } from './inbox.ts'
@@ -43,6 +43,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT);
   CREATE TABLE IF NOT EXISTS added (id TEXT PRIMARY KEY, path TEXT, agent TEXT, tool TEXT, repo TEXT, role TEXT, name TEXT, photo TEXT, removed INTEGER);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
+  CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT);
 `
 
@@ -220,9 +221,21 @@ export function openStore(file: string, config: Config) {
     close: (): void => db.close(),
   }
 
+  /** Adds the ready-made roles this database hasn't had yet, unless the user has one of the same name. */
+  function offerRoles(): void {
+    const offered = () => all<{ id: string }>('SELECT id FROM offered_roles').map((r) => r.id)
+    const offer = (id: string) => run('INSERT OR IGNORE INTO offered_roles VALUES (?)', id)
+    if (offered().length === 0 && store.roles().length > 0) FIRST_ROLE_IDS.forEach(offer)
+    const before = offered()
+    for (const role of DEFAULT_ROLES.filter((r) => !before.includes(r.id))) {
+      if (!store.roles().some((r) => isSameRole(r.name, role.name))) store.saveRole(role)
+      offer(role.id)
+    }
+  }
+
   // "Everything" can't be deleted, so its absence means a new database.
   if (store.conversations().length === 0) firstConversations(config).forEach(store.saveConversation)
-  if (store.roles().length === 0) DEFAULT_ROLES.forEach(store.saveRole)
+  store.transaction(offerRoles)
   for (const { role } of config.people) {
     if (!store.roles().some((r) => isSameRole(r.name, role))) store.saveRole({ id: randomUUID(), name: role, description: '' })
   }

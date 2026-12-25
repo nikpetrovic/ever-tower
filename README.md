@@ -35,7 +35,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Choose lanes:** in Lanes view, remove an agent with × or tick who gets a lane under "Choose lanes". Everyone else shares the "Others" lane. Drag a lane by its top to change the order. Each conversation remembers its own lanes.
 - **Status:** the top of each lane and the dot on each photo show Working (green), Waiting for you (orange), Waiting for a message or an answer (blue), Idle (grey) or Offline.
 - **New agents:** a blue button at the top says when an agent is running that EverTower doesn't know. Click it for details; a name, a role and a matching photo are filled in. **Add to EverTower** gives it a lane, a status and its messages at once. You can take it out again in its profile. Until you add it, only its name, folder and status are known.
-- **Roles:** a list of roles with descriptions, below the people. Add your own, change them, and choose one when you add an agent. The descriptions are for you; agents don't get them.
+- **Roles:** a list of roles with descriptions, below the people, including several kinds of auditors. Add your own, change them, and choose one when you add an agent. The descriptions are for you; agents don't get them.
 - **People:** click a photo to see current and earlier work, show only that person's messages, or change the name and photo (and the role of someone you added).
 - **Your own picture:** save it as `you.png`, `you.jpg` or `you.webp` in `data/photos/` and reload the page.
 

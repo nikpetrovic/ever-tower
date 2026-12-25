@@ -1,13 +1,28 @@
 import type { Role } from './types.ts'
 
-/** In every new database. The first two describe what the agents of ever-admin and ever-news do. */
-export const DEFAULT_ROLES: Role[] = [
+/** The first two describe what the agents of ever-admin and ever-news do. */
+const FIRST_ROLES: Role[] = [
   { id: 'worker', name: 'worker', description: 'Builds the project: writes code and tests, and opens pull requests. The user talks to it directly. It leaves questions from other projects to the liaison, if there is one.' },
   { id: 'liaison', name: 'liaison', description: 'Handles all communication with other projects, so that the worker isn’t interrupted: answers their questions, reviews their plans, passes on requests and keeps the inbox. Never changes code, and leaves decisions to the user.' },
   { id: 'researcher', name: 'researcher', description: 'Finds and checks information, and sums it up with its sources. Changes nothing in the project.' },
   { id: 'writer', name: 'writer', description: 'Writes and improves texts, such as guides, articles or documentation.' },
   { id: 'reviewer', name: 'reviewer', description: 'Checks the work of others for mistakes and risks, and suggests improvements. Doesn’t change the work itself.' },
 ]
+
+/** They review from time to time, and leave the fixing to the worker. */
+const AUDITORS: Role[] = [
+  { id: 'security-auditor', name: 'security auditor', description: 'Reviews the code from time to time for security flaws: missing access checks, unsafe input, exposed secrets and personal data, and outdated packages with known problems. Reports each finding with its risk and a suggested fix. Never changes code.' },
+  { id: 'performance-auditor', name: 'performance auditor', description: 'Reviews the code from time to time for what makes it slow or expensive: slow database queries, repeated or needless work, large downloads and missing caching. Measures where possible, and reports the biggest gains first. Never changes code.' },
+  { id: 'code-quality-auditor', name: 'code quality auditor', description: 'Reviews the code from time to time for what makes it hard to maintain: duplicates, unused code, unclear structure, missing error handling and outdated documentation. Reports what is worth fixing, not matters of taste. Never changes code.' },
+  { id: 'test-auditor', name: 'test auditor', description: 'Reviews the tests from time to time: important behaviour without a test, tests that would not notice a mistake, and tests that fail at random. Reports the riskiest gaps first. Never changes code.' },
+  { id: 'accessibility-auditor', name: 'accessibility auditor', description: 'Reviews the screens from time to time for what keeps people from using them: poor contrast, small text, missing labels, and trouble with a keyboard or screen reader. Reports each finding with the screen and a suggested fix. Never changes code.' },
+]
+
+/** Every database gets each of these once, so new ones also reach an existing list and deleted ones stay away. */
+export const DEFAULT_ROLES: Role[] = [...FIRST_ROLES, ...AUDITORS]
+
+/** Lists from before EverTower noted what it had offered already contained these. */
+export const FIRST_ROLE_IDS: string[] = FIRST_ROLES.map((r) => r.id)
 
 /** EverTower knows these by name: a worker looks different, and a liaison writes the notes in the inbox. */
 export const isFixed = (role: Role): boolean => role.id === 'worker' || role.id === 'liaison'

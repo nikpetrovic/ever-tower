@@ -356,7 +356,7 @@ test('defines a role once and keeps it', async ({ page }) => {
   await page.reload()
   await page.getByRole('button', { name: 'Roles' }).click()
   await dialog.getByRole('button', { name: 'Delete editor' }).click()
-  await expect(dialog.getByRole('listitem')).toHaveCount(5)
+  await expect(dialog.getByRole('listitem')).toHaveCount(10)
 })
 
 test('writes to everyone at once, as one message', async ({ page }) => {
