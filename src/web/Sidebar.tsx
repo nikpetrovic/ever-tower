@@ -1,12 +1,12 @@
-import type { Conversation, Person } from '../shared/types.ts'
+import type { Conversation, Person, RunningAgent } from '../shared/types.ts'
 import { Logo } from './Logo.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
 import { describing, Face, useActivity } from './people.tsx'
 
 interface Props {
-  conversations: Conversation[]; people: Person[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onPerson: (id: string) => void
+  conversations: Conversation[]; people: Person[]; running: RunningAgent[]; current: string
+  onChoose: (id: string) => void; onNew: () => void; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -15,7 +15,7 @@ function WorkingIn({ person }: { person: Person }) {
   return status === 'working' && <span className="working-in"><StatusTag status={status} changes={changes} />{describing(person, sessions).map((name, i) => <small key={i}>{name}</small>)}</span>
 }
 
-export function Sidebar({ conversations, people, current, onChoose, onNew, onPerson }: Props) {
+export function Sidebar({ conversations, people, running, current, onChoose, onNew, onPerson, onAgent }: Props) {
   return (
     <aside className="sidebar">
       <Logo />
@@ -31,6 +31,13 @@ export function Sidebar({ conversations, people, current, onChoose, onNew, onPer
         <button key={p.id} type="button" className="entry" onClick={() => onPerson(p.id)}>
           <Face person={p} size={34} />
           <span>{p.name}<small>{p.repo} {p.role}</small><WorkingIn person={p} /></span>
+        </button>
+      ))}
+      {running.length > 0 && <h2>Also running</h2>}
+      {running.map((r) => (
+        <button key={r.sessionId} type="button" className="entry" onClick={() => onAgent(r)}>
+          <span className="face stranger" style={{ width: 34, height: 34 }} aria-hidden="true">+</span>
+          <span>{r.name}<small>{r.project}{r.tool && ' (pi)'}</small>{r.status === 'working' && <span className="working-in"><StatusTag status={r.status} /></span>}</span>
         </button>
       ))}
     </aside>

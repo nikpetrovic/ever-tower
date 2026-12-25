@@ -19,7 +19,7 @@ const states = () => { joiner.flush(); return joiner.items().filter((i) => i.kin
 
 beforeEach(() => {
   store = openStore(':memory:', testConfig)
-  joiner = createJoiner(store, testConfig)
+  joiner = createJoiner(store)
 })
 
 describe('closing replies', () => {
@@ -69,7 +69,7 @@ describe('closing replies', () => {
     feed(fx.closing('The colour stays.', worker(2)))
     expect(states()).toEqual(['done', null])
     store = openStore(':memory:', testConfig)
-    joiner = createJoiner(store, testConfig)
+    joiner = createJoiner(store)
     ask()
     feed(fx.userTurn('Merge it', worker(3)))
     expect(states()).toEqual(['done'])

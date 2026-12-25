@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -293,6 +293,33 @@ test('puts a question aside, also after a reload, and brings it back', async ({ 
   await panel.getByText('Done (1)').click()
   await panel.getByRole('button', { name: 'Still needed' }).click()
   await expect(page.getByRole('button', { name: 'To you (1)' })).toBeVisible()
+})
+
+test('announces a new agent, and adds it with a name and a photo', async ({ page }) => {
+  const cwd = repo('ever-tower')
+  append('ever-tower', 't1', fx.closing('Which logo do you like?', { sessionId: 't1', cwd }))
+  await page.goto(`http://localhost:${port}`)
+  await expect(page.locator('.sidebar .dot.working')).toHaveCount(1, { timeout: 7000 })
+  await expect(page.getByRole('button', { name: /new agent/ })).toHaveCount(0)
+  const file = join(root, 'bin/agents.json')
+  const { agents } = JSON.parse(readFileSync(file, 'utf8'))
+  writeFileSync(file, JSON.stringify({ agents: [...agents, { sessionId: 't1', name: 'Project goal', pid: 1, status: 'busy', cwd }] }))
+  await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 5000 })
+  const dialog = page.getByRole('dialog', { name: 'Agent details' })
+  await expect(dialog).toContainText('Project goal')
+  await expect(dialog.getByLabel('Name')).toHaveValue('Leo W Tower')
+  await dialog.getByRole('button', { name: 'Add to EverTower' }).click()
+  const person = page.locator('.sidebar .entry', { hasText: 'Leo W Tower' })
+  await expect(person).toContainText('Working')
+  expect(await person.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  await expect(panel).toContainText('Which logo do you like?')
+  await page.reload()
+  await person.click()
+  await page.getByRole('button', { name: 'Remove from EverTower' }).click()
+  await expect(person).toHaveCount(0)
+  await expect(panel).not.toContainText('Which logo do you like?')
+  await expect(page.locator('.sidebar .entry', { hasText: 'Project goal' })).toBeVisible()
 })
 
 test('writes to everyone at once, as one message', async ({ page }) => {

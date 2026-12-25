@@ -4,6 +4,7 @@ import type { Item, Party } from '../shared/types.ts'
 import { repoForPath } from './config.ts'
 import { HELPER_NAME } from './courier.ts'
 import type { Config } from './config.ts'
+import { memberFor } from './roster.ts'
 import { asksOf, needsApproval } from '../shared/asks.ts'
 import { sentText } from '../shared/broadcast.ts'
 import { isDone } from '../shared/labels.ts'
@@ -29,11 +30,13 @@ function createDirectory(config: Config, facts: Facts) {
   const byName = new Map(facts.sessions.flatMap((s) => s.names.map((n) => [n, s] as const)))
   const byAddress = new Map<string, Party>()
 
-  const personIn = (repo: string, role: 'worker' | 'liaison') => config.people.find((p) => p.tool !== 'pi' && p.repo === repo && p.role === role)?.id ?? null
+  const liaisonIn = (repo: string) => config.people.find((p) => p.tool !== 'pi' && p.repo === repo && p.role === 'liaison')?.id ?? null
+  /** The one a liaison writes notes for. */
+  const workerIn = (repo: string) => config.people.find((p) => p.tool !== 'pi' && p.repo === repo && p.role === 'worker')?.id ?? null
   const personFor = (s: SessionRow | undefined): string | null => {
     if (s?.agent === PI_AGENT) return config.pi?.people.find((p) => p.path === s.cwd)?.person ?? null
     const repo = s?.cwd ? repoForPath(config, s.cwd) : null
-    return repo && s ? personIn(repo.name, s.agent === repo.liaisonAgent ? 'liaison' : 'worker') : null
+    return repo && s ? memberFor(config, repo, s.agent)?.id ?? null : null
   }
   const partyFor = (sessionId: string): Party => {
     const s = sessions.get(sessionId)
@@ -45,14 +48,16 @@ function createDirectory(config: Config, facts: Facts) {
     const session = byName.get(name) ?? sessions.get(name)
     if (session) return partyFor(session.id)
     const repo = config.repos.find((r) => r.liaisonAgent === name)
-    const liaison = repo && personIn(repo.name, 'liaison')
-    return liaison ? { type: 'person', personId: liaison } : null
+    const personId = (repo && liaisonIn(repo.name)) ?? config.people.find((p) => p.agent === name)?.id
+    return personId ? { type: 'person', personId } : null
   }
   return {
-    personIn, partyFor,
+    liaisonIn, workerIn, partyFor,
+    isKnownSession: (id: string) => sessions.has(id),
     personForSession: (id: string) => personFor(sessions.get(id)),
     learnAddress: (address: string, party: Party) => byAddress.set(address, party),
     find: (raw: string): Party | null => partyNamed(raw) ?? byAddress.get(raw) ?? null,
+    isPerson: (id: string) => config.people.some((p) => p.id === id),
     repoOf: (p: Party) => (p.type === 'person' ? config.people.find((x) => x.id === p.personId)?.repo : undefined),
   }
 }
@@ -102,9 +107,9 @@ function pairReplies({ outgoing, receipts }: Facts, d: Directory): Map<ReceiptRo
   return pairs
 }
 
-function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>): Item[] {
+function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): Item[] {
   const read = new Set(replies.values())
-  return facts.outgoing.map((o): Item => {
+  return facts.outgoing.filter((o) => d.isPerson(o.to)).map((o): Item => {
     const { urgent, answers, audience } = o
     // Once it is read, only a warning about a message that was sent still matters.
     const outgoing = read.has(o) ? { state: 'read' as const, reason: o.state === 'sent' ? o.reason : null } : { state: o.state, reason: o.reason }
@@ -136,7 +141,7 @@ function answersToYou({ sends }: Facts, replies: Map<ReceiptRow, OutgoingRow>): 
 }
 
 function answerItems(settling: OutgoingRow[], answers: Set<SendRow>, d: Directory): Item[] {
-  const sorted = [...answers]
+  const sorted = [...answers].filter((s) => d.personForSession(s.sessionId) !== null)
   return sorted.map((s, index): Item => {
     const from = d.partyFor(s.sessionId)
     const isAfter = (at: string) => time(at) > time(s.at)
@@ -180,19 +185,21 @@ function forYouState(n: NoteRow, notes: NoteRow[], current: InboxNote[] | null):
 }
 
 function noteItem(n: NoteRow, facts: Facts, settling: OutgoingRow[], d: Directory, current: InboxNote[] | null): Item[] {
-  const worker = d.personIn(n.repo, 'worker')
-  const liaison = d.personIn(n.repo, 'liaison')
-  if (!worker || !liaison) return []
+  const worker = d.workerIn(n.repo)
+  const liaison = d.liaisonIn(n.repo)
+  if (!liaison) return []
   const writers = new Set(facts.touches
     .filter((t) => time(t.at) >= time(n.at) - TOUCH_BEFORE_MS && time(t.at) <= time(n.at) + TOUCH_AFTER_MS)
     .map((t) => d.personForSession(t.sessionId)))
-  const author = writers.has(worker) && !writers.has(liaison) ? worker : liaison
+  const author = worker && writers.has(worker) && !writers.has(liaison) ? worker : liaison
   const isAnswered = settling.some((o) => o.answers === n.id && o.to === author)
   // A note that moved to "Needs the user" is for the user from then on.
   const isForUser = n.section === 'user' || current?.some((c) => c.section === 'user' && c.text === n.text)
+  const reader = author === worker ? liaison : worker
+  if (!isForUser && !reader) return []
   return [{
     id: n.id, kind: 'within', via: 'note', at: n.at, dateOnly: n.dateOnly, from: { type: 'person', personId: author },
-    to: isForUser ? { type: 'you' } : { type: 'person', personId: author === worker ? liaison : worker },
+    to: isForUser ? { type: 'you' } : { type: 'person', personId: reader! },
     text: n.text, summary: null, delivery: null, edited: n.edited, isInfo: n.section === 'info' && !isForUser, forYou: isForUser ? (isAnswered ? 'done' : forYouState(n, facts.notes, current)) : null, outgoing: null,
   }]
 }
@@ -201,7 +208,7 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
   const previous = new Map<string, string>()
   return facts.recaps.flatMap((r): Item[] => {
     const personId = d.personForSession(r.sessionId)
-    if (config.people.find((p) => p.id === personId)?.role !== 'worker' || !personId) return []
+    if (!personId || config.people.find((p) => p.id === personId)?.role === 'liaison') return []
     const text = shortUpdate(r.text)
     if (previous.get(personId) === text) return []
     previous.set(personId, text)
@@ -243,14 +250,15 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
 const simplify = (text: string) => text.replaceAll('\\', '').replace(/\s+/g, ' ')
 
 /** Collects facts and works out what to show. Items are always derived anew, so facts may arrive in any order. */
-export function createJoiner(store: Store, config: Config) {
+export function createJoiner(store: Store) {
   let shown = new Map<string, Item>()
   let changed = true
   /** What agents wrote into inboxes since EverTower started. Only needed to date the notes of the first run, so it isn't saved. */
   let written: { at: string; text: string }[] = []
-  let directory = createDirectory(config, { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [], closings: [], typed: [], outgoing: [] })
+  let directory = createDirectory(store.config(), { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [], closings: [], typed: [], outgoing: [] })
 
   const derive = (): Item[] => {
+    const config = store.config()
     const facts = store.facts()
     const d = createDirectory(config, facts)
     directory = d
@@ -266,7 +274,7 @@ export function createJoiner(store: Store, config: Config) {
     const others = { ...facts, receipts: facts.receipts.filter((r) => !replies.has(r)), sends: facts.sends.filter((s) => !answers.has(s)) }
     const asides = store.asides()
     const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
-    return withReplied([...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, replies, d)], replies).map(putAside)
+    return withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, replies, d)], replies).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {
@@ -310,7 +318,7 @@ export function createJoiner(store: Store, config: Config) {
     inboxChanged(): void {
       changed = true
     },
-    /** Call after saving a message from the user, or putting one aside. */
+    /** Call after saving a message from the user, putting one aside, or adding or removing someone. */
     outgoingChanged(): void {
       changed = true
     },
@@ -328,6 +336,7 @@ export function createJoiner(store: Store, config: Config) {
     },
     items: (): Item[] => [...shown.values()],
     /** As of the last flush. */
+    isKnownSession: (sessionId: string): boolean => directory.isKnownSession(sessionId),
     personForSession: (sessionId: string): string | null => directory.personForSession(sessionId),
   }
 }

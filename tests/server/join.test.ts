@@ -26,7 +26,7 @@ const send = (o: { id: string; from: string; to: string; text?: string; min?: nu
 const receive = (o: { by: string; msgId?: string; text?: string; min?: number; name?: string; from?: string; cwd?: string }) =>
   fx.received(o.text ?? 'Hello', { sessionId: o.by, cwd: o.cwd ?? NEWS, msgId: o.msgId, at: at(o.min ?? 0), name: o.name ?? 'ever-admin-liaison', from: o.from })
 
-beforeEach(() => { store = openStore(':memory:', testConfig); joiner = createJoiner(store, testConfig); start() })
+beforeEach(() => { store = openStore(':memory:', testConfig); joiner = createJoiner(store); start() })
 
 describe('messages', () => {
   const s = send({ id: 't1', from: 'al', to: 'ever-news-liaison' })
@@ -113,7 +113,7 @@ describe('messages', () => {
   })
   it('still has everything after a restart', () => {
     feed(s, ok); joiner.flush()
-    joiner = createJoiner(store, testConfig)
+    joiner = createJoiner(store)
     feed(r)
     expect(items()).toMatchObject([{ id: 't1', delivery: 'confirmed' }])
   })

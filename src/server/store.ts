@@ -4,6 +4,8 @@ import { DatabaseSync } from 'node:sqlite'
 import type { Conversation, Outgoing, Person } from '../shared/types.ts'
 import type { Config } from './config.ts'
 import type { InboxNote } from './inbox.ts'
+import { withAdded } from './roster.ts'
+import type { AddedRow, Found } from './roster.ts'
 import type { Position } from './tail.ts'
 
 /** Facts as read from the files. Everything shown on the page is derived from these. */
@@ -37,6 +39,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS positions (file TEXT PRIMARY KEY, offset INTEGER, inode INTEGER);
   CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
   CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT);
+  CREATE TABLE IF NOT EXISTS added (id TEXT PRIMARY KEY, path TEXT, agent TEXT, tool TEXT, repo TEXT, role TEXT, name TEXT, photo TEXT, removed INTEGER);
   CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT);
 `
 
@@ -81,6 +84,9 @@ export function openStore(file: string, config: Config) {
   const run = (sql: string, ...values: (string | number | null)[]) => Number(prepare(sql).run(...values).changes) > 0
   const all = <T>(sql: string, ...values: string[]) => prepare(sql).all(...values) as T[]
   const get = <T>(sql: string, ...values: string[]) => prepare(sql).get(...values) as T | undefined
+
+  const added = () => all<AddedRow>('SELECT id, path, agent, tool, repo, role, name, photo FROM added WHERE removed = 0 ORDER BY rowid').map((r) => ({ ...r }))
+  let current: Config | null = null
 
   const store = {
     // Facts. Each returns true when something was added or changed.
@@ -146,9 +152,26 @@ export function openStore(file: string, config: Config) {
     setInboxText: (repo: string, text: string): void => { run('INSERT OR REPLACE INTO inboxes VALUES (?, ?)', repo, text) },
 
     // The user's own settings
+    /** The settings file with everyone the user has added. */
+    config: (): Config => (current ??= withAdded(config, added())),
+    /** Also finds someone who was removed. */
+    findAdded: ({ path, agent, tool }: Found): AddedRow | undefined =>
+      all<AddedRow>('SELECT id, path, agent, tool, repo, role, name, photo FROM added WHERE path = ? AND tool = ?', path, tool).find((r) => r.agent === agent),
+    saveAdded: (r: AddedRow): void => {
+      run(`INSERT INTO added VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+        ON CONFLICT (id) DO UPDATE SET role = excluded.role, name = excluded.name, photo = excluded.photo, removed = 0`, r.id, r.path, r.agent, r.tool, r.repo, r.role, r.name, r.photo)
+      run('DELETE FROM people WHERE id = ?', r.id)
+      current = null
+    },
+    /** False for people of the settings file. */
+    removeAdded: (id: string): boolean => {
+      const isRemoved = run('UPDATE added SET removed = 1 WHERE id = ? AND removed = 0', id)
+      current = null
+      return isRemoved
+    },
     people: (): Person[] => {
       const changes = new Map(all<{ id: string; name: string | null; photo: string | null }>('SELECT * FROM people').map((p) => [p.id, p]))
-      return config.people.map((p) => ({ ...p, name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo }))
+      return store.config().people.map((p) => ({ ...p, name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo }))
     },
     updatePerson: (id: string, patch: { name?: string; photo?: string }): Person => {
       run('INSERT INTO people VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = COALESCE(excluded.name, name), photo = COALESCE(excluded.photo, photo)', id, patch.name ?? null, patch.photo ?? null)

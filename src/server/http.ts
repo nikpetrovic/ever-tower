@@ -9,6 +9,8 @@ import type { Conversation, TowerState } from '../shared/types.ts'
 import type { Collector } from './collector.ts'
 import type { Config } from './config.ts'
 import type { Outbox } from './outbox.ts'
+import { fitsRole, PORTRAITS } from '../shared/portraits.ts'
+import { addPerson } from './roster.ts'
 import type { Store } from './store.ts'
 
 const PAGE_DIR = resolve(import.meta.dirname, '../../dist')
@@ -54,8 +56,8 @@ function addLiveEvents(app: FastifyInstance, collector: Collector): void {
   })
 }
 
-function addConversations(app: FastifyInstance, { config, store }: Deps): void {
-  const isPerson = (id: string) => config.people.some((p) => p.id === id)
+function addConversations(app: FastifyInstance, { store }: Deps): void {
+  const isPerson = (id: string) => store.config().people.some((p) => p.id === id)
   const newConversation = z.object({
     name,
     members: z.array(z.string().refine(isPerson, 'Unknown person')).refine((m) => new Set(m).size >= 2, 'Choose at least two people'),
@@ -84,8 +86,30 @@ function addConversations(app: FastifyInstance, { config, store }: Deps): void {
   })
 }
 
-function addPeople(app: FastifyInstance, { config, store }: Deps, photosDir: string): void {
-  const isPerson = (id: string) => config.people.some((p) => p.id === id)
+function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: string): void {
+  const isPerson = (id: string) => store.config().people.some((p) => p.id === id)
+  const newPerson = z.object({
+    sessionId: z.string().min(1),
+    name,
+    role: z.string().trim().min(1, 'Please enter a role').max(40, 'The role is too long'),
+    photo: z.string().refine((photo) => PORTRAITS.some((p) => p.photo === photo), 'Please choose one of the photos'),
+  }).refine(({ role, photo }) => PORTRAITS.every((p) => p.photo !== photo || fitsRole(p, role)), 'A worker needs a man’s photo')
+
+  app.post('/api/people', (request, reply) => {
+    const { sessionId, ...person } = newPerson.parse(request.body)
+    if (store.people().some((p) => p.name.toLowerCase() === person.name.toLowerCase())) return refuse(reply, 409, `There is already someone called ${person.name}`)
+    const found = collector.findSession(sessionId)
+    if (!found) return refuse(reply, 404, 'This agent is no longer running, or is already in EverTower')
+    const added = addPerson(store, found, person)
+    collector.peopleChanged()
+    return reply.code(201).send(added)
+  })
+  app.delete<{ Params: { id: string } }>('/api/people/:id', (request, reply) => {
+    if (!isPerson(request.params.id)) return refuse(reply, 404, 'Unknown person')
+    if (!store.removeAdded(request.params.id)) return refuse(reply, 400, 'This person is in ever-tower.config.json and can only be removed there')
+    collector.peopleChanged()
+    return reply.code(204).send()
+  })
 
   app.patch<{ Params: { id: string } }>('/api/people/:id', (request, reply) => {
     if (!isPerson(request.params.id)) return refuse(reply, 404, 'Unknown person')
@@ -103,10 +127,10 @@ function addPeople(app: FastifyInstance, { config, store }: Deps, photosDir: str
   })
 }
 
-function addMessages(app: FastifyInstance, { config, outbox }: Deps): void {
+function addMessages(app: FastifyInstance, { store, outbox }: Deps): void {
   const newMessage = z.object({
     id: z.uuid(),
-    to: z.array(z.object({ personId: z.string().refine((id) => config.people.some((p) => p.id === id), 'Unknown person'), session: z.string().min(1) })).min(1, 'Choose who gets the message'),
+    to: z.array(z.object({ personId: z.string().refine((id) => store.config().people.some((p) => p.id === id), 'Unknown person'), session: z.string().min(1) })).min(1, 'Choose who gets the message'),
     text: z.string().max(MAX_TEXT_LENGTH, 'The message is too long').refine((t) => t.trim() !== '', 'Please write a message'),
     urgent: z.boolean(),
     answers: z.string().nullable(),
@@ -161,7 +185,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), states: collector.states(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
+      people: store.people(), states: collector.states(), running: collector.running(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

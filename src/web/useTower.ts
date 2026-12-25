@@ -11,6 +11,7 @@ export function applyEvent(state: TowerState, event: TowerEvent): TowerState {
       return { ...state, items: [...state.items.filter((i) => !gone.has(i.id)), ...event.items] }
     }
     case 'states': return { ...state, states: event.states }
+    case 'running': return { ...state, running: event.running }
     case 'warnings': return { ...state, warnings: event.warnings }
   }
 }

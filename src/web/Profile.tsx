@@ -55,6 +55,8 @@ export function Profile({ person, state, items, onClose, onSaved, onOnlyFrom }: 
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
+  const [error, setError] = useState<string | null>(null)
+  const remove = () => send('DELETE', `/api/people/${person.id}`).then(() => { onClose(); return onSaved() }).catch((e: Error) => setError(e.message))
   const { now, earlier } = profileOf(person.id, items, state)
   return (
     <aside className="profile" aria-label={`Profile of ${person.name}`}>
@@ -73,7 +75,9 @@ export function Profile({ person, state, items, onClose, onSaved, onOnlyFrom }: 
       <div className="profile-actions">
         <button type="button" className="button" onClick={() => onOnlyFrom(person.id)}>Show only messages from {person.name}</button>
         <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Change name or photo</button>
+        {person.added && <button type="button" className="quiet" onClick={() => void remove()}>Remove from EverTower</button>}
       </div>
+      {error && <p className="error" role="alert">{error}</p>}
       {editing && <EditPerson person={person} onSaved={onSaved} />}
       <h2>Earlier</h2>
       {earlier.length === 0 && <p className="role">Nothing yet.</p>}

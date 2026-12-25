@@ -33,8 +33,15 @@ describe('config', () => {
   it('refuses a person from an unknown repo', () => {
     expect(() => loadConfig(configFile({ ...valid, people: [{ ...people[0], repo: 'other' }] }))).toThrow(/other/)
   })
-  it('needs a worker and a liaison for every repo', () => {
-    expect(() => loadConfig(configFile({ ...valid, people: [people[0]] }))).toThrow(/ever-admin.*liaison/)
+  it('needs at least one person for every repo, in any role', () => {
+    expect(() => loadConfig(configFile({ ...valid, people: [] }))).toThrow(/ever-admin/)
+    const alone = { ...valid, repos: [{ name: 'book', path: '../book' }], people: [{ id: 'w', repo: 'book', role: 'writer', name: 'W', photo: '/w.jpg' }] }
+    expect(loadConfig(configFile(alone)).people[0]!.role).toBe('writer')
+  })
+  it('refuses two people it could not tell apart', () => {
+    const second = { ...people[0]!, id: 'aw2', name: 'C' }
+    expect(() => loadConfig(configFile({ ...valid, people: [...people, second] }))).toThrow(/A and C/)
+    expect(loadConfig(configFile({ ...valid, people: [...people, { ...second, agent: 'reviewer' }] })).people).toHaveLength(3)
   })
   it('knows people who work in pi, without a repo of their own', () => {
     const max = { id: 'max', repo: 'eversoft', role: 'worker', name: 'M', photo: '/m.jpg' }
@@ -50,5 +57,7 @@ describe('config', () => {
     expect(repoForPath(c, '/x/ever-admin')?.name).toBe('ever-admin')
     expect(repoForPath(c, '/x/ever-admin/.claude/worktrees/spec-1')?.name).toBe('ever-admin')
     expect(repoForPath(c, '/x/ever-admin-ui')).toBeNull()
+    const nested = { ...c, repos: [{ name: 'x', path: '/x', exact: true as const }, ...c.repos] }
+    expect(['/x', '/x/ever-admin/docs', '/x/other', '/x/.claude/worktrees/a'].map((p) => repoForPath(nested, p)?.name)).toEqual(['x', 'ever-admin', undefined, 'x'])
   })
 })

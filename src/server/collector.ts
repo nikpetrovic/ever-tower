@@ -1,14 +1,17 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { Console, Person, PersonState, TowerEvent } from '../shared/types.ts'
+import type { Console, Person, PersonState, RunningAgent, TowerEvent } from '../shared/types.ts'
 import { repoForPath } from './config.ts'
 import type { Config, RepoConfig } from './config.ts'
 import { compareInbox } from './inbox.ts'
+import { HELPER_NAME } from './courier.ts'
 import { createJoiner } from './join.ts'
 import { parsePiLines, piFolderName, sessionIdOf } from './pi.ts'
 import type { PiSession } from './piLink.ts'
+import type { Found } from './roster.ts'
 import { combineStatus, parseAgents } from './status.ts'
+import type { AgentSession } from './status.ts'
 import type { Store } from './store.ts'
 import { readNewLines } from './tail.ts'
 import { parseLine } from './transcript.ts'
@@ -25,19 +28,24 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 const folderName = (path: string) => path.replace(/[^a-zA-Z0-9]/g, '-')
 
 export function createCollector({ config, store, listAgents, listPi = async () => [] }: Deps) {
-  const joiner = createJoiner(store, config)
+  const joiner = createJoiner(store)
   const listeners = new Set<(e: TowerEvent) => void>()
   const projectsDir = join(config.claudeDir, 'projects')
-  const folders = config.repos.map((r) => folderName(r.path))
+  const isOwnFolder = (dir: string) => store.config().repos.some((r) => dir === folderName(r.path))
+  /** Worktrees and subfolders start with the repo's name; the session's own folder decides later whose it is. */
+  const mayBelong = (dir: string) => store.config().repos.some((r) => dir === folderName(r.path) || dir.startsWith(`${folderName(r.path)}-${r.exact ? '-claude-worktrees-' : ''}`))
 
-  let states: PersonState[] = config.people.map((p) => ({ personId: p.id, status: 'offline', sessions: [] }))
+  /** What was open at the last look. */
+  let open: { agents: AgentSession[]; inPi: PiSession[] } = { agents: [], inPi: [] }
+  let states: PersonState[] = []
+  let running: RunningAgent[] = []
   /** Transcripts of other projects whose folder name only starts like one of ours. */
   const foreign = new Set<string>()
   const troubles = new Map<string, string>()
   let unreadable = 0
   let lastWarnings: string[] = []
   let timers: NodeJS.Timeout[] = []
-  let running = false
+  let isStarted = false
 
   const emit = (e: TowerEvent) => listeners.forEach((fn) => fn(e))
   const warnings = () => [
@@ -61,8 +69,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
   }
 
   const transcripts = (): string[] => readdirSync(projectsDir)
-    // Worktrees and subfolders start with the repo's name; the session's own folder decides later whose it is.
-    .filter((dir) => folders.some((f) => dir === f || dir.startsWith(`${f}-`)))
+    .filter(mayBelong)
     .flatMap((dir) => readdirSync(join(projectsDir, dir)).filter((f) => f.endsWith('.jsonl')).map((f) => join(projectsDir, dir, f)))
 
   const readTranscript = (file: string) => {
@@ -72,10 +79,10 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     if (from && from.offset === size && from.inode === ino) return
     const { lines, position } = readNewLines(file, from)
     const parsed = lines.map(parseLine)
-    if (!from && !folders.includes(basename(dirname(file)))) {
+    if (!from && !isOwnFolder(basename(dirname(file)))) {
       const cwd = parsed.flatMap((p) => p.events).find((e) => e.type === 'session' && e.cwd !== undefined)
       if (cwd?.type !== 'session') return // Not known yet whose it is: look again next time.
-      if (!repoForPath(config, cwd.cwd!)) {
+      if (!repoForPath(store.config(), cwd.cwd!)) {
         foreign.add(file)
         return
       }
@@ -106,8 +113,9 @@ export function createCollector({ config, store, listAgents, listPi = async () =
   }
 
   const readPi = () => {
-    for (const { path, person } of config.pi?.people ?? []) {
-      const dir = join(config.pi!.dir, 'agent/sessions', piFolderName(path))
+    const { pi } = store.config()
+    for (const { path, person } of pi?.people ?? []) {
+      const dir = join(pi!.dir, 'agent/sessions', piFolderName(path))
       // The folder appears with the first session.
       if (!statSync(dir, { throwIfNoEntry: false })) continue
       for (const name of readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) guarded(join(dir, name), `Can't read ${name}`, () => readPiFile(join(dir, name), person))
@@ -116,12 +124,41 @@ export function createCollector({ config, store, listAgents, listPi = async () =
 
   /** Sessions are chosen by name, so every open one needs its own. */
   const piConsoles = (sessions: PiSession[], person: Person): Console[] => {
-    const paths = config.pi?.people.filter((p) => p.person === person.id).map((p) => p.path) ?? []
+    const paths = store.config().pi?.people.filter((p) => p.person === person.id).map((p) => p.path) ?? []
     const own = sessions.filter((s) => paths.includes(s.cwd)).map((s) => ({ ...s, name: s.name ?? `${person.repo} ${person.role}` }))
     const isRepeated = (name: string) => own.filter((s) => s.name === name).length > 1
     return own.map(({ sessionId, name, busy }) => ({
       name: isRepeated(name) ? `${name} (${sessionId.slice(-4)})` : name, status: busy ? 'working' : 'idle', attachId: null, sessionId,
     }))
+  }
+
+  const stateOf = (p: Person): PersonState => {
+    const own = p.tool === 'pi' ? piConsoles(open.inPi, p) : open.agents.filter((s) => s.status !== 'offline' && joiner.personForSession(s.sessionId) === p.id)
+    const consoles = own.map(({ name, status, attachId, sessionId }) => ({ name, status, attachId, sessionId }))
+    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles }
+  }
+  /** Open sessions that belong to nobody. One without a transcript yet may still turn out to be of someone in its project. */
+  const findRunning = (): RunningAgent[] => {
+    const all = store.config()
+    const isOfSomeone = (s: AgentSession) => joiner.personForSession(s.sessionId) !== null || (!joiner.isKnownSession(s.sessionId) && repoForPath(all, s.cwd!) !== null)
+    return [
+      ...open.agents.filter((s) => s.status !== 'offline' && s.cwd && s.name !== HELPER_NAME && !isOfSomeone(s))
+        .map(({ sessionId, name, cwd, status }) => ({ sessionId, name, project: basename(cwd!), path: cwd!, status })),
+      ...open.inPi.filter((s) => all.pi && !all.pi.people.some((p) => p.path === s.cwd))
+        .map((s): RunningAgent => ({ sessionId: s.sessionId, name: s.name ?? 'pi session', project: basename(s.cwd), path: s.cwd, status: s.busy ? 'working' : 'idle', tool: 'pi' })),
+    ]
+  }
+  const showStates = () => {
+    const nextStates = store.config().people.map(stateOf)
+    if (!isDeepStrictEqual(nextStates, states)) {
+      states = nextStates
+      emit({ type: 'states', states })
+    }
+    const nextRunning = findRunning()
+    if (!isDeepStrictEqual(nextRunning, running)) {
+      running = nextRunning
+      emit({ type: 'running', running })
+    }
   }
 
   const readInbox = (repo: RepoConfig) => {
@@ -157,7 +194,9 @@ export function createCollector({ config, store, listAgents, listPi = async () =
         for (const file of transcripts()) guarded(file, `Can't read ${basename(file)}`, () => readTranscript(file))
       })
       guarded('pi', "Can't read pi's sessions", readPi)
-      for (const repo of config.repos) guarded(`inbox ${repo.name}`, `Can't read the ${repo.name} inbox`, () => readInbox(repo))
+      const { repos, people } = store.config()
+      const withLiaison = repos.filter((r) => people.some((p) => p.tool !== 'pi' && p.repo === r.name && p.role === 'liaison'))
+      for (const repo of withLiaison) guarded(`inbox ${repo.name}`, `Can't read the ${repo.name} inbox`, () => readInbox(repo))
       showChanges()
       emitWarnings()
     },
@@ -166,26 +205,36 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       joiner.outgoingChanged()
       showChanges()
     },
+    /** Reads the transcripts of someone new, and forgets the messages of someone who was removed, at once. */
+    peopleChanged(): void {
+      foreign.clear()
+      joiner.outgoingChanged()
+      collector.tick()
+      showStates()
+    },
+    /** What is needed to add a running agent. Only now its transcript is opened, to see which agent it was started with. */
+    findSession(sessionId: string): Found | null {
+      const found = running.find((r) => r.sessionId === sessionId)
+      if (!found) return null
+      if (found.tool === 'pi') return { path: found.path, agent: null, tool: 'pi' }
+      const file = join(projectsDir, folderName(found.path), `${sessionId}.jsonl`)
+      const lines = statSync(file, { throwIfNoEntry: false }) ? readNewLines(file, null).lines : []
+      const agent = lines.filter((l) => l.includes('"agent-setting"')).flatMap((l) => parseLine(l).events).findLast((e) => e.type === 'session' && e.agent !== undefined)
+      return { path: found.path, agent: agent?.type === 'session' ? agent.agent! : null, tool: 'claude' }
+    },
     async refreshStates(): Promise<void> {
       try {
         const [agents, inPi] = await Promise.all([listAgents(), listPi()])
-        const sessions = parseAgents(agents).map((s) => ({ ...s, personId: joiner.personForSession(s.sessionId) }))
-        const next = config.people.map((p): PersonState => {
-          const own = p.tool === 'pi' ? piConsoles(inPi, p) : sessions.filter((s) => s.personId === p.id && s.status !== 'offline')
-          return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles: own.map(({ name, status, attachId, sessionId }) => ({ name, status, attachId, sessionId })) }
-        })
+        open = { agents: parseAgents(agents), inPi }
         troubles.delete('status')
-        if (!isDeepStrictEqual(next, states)) {
-          states = next
-          emit({ type: 'states', states })
-        }
+        showStates()
       } catch (error) {
         troubles.set('status', `Can't read the agents' status: ${reason(error)}`)
       }
       emitWarnings()
     },
     start(): void {
-      running = true
+      isStarted = true
       const repeat = (index: number, everyMs: number, work: () => void | Promise<void>) => {
         const next = async () => {
           try {
@@ -194,7 +243,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
             // One failed round must not end the program or stop later rounds.
             console.error(error)
           }
-          if (running) timers[index] = setTimeout(next, everyMs)
+          if (isStarted) timers[index] = setTimeout(next, everyMs)
         }
         void next()
       }
@@ -202,12 +251,14 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       repeat(1, STATUS_EVERY_MS, collector.refreshStates)
     },
     stop(): void {
-      running = false
+      isStarted = false
       timers.forEach(clearTimeout)
       timers = []
     },
     items: joiner.items,
-    states: () => states,
+    /** Nobody is running before the first look. */
+    states: () => (states.length > 0 ? states : store.config().people.map((p): PersonState => ({ personId: p.id, status: 'offline', sessions: [] }))),
+    running: () => running,
     warnings,
     subscribe(fn: (e: TowerEvent) => void): () => void {
       listeners.add(fn)

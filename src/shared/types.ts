@@ -1,14 +1,27 @@
-export type Role = 'worker' | 'liaison'
 /** "waiting" needs the user in its console. "standby" has stopped until someone writes to it, as a liaison does between messages. */
 export type Status = 'working' | 'waiting' | 'standby' | 'idle' | 'offline'
 
 export interface Person {
   id: string
   repo: string
-  role: Role
+  /** Any word. "liaison" also writes the notes in the project's inbox, and "worker" looks different. */
+  role: string
   name: string
   photo: string
   /** Missing for Claude Code. */
+  tool?: 'pi'
+  /** Added on the page, so it can be removed there. */
+  added?: true
+}
+
+/** An open session of nobody in EverTower. Nothing of its messages is known. */
+export interface RunningAgent {
+  sessionId: string
+  name: string
+  /** Name of its folder. */
+  project: string
+  path: string
+  status: Status
   tool?: 'pi'
 }
 
@@ -91,6 +104,7 @@ export interface TowerState {
   states: PersonState[]
   /** Address of the user's own picture. */
   yourPhoto: string | null
+  running: RunningAgent[]
   conversations: Conversation[]
   items: Item[]
   warnings: string[]
@@ -99,4 +113,5 @@ export interface TowerState {
 export type TowerEvent =
   | { type: 'items'; items: Item[]; removed: string[] }
   | { type: 'states'; states: PersonState[] }
+  | { type: 'running'; running: RunningAgent[] }
   | { type: 'warnings'; warnings: string[] }

@@ -12,7 +12,7 @@ let minute: number, change: (text: string) => void, states: () => (string | null
 beforeEach(() => {
   minute = 0
   const store = openStore(':memory:', testConfig)
-  const joiner = createJoiner(store, testConfig)
+  const joiner = createJoiner(store)
   change = (text) => {
     const before = store.inboxText('ever-news')
     compareInbox(before, text).forEach((n) => joiner.applyNote('ever-news', n, at(minute++), before === null))

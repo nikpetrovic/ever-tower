@@ -1,6 +1,6 @@
 # 023: Add running agents, and free roles
 
-**Status:** plan, waiting for the user's approval (EVRTWR-023-FEAT)
+**Status:** complete (EVRTWR-023-FEAT, 25 December 2026)
 
 ## Why
 
@@ -20,16 +20,18 @@ ALSO RUNNING (1)
 
 - **Also running:** every open Claude Code session whose project isn't in EverTower, and pi sessions with the add-on. Name, folder and status only: no messages are read before the user adds it.
 - **Add:** a small dialog with a suggested name, a role, and a photo. After "Add" the agent has a lane, a status and its closing replies, and gets messages. No restart.
+- **Notice:** a button such as "1 new agent" at the top, in every view, until the user has looked at that agent **[user]**. It opens "Agent details" with a name and a matching photo already chosen **[user]**.
 - **Remove:** in the person's profile. Messages that are already saved stay, and come back when the person is added again.
 
 ## Projects and roles
 
 - A project is a folder with **one or more participants**. No role is required.
 - **Role** is free text, such as worker, liaison, researcher, writer or reviewer. The known ones are suggested.
-- **Who is who:** each participant is recognised by the agent its session was started with (`claude --agent <name>`). One participant per project may be "everyone else", which is what a worker is today.
+- **Who is who:** each participant is recognised by the agent its session was started with (`claude --agent <name>`). One participant per project in the settings file may be "everyone else", which is what a worker is today. Someone added on the page without an agent gets only sessions without one, so that others in the project can be added later **[call]**.
+- An added project is its folder and its worktrees, not other projects below it **[call]**.
 - Notes in a liaison inbox are read only in projects that have a liaison. ever-admin and ever-news keep working exactly as now.
 - **Look:** the coloured line at the left edge stays the mark of a worker. Other roles look like a liaison **[call]**.
-- **Photos:** a choice of portraits, or the user's own. Workers are offered men only, liaisons men and women; name and photo must match **[user]**. For new roles the user decides.
+- **Photos:** a choice of portraits; the user's own can be set afterwards in the profile. Workers are offered men only, liaisons men and women; name and photo must match **[user]**. For new roles the user decides.
 
 ## Where it is kept
 

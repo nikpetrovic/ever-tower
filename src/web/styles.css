@@ -10,6 +10,7 @@
 .repo-1 { --tint: #fdf4f8; --worker-tint: #fbecf3; --name: #9c2f5d; }
 .repo-2 { --tint: #f4f5fd; --worker-tint: #eaedfb; --name: #3f479c; }
 .repo-3 { --tint: #f8f6ef; --worker-tint: #f2eee0; --name: #6b5620; }
+.repo-4 { --tint: #eff8fa; --worker-tint: #e3f2f6; --name: #1d6178; }
 .outside { --tint: #f4f5f7; --name: #43525f; }
 .worker { --tint: var(--worker-tint); }
 .update { --tint: #fff8e0; }
@@ -200,6 +201,7 @@ small.lane-row-text { display: -webkit-box; -webkit-box-orient: vertical; -webki
 .earlier time { color: var(--soft); font-size: 14px; }
 
 /* To you */
+.new-agents { padding: 4px 13px; border: 1px solid #4b8fc9; border-radius: 6px; background: #d3e6f7; color: #17517f; font-weight: 600; }
 .to-you-button { padding: 4px 13px; border: 1px solid var(--strong-line); border-radius: 6px; color: var(--soft); }
 .to-you-button[aria-pressed="true"] { background: var(--chosen); color: var(--ink); }
 .to-you-button.waiting { background: #ffedd6; border-color: #e07b00; color: var(--ink); font-weight: 600; }
@@ -270,6 +272,17 @@ input[type="text"] { width: 100%; padding: 7px 10px; border: 1px solid var(--str
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-top: 10px; }
 .choices button { display: flex; align-items: center; gap: 10px; padding: 8px; border: 2px solid var(--line); border-radius: 8px; }
 .choices button[aria-pressed="true"] { border-color: var(--ink); background: var(--panel); }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 12px 0 18px; }
+.facts dt { color: var(--soft); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts code { font-family: var(--console-font); font-size: .9em; }
+.portraits { display: flex; flex-wrap: wrap; gap: 10px; }
+.dialog .portraits label { position: relative; margin: 0; line-height: 0; cursor: pointer; }
+.portraits input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.portraits img { border-radius: 50%; }
+.portraits input:checked + img { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink); }
+.portraits input:focus-visible + img { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--focus); }
+.dialog .hint { margin-top: 14px; font-size: 14px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .actions button, .button { padding: 7px 14px; border-radius: 6px; background: var(--panel); text-align: center; }
 .actions .primary { background: var(--ink); color: #fff; font-weight: 600; }
