@@ -207,3 +207,27 @@ it('hides a message from an agent for good', () => {
   expect(joiner.flush().removed).toEqual([message!.id])
   expect(items()).toEqual([])
 })
+
+describe('an answer of only emoji', () => {
+  const closing = (text: string, min: number) => fx.closing(text, { sessionId: 'nl', cwd: '/x/ever-news', at: at(min) })
+  const joke = () => { add({ text: 'A joke' }); set('r1', { state: 'sent', reason: null, msgId: 'm1' }); feed(arrives('A joke', { msgId: 'm1', min: 1 })) }
+  it('is a reaction to the message its session has read last, however it was sent', () => {
+    joke()
+    feed(closing('😂', 2), agentWrites(HELPER, '👏', 3))
+    expect(items().slice(1).map((i) => [i.text, i.reactsTo, i.forYou])).toEqual([['😂', 'r1', null], ['👏', 'r1', null]])
+  })
+  it('belongs to nothing before the message was read, or after it was removed', () => {
+    feed(closing('😂', 0))
+    joke()
+    expect(items().find((i) => i.text === '😂')).not.toHaveProperty('reactsTo')
+    feed(closing('👏', 2))
+    store.removeOutgoing('r1', at(3))
+    joiner.outgoingChanged()
+    expect(items().find((i) => i.text === '👏')).not.toHaveProperty('reactsTo')
+  })
+  it('pairs a copy that arrived with an introduction', () => {
+    add({ intro: 'You are Nora' })
+    feed(arrives('Yes, do it\n\n---\nYou are Nora', { msgId: 'm1' }))
+    expect(items()).toMatchObject([{ text: 'Yes, do it', outgoing: { state: 'read' } }])
+  })
+})

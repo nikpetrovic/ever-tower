@@ -319,3 +319,8 @@ input:disabled { background: var(--panel); color: var(--soft); }
   .to-you { width: auto !important; max-width: none; height: 70vh; }
   .edge { display: none; }
 }
+
+.reactions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; padding: 0; list-style: none; }
+.reactions li { display: flex; align-items: center; gap: 5px; padding: 1px 9px 1px 7px; border: 1px solid #c9d6e2; border-radius: 999px; background: #fff; font-size: 13px; }
+.reactions span { font-size: 17px; }
+.edit-person textarea { width: 100%; font: inherit; resize: vertical; }

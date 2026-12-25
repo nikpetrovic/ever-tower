@@ -7,6 +7,7 @@ import type { Config } from './config.ts'
 import { memberFor } from './roster.ts'
 import { asksOf, needsApproval } from '../shared/asks.ts'
 import { sentText } from '../shared/broadcast.ts'
+import { isReaction } from '../shared/reactions.ts'
 import { isDone } from '../shared/labels.ts'
 import { parseInbox, start } from './inbox.ts'
 import { PI_AGENT } from './pi.ts'
@@ -135,6 +136,18 @@ function stillCounts({ closings }: Facts, replies: Map<ReceiptRow, OutgoingRow>)
 
 /** A message to everyone says nothing about what one agent has asked. */
 const isPersonal = (o: Pick<OutgoingRow, 'audience' | 'answers'>) => !o.audience || o.answers !== null
+
+/** An answer of only emoji belongs to the last message its session had read. */
+function withReactions(items: Item[], { sends }: Facts, replies: Map<ReceiptRow, OutgoingRow>): Item[] {
+  const sessionOf = new Map(sends.map((s) => [s.toolUseId, s.sessionId]))
+  const receipts = [...replies].filter(([, o]) => !o.removes).map(([r, o]) => ({ sessionId: r.sessionId, at: time(r.at), message: o }))
+  return items.map((i) => {
+    if (i.to?.type !== 'you' || i.from.type !== 'person' || !isReaction(i.text)) return i
+    const sessionId = i.sessionId ?? sessionOf.get(i.id)
+    const last = receipts.filter((r) => r.sessionId === sessionId && r.at <= time(i.at)).toSorted((a, b) => a.at - b.at).at(-1)?.message
+    return { ...i, forYou: null, ...(last && !last.removedAt && { reactsTo: last.id }) }
+  })
+}
 
 /** Marks who has written to the user since reading a message that everyone has to answer. */
 function withReplied(items: Item[], replies: Map<ReceiptRow, OutgoingRow>): Item[] {
@@ -290,7 +303,7 @@ export function createJoiner(store: Store) {
     const asides = store.asides()
     const hidden = store.hidden()
     const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
-    return withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d)], replies).filter((i) => !hidden.has(i.id)).map(putAside)
+    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {

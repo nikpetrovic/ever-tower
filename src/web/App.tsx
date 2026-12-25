@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { gather } from '../shared/broadcast.ts'
+import { attachReactions } from '../shared/reactions.ts'
 import { selectItems } from '../shared/select.ts'
 import type { Filters } from '../shared/select.ts'
 import type { Conversation, Item, RunningAgent, TowerState } from '../shared/types.ts'
@@ -46,7 +47,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [target, setTarget] = useState<string | null>(null)
   const [profileId, setProfileId] = useState<string | null>(null)
 
-  const { people, states, yourPhoto, conversations, items, warnings, running, roles } = state
+  const { people, states, yourPhoto, conversations, warnings, running, roles } = state
+  const items = useMemo(() => attachReactions(state.items), [state.items])
   const [showsRoles, setShowsRoles] = useState(false)
   const closeRoles = useCallback(() => setShowsRoles(false), [])
   // Kept as it was: the dialog stays open when the agent stops.

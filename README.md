@@ -76,6 +76,10 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 
 When an agent asks for an approval, a confirmation or an OK, its message in "To you" has the buttons **Yes** and **No**. A click sends the answer at once. Claude Code accepts an approval to merge, push or similar only in its console. Such a message has no answer buttons and says which console to go to.
 
+## Who is who
+
+With the first message to a session, EverTower tells the agent its name, its character and who its colleagues are. It repeats this once a day, and when the team or the agent's character changes. Agents react to jokes, welcomes and thanks in their own way; an answer of only emoji is shown as a reaction under your message. Change a character in the profile, under **Edit profile**. Write `@all` when everyone should join in.
+
 ## Removing messages
 
 **Remove** takes a message out of the history for good. When you remove your own message, the agents who got it are told to ignore it, or to finish it if they have already started. A message from an agent is only hidden here, and nobody is told. Nothing changes in the agents' own sessions.

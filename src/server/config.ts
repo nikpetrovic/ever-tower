@@ -39,7 +39,7 @@ const schema = z.object({
   claudeDir: text,
   dataDir: text,
   repos: z.array(z.object({ name: text, path: text, liaisonAgent: text.optional() })).min(1),
-  people: z.array(z.object({ id: text, repo: text, role: text, name: text, photo: text, agent: text.optional() })),
+  people: z.array(z.object({ id: text, repo: text, role: text, name: text, photo: text, character: text.optional(), agent: text.optional() })),
   pi: z.object({ dir: text, linkDir: text, people: z.array(z.object({ path: text, person: text })) }).optional(),
 })
 

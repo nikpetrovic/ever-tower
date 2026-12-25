@@ -22,7 +22,7 @@ const file = (id: string, folder = root) => {
 const write = (f: string, ...lines: string[]) => appendFileSync(f, lines.map((l) => `${l}\n`).join(''))
 const make = () => {
   const c = createCollector({ config, store, listAgents: async () => '[]', listPi: async () => sessions })
-  const send = vi.fn(async (_session: string, m: { id: string }) => ({ ok: true as const, msgId: m.id, exact: true }))
+  const send = vi.fn(async (_session: string, m: { id: string; text: string }) => ({ ok: true as const, msgId: m.id, exact: true }))
   const outbox = createOutbox({ store, courier: vi.fn(), pi: { send }, states: c.states, onChange: c.outgoingChanged })
   return { c, send, outbox }
 }
@@ -79,28 +79,28 @@ describe('people who work in pi', () => {
     expect(c.items()).toHaveLength(2)
   })
   it('keep their question open after a message to everyone', async () => {
-    const { c, outbox } = make()
+    const { c, outbox, send } = make()
     write(file('p1'), pi.header('p1', { cwd: root }), pi.answer('Which colour?', { at: at(-1) }))
     sessions = [{ sessionId: 'p1', cwd: root, name: 'Logo', busy: false }]
     c.tick()
     await c.refreshStates()
     await outbox.send({ id: 'a', to: [{ personId: 'max', session: 'Logo' }], text: 'Lunch', urgent: false, answers: null, audience: 'affected' })
-    write(file('p1'), pi.prompt('TO EVERYONE: reply only if this affects your work. Otherwise carry on and don’t reply.\nLunch', at(1)))
+    write(file('p1'), pi.prompt(send.mock.calls[0]![1].text, at(1)))
     c.tick()
     expect(c.items().map((i) => i.outgoing?.state ?? i.forYou)).toEqual(['open', 'read'])
   })
   it('read two equal messages one after the other', async () => {
-    const { c, outbox } = make()
+    const { c, outbox, send } = make()
     write(file('p1'), pi.header('p1', { cwd: root }))
     sessions = [{ sessionId: 'p1', cwd: root, name: 'Logo', busy: false }]
     c.tick()
     await c.refreshStates()
     for (const id of ['a', 'b']) await outbox.send({ id, to: [{ personId: 'max', session: 'Logo' }], text: 'Yes', urgent: false, answers: null })
-    write(file('p1'), pi.prompt('Yes', at(1)))
+    write(file('p1'), pi.prompt(send.mock.calls[0]![1].text, at(1)))
     c.tick()
     const states = () => c.items().map((i) => i.outgoing?.state)
     expect(states()).toEqual(['read', 'sent'])
-    write(file('p1'), pi.prompt('Yes', at(2)))
+    write(file('p1'), pi.prompt(send.mock.calls[1]![1].text, at(2)))
     c.tick()
     expect(states()).toEqual(['read', 'read'])
   })

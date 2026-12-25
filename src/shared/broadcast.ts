@@ -6,9 +6,9 @@ const FIRST_LINE: Record<NonNullable<Outgoing['audience']>, string> = {
   affected: 'TO EVERYONE: reply only if this affects your work. Otherwise carry on and don’t reply.',
 }
 
-/** What is really sent: agents recognise an urgent message, and one to everyone, by its first lines. */
-export const sentText = ({ text, urgent, audience }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string }): string =>
-  [urgent && 'URGENT', audience && FIRST_LINE[audience], text].filter((line) => line !== false && line !== undefined).join('\n')
+/** What is really sent: agents recognise an urgent message, and one to everyone, by its first lines. An introduction comes last. */
+export const sentText = ({ text, urgent, audience, intro }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string; intro?: string }): string =>
+  [urgent && 'URGENT', audience && FIRST_LINE[audience], text, intro && `\n---\n${intro}`].filter((line) => line !== false && line !== undefined && line !== '').join('\n')
 
 const REMOVED_LENGTH = 400
 

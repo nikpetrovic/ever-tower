@@ -8,6 +8,8 @@ export interface Person {
   role: string
   name: string
   photo: string
+  /** How they talk when it isn't about work. */
+  character?: string
   /** Missing for Claude Code. */
   tool?: 'pi'
   /** Added on the page, so it can be removed there. */
@@ -46,6 +48,7 @@ export interface Outgoing {
   replied?: boolean
 }
 
+export interface Reaction { personId: string; emoji: string }
 export interface Item {
   id: string
   /** "closing" is the last text of an agent's turn, written in its console. */
@@ -75,6 +78,10 @@ export interface Item {
   outgoing: Outgoing | null
   /** Only on the page: a message to everyone stands for the copies its receivers got. */
   copies?: Item[]
+  /** Set for an answer of only emoji: the user's message it belongs to. */
+  reactsTo?: string
+  /** Only on the page: what agents answered with only emoji. */
+  reactions?: Reaction[]
 }
 
 export interface Conversation {

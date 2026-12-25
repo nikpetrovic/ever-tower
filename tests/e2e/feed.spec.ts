@@ -436,3 +436,19 @@ test('shows an agent that works in pi, and passes an answer on to it', async ({ 
     pi.kill()
   }
 })
+
+test('introduces agents to themselves, and shows their reactions at the message', async ({ page }) => {
+  await page.goto(`http://localhost:${port}`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  await expect(page.locator('.sidebar .dot.working')).toHaveCount(1)
+  await panel.getByRole('combobox', { name: 'Message' }).fill('@all A joke for @Nora L News')
+  await panel.getByRole('button', { name: 'Send', exact: true }).click()
+  const joke = panel.locator('.note.mine', { hasText: 'A joke' })
+  await expect(joke).toContainText('Read by 2 of 2', { timeout: 8000 })
+  const saved = readFileSync(join(root, '.claude/projects', repo('ever-admin').replace(/[^a-zA-Z0-9]/g, '-'), 'al.jsonl'), 'utf8')
+  expect(saved).toContain('You are Robin L Admin')
+  await expect(page.getByText('You are Robin L Admin')).toHaveCount(0)
+  append('ever-admin', 'al', fx.closing('😂', { sessionId: 'al', cwd: repo('ever-admin'), at: new Date().toISOString() }))
+  await expect(joke.getByLabel('Reactions')).toHaveText('😂 Robin', LIVE)
+  await expect(joke).toContainText('No reply yet: Nora L News')
+})
