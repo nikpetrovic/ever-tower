@@ -11,6 +11,13 @@ describe('messages to everyone', () => {
     expect(line('affected')).toEqual(['TO EVERYONE: reply only if this affects your work. Otherwise carry on and don’t reply.', 'Hi'])
     expect(line('all', true)[0]).toBe('URGENT')
   })
+  it('are gathered for several tagged agents only when asked, and never for one', () => {
+    const tagged = ['news-liaison', 'news-worker'].map((to) => ({ ...reply(to, 'Hi'), id: `b:${to}` }))
+    const single = { ...reply('news-worker', 'Hi'), id: 'c:news-worker' }
+    expect(gather([...tagged, single]).map((i) => i.id)).toEqual(['b:news-liaison', 'b:news-worker', 'c:news-worker'])
+    const shown = gather([...tagged, single], { tagged: true })
+    expect(shown.map((i) => [i.id, i.copies?.length])).toEqual([['b', 2], ['c:news-worker', undefined]])
+  })
   it('are one message with its copies, in the place of the first', () => {
     const [one, two, three] = [item({ text: 'One' }), item({ text: 'Two' }), reply('news-worker', 'Three')]
     const shown = gather([one, copy('news-liaison'), two, copy('news-worker'), three])

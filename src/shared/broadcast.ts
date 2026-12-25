@@ -21,15 +21,16 @@ export const removalText = (text: string): string => [
 
 /** Every agent gets its own copy, named after the message and the agent. */
 const messageId = ({ id, outgoing, to }: Item): string | null =>
-  outgoing?.audience && to?.type === 'person' && id.endsWith(`:${to.personId}`) ? id.slice(0, -to.personId.length - 1) : null
+  outgoing && to?.type === 'person' && id.endsWith(`:${to.personId}`) ? id.slice(0, -to.personId.length - 1) : null
 
-/** Shows a message to everyone once, in the place of its first copy. */
-export function gather(items: Item[]): Item[] {
+/** Shows a message to everyone once, in the place of its first copy. With "tagged" also one to several tagged agents. */
+export function gather(items: Item[], { tagged = false } = {}): Item[] {
   const copies = Map.groupBy(items, messageId)
   return items.flatMap((item): Item[] => {
     const id = messageId(item)
     if (id === null) return [item]
     const own = copies.get(id)!
+    if (!item.outgoing?.audience && (!tagged || own.length === 1)) return [item]
     return own[0] === item ? [{ ...item, id, copies: own }] : []
   })
 }
