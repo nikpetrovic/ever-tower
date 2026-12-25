@@ -190,12 +190,35 @@ describe('the lanes on the page', () => {
     expect(heads()).toEqual(['Alex W Admin', 'Sam W News', 'Others (2)'])
     expect(rows('Others (2)')).toEqual(['Others (2)', 'Offline', 'Robin L Admin, Nora L News'])
   })
-  it('says how to add someone when nobody is in "Others"', async () => {
-    show()
+  it('never shows "Others" without anyone, also when everyone is online', async () => {
+    const at = (n: number) => new Date(Date.UTC(2026, 0, 2, 10, n)).toISOString()
+    const items = ['news-liaison', 'admin-worker', 'admin-liaison', 'news-worker'].map((from, n) => update(from, `From ${from}`, at(n)))
+    show({ items })
     await click(/^Choose lanes/)
     await userEvent.click(screen.getByRole('checkbox', { name: /Others/ }))
     await click('Done')
-    expect(rows('Others (0)')[2]).toBe('Nobody yet. Click to add agents.')
+    // The one who has been quiet for the longest time.
+    expect(heads()).toEqual(['Alex W Admin', 'Robin L Admin', 'Sam W News', 'Others (1)'])
+    await click('Remove Others from the lanes')
+    await click('Show Others')
+    expect(heads()).toEqual(['Alex W Admin', 'Robin L Admin', 'Sam W News', 'Others (1)'])
+  })
+  it('repairs an empty "Others" that the browser remembers', () => {
+    localStorage.setItem('lanes:everything', JSON.stringify({ lanes: everyone.map((p) => p.id), others: true }))
+    show()
+    expect(heads()).toHaveLength(4)
+    expect(heads().at(-1)).toBe('Others (1)')
+  })
+  it('names everyone without a lane, and gives everyone one again', async () => {
+    show()
+    await click('Remove Robin L Admin from the lanes')
+    await click('Remove Nora L News from the lanes')
+    await click('Remove Others from the lanes')
+    expect(screen.getByText(/Not shown: Robin L Admin, Nora L News\./)).toBeTruthy()
+    await click('Give everyone a lane')
+    expect(heads()).toEqual(everyone.map((p) => p.name))
+    expect(screen.queryByText(/Not shown/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Give everyone a lane' })).toBeNull()
   })
   it('jumps to the latest message of "Others"', async () => {
     const at = (n: number) => new Date(Date.UTC(2026, 0, 2, 10, n)).toISOString()

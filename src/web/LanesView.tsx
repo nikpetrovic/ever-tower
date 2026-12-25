@@ -1,10 +1,11 @@
-import { useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { formatTime } from '../shared/profile.ts'
 import type { Item, Person } from '../shared/types.ts'
 import { LaneDialog } from './LaneDialog.tsx'
 import { LaneHead, OthersHead } from './LaneHeads.tsx'
-import { hasLane, laneSpan, parseChoice, moveLane, planLanes, toggleLane, toggleOthers, toOthers } from './lanes.ts'
+import { hasLane, laneSpan, parseChoice, moveLane, planLanes, quietOnes, toggleLane, toggleOthers, toOthers } from './lanes.ts'
 import type { LaneChoice, LaneOrder } from './lanes.ts'
+import { LatestInLane } from './LatestInLane.tsx'
 import { Time, useItemClass, Who } from './Message.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
@@ -26,7 +27,7 @@ function Hop({ item, order, repos }: { item: Item; order: LaneOrder; repos: stri
   return (
     <div className="lane-row">
       {rails.map((id, i) => <i key={id} className="rail" style={{ gridColumn: i + 1 }} />)}
-      <article className={`hop ${useItemClass(item, repos)}`} style={{ gridColumn: `${from + 1} / ${to + 2}` }}>
+      <article data-others={(order.others && to === order.ids.length) || undefined} className={`hop ${useItemClass(item, repos)}`} style={{ gridColumn: `${from + 1} / ${to + 2}` }}>
         <div className="hop-head"><Who item={item} /><Time item={item} /></div>
         {arrow && <div className={`arrow ${arrow}`} />}
         <MessageBody item={item} actions={item.outgoing && <RemoveMessage item={item} />} />
@@ -60,8 +61,9 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
   /** Its messages may be far above the end, and the lane would look empty. */
   const [target, setTarget] = useState<string | null>(null)
   const clearTarget = useCallback(() => setTarget(null), [])
+  const quiet = () => quietOnes(people, people.map((p) => p.id).filter((id) => activityOf(id, states).status === 'offline'), items)
   const switchOthers = () => {
-    const next = toggleOthers(people, choice, people.map((p) => p.id).filter((id) => activityOf(id, states).status === 'offline'))
+    const next = toggleOthers(people, choice, quiet())
     const wanted = planLanes(people, next)
     const latest = wanted.others ? latestInOthers(items, { ids: wanted.shown.map((p) => p.id), others: true }) : undefined
     // The last message of all is in sight anyway.
@@ -70,6 +72,11 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
   }
 
   const save = (next: LaneChoice | null) => setStored(next ? JSON.stringify(next) : '')
+  // An older choice, or someone who has left EverTower, can leave it without anyone.
+  const isDeserted = others && rest.length === 0 && people.length > 1
+  useLayoutEffect(() => {
+    if (isDeserted) save(toggleOthers(people, choice && { ...choice, others: false }, quiet()))
+  }, [isDeserted])
   const remove = (next: LaneChoice | null) => {
     save(next)
     // The pressed button is gone afterwards.
@@ -92,7 +99,7 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
     <div className="lane-heads">
       {shown.map((p, i) => <LaneHead key={p.id} person={p} box={boxFor(p.id, i)} onStep={shown.length > 1 ? (by) => move(p.id, i + by) : undefined}
         onRemove={shown.length > 1 ? () => remove(toggleLane(people, choice, p.id)) : undefined} />)}
-      {others && <OthersHead people={rest} onChoose={openDialog} onRemove={() => remove(switchOthers())} />}
+      {others && <OthersHead people={rest} onChoose={openDialog} onRemove={() => remove(switchOthers())}><LatestInLane item={latest ?? null} time={latest ? when(latest) : ''} items={visible} onShow={setTarget} /></OthersHead>}
     </div>
   )
   return (
@@ -100,7 +107,8 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
       <div className="lane-bar">
         <button ref={chooseButton} type="button" className="quiet" onClick={openDialog}>Choose lanes ({shown.length} of {people.length}{others && ' + Others'})</button>
         {latest && <button type="button" className="quiet" title="Go to this message" onClick={() => setTarget(latest.id)}>Latest in Others: {when(latest)}</button>}
-        {hidden > 0 && <p role="status">{hidden} {hidden === 1 ? 'message is' : 'messages are'} hidden. <button type="button" className="quiet" onClick={() => remove(switchOthers())}>Show Others</button></p>}
+        {!others && rest.length > 0 && <p role="status">Not shown: {rest.map((p) => p.name).join(', ')}. {hidden > 0 && `${hidden} ${hidden === 1 ? 'message is' : 'messages are'} hidden. `}<button type="button" className="quiet" onClick={() => remove(switchOthers())}>Show Others</button></p>}
+        {rest.length > 0 && <button type="button" className="quiet" onClick={() => remove(rest.reduce((c, p) => toggleLane(people, c, p.id), choice))}>Give everyone a lane</button>}
         <p role="status" className="only-heard">{moved}</p>
       </div>
       {/* Hiding messages starts the list again, so that old ones don't count as new when they come back. */}

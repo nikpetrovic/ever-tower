@@ -236,8 +236,12 @@ test('makes room by moving agents to "Others", and remembers it', async ({ page 
   await page.getByRole('button', { name: 'Done' }).click()
   for (let n = 1; n < 8; n++) says('ever-news', `News ${n}.`, n)
   await expect(page.locator('main .hop', { hasText: 'News 7.' })).toBeInViewport(LIVE)
-  await page.getByRole('button', { name: /^Latest in Others/ }).click()
+  // Until then the lane shows it at its top instead of looking empty.
+  const latest = page.locator('.lane-latest')
+  await expect(latest).toContainText('Only in Others.')
+  await latest.click()
   await expect(page.locator('main .target article')).toBeInViewport({ ratio: 0.9 })
+  await expect(latest).toBeHidden()
 
   await page.getByRole('button', { name: 'Remove Sam W News from the lanes' }).click()
 
