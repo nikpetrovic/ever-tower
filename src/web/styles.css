@@ -50,6 +50,10 @@ small { display: block; color: var(--soft); font-size: 13px; line-height: 1.3; }
 .dot.waiting { background: #e39a08; }
 .dot.standby { background: #4b8fc9; }
 .working-in { display: block; margin-top: 3px; }
+.status, .dot, .lane-flash { --glow: #8a9ba8; }
+.working { --glow: #27a04c; }
+.waiting { --glow: #e07b00; }
+.standby { --glow: #4b8fc9; }
 .status { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px 0 7px; border-radius: 10px; background: #e3e9ee; color: #43525f; font-size: 13px; font-weight: 600; line-height: 1.55; }
 .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #8a9ba8; }
 .status.working { background: #cdebd3; color: #1c5e30; }
@@ -143,7 +147,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lane-bar p { color: var(--soft); }
 .lane-heads, .lane-row { display: grid; grid-template-columns: repeat(var(--lanes), minmax(210px, 1fr)); min-width: calc(var(--lanes) * 210px + 28px); padding: 0 14px; }
 .lane-heads { position: sticky; top: 0; z-index: 2; background: #fff; }
-.lane { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 12px 6px 6px; }
+.lane { position: relative; isolation: isolate; display: flex; align-items: flex-start; gap: 8px; padding: 12px 6px 6px; }
 .lane b { font-weight: 600; }
 .lane .person { align-self: center; }
 .lane > .person, .lane-faces { margin-top: 10px; align-self: flex-start; }
@@ -160,9 +164,11 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lane.drop-after::before { left: auto; right: -2px; }
 .only-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lane:has(.remove-lane) b { margin-right: 28px; }
+/* Lights up for a moment when the status changes. */
+.lane-flash { position: absolute; inset: 4px 2px 2px; z-index: -1; border-radius: 8px; background: var(--glow); opacity: 0; pointer-events: none; }
 .lane-text { flex: 1; min-width: 0; display: grid; grid-template-rows: 23px 22px 36px; }
 .lane-row-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-div.lane-row-text { display: flex; align-items: center; }
+div.lane-row-text { display: flex; align-items: center; overflow: visible; }
 /* Always room for two lines, so that a longer description doesn't move anything. */
 small.lane-row-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 18px; }
 .rail { grid-row: 1; margin-left: 27px; border-left: 1px solid var(--strong-line); }
@@ -234,8 +240,15 @@ blockquote { max-height: 30vh; margin: 14px 0; padding: 10px 14px; overflow: aut
 /* Movement, only for people who haven't turned it off in their system settings */
 @media (prefers-reduced-motion: no-preference) {
   .scroll.smooth { scroll-behavior: smooth; }
-  .dot.working, .status.working::before { animation: working 1.6s ease-out infinite; }
-  @keyframes working { from { box-shadow: 0 0 0 0 #27a04c99; } 70%, to { box-shadow: 0 0 0 7px #27a04c00; } }
+  .dot.working, .status.working::before, .status.waiting::before { animation: glow 1.6s ease-out infinite; }
+  @keyframes glow { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--glow) 60%, transparent); } 70%, to { box-shadow: 0 0 0 7px transparent; } }
+  .status.changed { animation: pop .5s ease-out, ring .8s ease-out 3; }
+  .dot.changed { animation: pop .5s ease-out, ring .8s ease-out 3; }
+  .dot.working.changed { animation: pop .5s ease-out, glow 1.6s ease-out infinite; }
+  .lane-flash { animation: light-up 2.6s ease-out; }
+  @keyframes pop { from { transform: scale(.6); } 55% { transform: scale(1.22); } }
+  @keyframes ring { from { box-shadow: 0 0 0 0 var(--glow); } to { box-shadow: 0 0 0 10px transparent; } }
+  @keyframes light-up { from { opacity: 0; } 12%, 45% { opacity: .3; } to { opacity: 0; } }
   .arriving { animation: arrive .22s ease-out; }
   @keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
 }
