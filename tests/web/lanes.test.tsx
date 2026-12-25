@@ -172,6 +172,17 @@ describe('the lanes on the page', () => {
     expect(screen.getAllByRole('article')).toHaveLength(3)
     expect(screen.queryByText(/hidden/)).toBeNull()
   })
+  it('goes to the latest message of "Others" when that lane is opened again', async () => {
+    const at = (n: number) => new Date(Date.UTC(2026, 0, 2, 10, n)).toISOString()
+    const old = { ...update('news-worker', 'Old one of Sam'), id: 'old', at: at(1) }
+    show({ items: [old, ...Array.from({ length: 5 }, (_, n) => ({ ...update('admin-worker', `New ${n}`), id: `n${n}`, at: at(n + 2) }))] })
+    await click('Remove Sam W News from the lanes')
+    const marked = () => document.querySelector('main .target')?.textContent
+    expect(marked()).toBeUndefined()
+    await click('Remove Others from the lanes')
+    await click('Show Others')
+    expect(marked()).toContain('Old one of Sam')
+  })
   it('shows in the head of "Others" who works, how many there are, and keeps the three rows', async () => {
     const at = (personId: string, status: 'working' | 'idle') => ({ personId, status, sessions: ['S'], consoles: [{ name: 'S', status, attachId: null }] })
     show({ states: [at('admin-worker', 'working'), at('news-worker', 'idle')] })

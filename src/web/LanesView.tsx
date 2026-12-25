@@ -46,6 +46,19 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
   const visible = useMemo(() => items.filter((i) => hasLane(i, order)), [items, order])
   const hidden = items.length - visible.length
 
+  /** Its messages may be far above the end, and the lane would look empty. */
+  const [target, setTarget] = useState<string | null>(null)
+  const clearTarget = useCallback(() => setTarget(null), [])
+  const switchOthers = () => {
+    const next = toggleOthers(people, choice)
+    const wanted = planLanes(people, next)
+    const wantedOrder = { ids: wanted.shown.map((p) => p.id), others: wanted.others }
+    const latest = wanted.others ? items.findLast((i) => hasLane(i, wantedOrder) && laneSpan(i, wantedOrder).to === wanted.shown.length) : undefined
+    // The last message of all is in sight anyway.
+    if (latest && latest !== items.at(-1)) setTarget(latest.id)
+    return next
+  }
+
   const save = (next: LaneChoice | null) => setStored(next ? JSON.stringify(next) : '')
   const remove = (next: LaneChoice | null) => {
     save(next)
@@ -69,19 +82,19 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
     <div className="lane-heads">
       {shown.map((p, i) => <LaneHead key={p.id} person={p} box={boxFor(p.id, i)} onStep={shown.length > 1 ? (by) => move(p.id, i + by) : undefined}
         onRemove={shown.length > 1 ? () => remove(toggleLane(people, choice, p.id)) : undefined} />)}
-      {others && <OthersHead people={rest} onChoose={openDialog} onRemove={() => remove(toggleOthers(people, choice))} />}
+      {others && <OthersHead people={rest} onChoose={openDialog} onRemove={() => remove(switchOthers())} />}
     </div>
   )
   return (
     <div className="lanes" style={{ '--lanes': shown.length + Number(others) } as React.CSSProperties}>
       <div className="lane-bar">
         <button ref={chooseButton} type="button" className="quiet" onClick={openDialog}>Choose lanes ({shown.length} of {people.length}{others && ' + Others'})</button>
-        {hidden > 0 && <p role="status">{hidden} {hidden === 1 ? 'message is' : 'messages are'} hidden. <button type="button" className="quiet" onClick={() => remove(toggleOthers(people, choice))}>Show Others</button></p>}
+        {hidden > 0 && <p role="status">{hidden} {hidden === 1 ? 'message is' : 'messages are'} hidden. <button type="button" className="quiet" onClick={() => remove(switchOthers())}>Show Others</button></p>}
         <p role="status" className="only-heard">{moved}</p>
       </div>
       {/* Hiding messages starts the list again, so that old ones don't count as new when they come back. */}
-      <MessageList key={others || rest.length === 0 ? 'all' : order.ids.toSorted().join()} items={visible} header={heads} render={(item) => <Hop item={item} order={order} repos={repos} />} />
-      {choosing && <LaneDialog people={people} plan={plan} onToggle={(id) => save(toggleLane(people, choice, id))} onToggleOthers={() => save(toggleOthers(people, choice))} onClose={closeDialog} />}
+      <MessageList key={others || rest.length === 0 ? 'all' : order.ids.toSorted().join()} items={visible} header={heads} target={target} onTargetShown={clearTarget} render={(item) => <Hop item={item} order={order} repos={repos} />} />
+      {choosing && <LaneDialog people={people} plan={plan} onToggle={(id) => save(toggleLane(people, choice, id))} onToggleOthers={() => save(switchOthers())} onClose={closeDialog} />}
     </div>
   )
 }

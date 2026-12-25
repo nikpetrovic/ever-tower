@@ -329,3 +329,5 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .reactions li { display: flex; align-items: center; gap: 5px; padding: 1px 9px 1px 7px; border: 1px solid #c9d6e2; border-radius: 999px; background: #fff; font-size: 13px; }
 .reactions span { font-size: 17px; }
 .edit-person textarea { width: 100%; font: inherit; resize: vertical; }
+.last-sent { flex: none; padding: 7px 16px 7px 20px; border-top: 1px solid var(--line); background: #eef3fb; font-size: 14.5px; overflow-wrap: anywhere; }
+.last-sent .text { display: inline; }
