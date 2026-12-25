@@ -336,3 +336,6 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .lane-choice .views { flex: none; }
 .lane-choice .views button:disabled { opacity: 0.45; }
 .receivers .asleep { width: 100%; margin: 0; font-weight: 400; }
+.lane-latest { position: absolute; top: calc(100% + 8px); left: 6px; right: 6px; display: block; padding: 8px 10px; border: 1px dashed var(--strong-line); border-radius: 8px; background: #fff; text-align: left; font-size: 14.5px; line-height: 1.4; overflow-wrap: anywhere; cursor: pointer; }
+.lane-latest b { display: block; margin: 0; }
+.lane-latest:hover { background: var(--panel); }

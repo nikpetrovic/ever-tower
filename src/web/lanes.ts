@@ -53,13 +53,21 @@ export function toOthers(people: Person[], choice: LaneChoice | null, id: string
   return lanes.length === 0 ? choice : choose(people, lanes, true)
 }
 
-/** With a lane for everyone, "Others" would open empty, so the offline agents go there. */
-export function toggleOthers(people: Person[], choice: LaneChoice | null, offline: string[] = []): LaneChoice | null {
+/** With a lane for everyone, "Others" would open empty, so the quiet agents go there. */
+export function toggleOthers(people: Person[], choice: LaneChoice | null, quiet: string[] = []): LaneChoice | null {
   const { shown, rest, others } = planLanes(people, choice)
   const ids = shown.map((p) => p.id)
   if (others || rest.length > 0) return choose(people, ids, !others)
-  const online = ids.filter((id) => !offline.includes(id))
+  const online = ids.filter((id) => !quiet.includes(id))
   return choose(people, online.length > 0 ? online : ids.slice(0, 1), true)
+}
+
+/** Who goes to "Others" when nobody is there: everyone offline, or else the one who has been silent for the longest time. */
+export function quietOnes(people: Person[], offline: string[], items: Item[]): string[] {
+  if (offline.length > 0) return offline
+  const lastOf = (id: string) => items.findLastIndex((i) => [i.from, i.to].some((p) => p?.type === 'person' && p.personId === id))
+  const quietest = people.toSorted((a, b) => lastOf(a.id) - lastOf(b.id))[0]
+  return quietest ? [quietest.id] : []
 }
 
 /** Moves a lane to another place among the lanes; "Others" always stays last. */

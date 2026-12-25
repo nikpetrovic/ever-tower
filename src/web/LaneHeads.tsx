@@ -47,7 +47,7 @@ export function LaneHead({ person, onRemove, onStep, box }: LaneHeadProps) {
 }
 
 /** Everyone without a lane: the most interesting status, and all names, beginning with those who have it. */
-export function OthersHead({ people, onChoose, onRemove }: { people: Person[]; onChoose: () => void; onRemove: () => void }) {
+export function OthersHead({ people, onChoose, onRemove, children }: { people: Person[]; onChoose: () => void; onRemove: () => void; children?: ReactNode }) {
   const { states } = useContext(DirectoryContext)
   const activity = people.map((person) => ({ person, status: activityOf(person.id, states).status }))
   const status = MOST_INTERESTING_FIRST.find((s) => activity.some((a) => a.status === s))
@@ -57,6 +57,6 @@ export function OthersHead({ people, onChoose, onRemove }: { people: Person[]; o
   const onClick = (e: MouseEvent<HTMLElement>) => { if (!(e.target as Element).closest('button')) onChoose() }
   return (
     <Head faces={faces} name="Others" count={people.length} status={status} whose={people.map((p) => p.id).join()}
-      about={names || 'Nobody yet. Click to add agents.'} onOpen={onChoose} onRemove={onRemove} box={{ onClick, className: 'openable' }} />
+      about={names || 'Other projects'} onOpen={onChoose} onRemove={onRemove} box={{ onClick, className: 'openable' }}>{children}</Head>
   )
 }
