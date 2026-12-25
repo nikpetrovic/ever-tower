@@ -20,7 +20,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 
 - **List, Windows, Lanes:** three views of the same messages, switched at the top right.
 - **To you:** a panel with everything the agents need from you. The same notes are marked in orange in the list. Drag its left edge to change the width; a double click resets it. The details of an agent have the same width.
-- **Liaisons** only answer you: what they write counts as a message to you for an hour after you wrote to them. Everything else they write is in the main section, and questions for you come from the workers.
+- **Liaisons** never write to you first: only their direct reply to your message counts as one to you. Everything else they write is in the main section. What they need from you goes to their worker, who asks you.
 - **Open questions:** the "To you" panel stays at a question until you have answered it, and says how many messages are below. Then it goes to the next question, or to the end when there is none.
 - **Not needed:** puts an open question aside without an answer. It moves to "Done", where **Still needed** brings it back. The agent isn't told.
 - **Labels:** icons and colours show what a message is: for you, question, done, replaced by a newer version, information, note or update.

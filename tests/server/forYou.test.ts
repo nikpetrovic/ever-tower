@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { compareInbox } from '../../src/server/inbox.ts'
 import { createJoiner } from '../../src/server/join.ts'
 import { openStore } from '../../src/server/store.ts'
+import { parseLine } from '../../src/server/transcript.ts'
 import { testConfig } from '../config.ts'
+import * as fx from '../fixtures.ts'
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 2, 10, minute)).toISOString()
 const question = '2026-01-02 Pick a colour for the big new button on the start page'
@@ -13,8 +15,12 @@ beforeEach(() => {
   minute = 0
   const store = openStore(':memory:', testConfig)
   const joiner = createJoiner(store)
+  // Only a worker's notes are for the user.
+  parseLine(fx.userTurn('Hi', { sessionId: 'nw', cwd: '/x/ever-news', at: at(0) })).events.forEach((e) => joiner.apply(e))
   change = (text) => {
     const before = store.inboxText('ever-news')
+    // Notes of the first run only have a date.
+    for (const time of [at(minute), at(minute + 1), new Date('2026-01-02T00:00:00').toISOString()]) joiner.apply({ type: 'inboxTouch', sessionId: 'nw', at: time })
     compareInbox(before, text).forEach((n) => joiner.applyNote('ever-news', n, at(minute++), before === null))
     store.setInboxText('ever-news', text)
     joiner.inboxChanged()

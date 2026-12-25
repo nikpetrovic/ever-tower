@@ -121,11 +121,11 @@ describe('messages', () => {
 
 describe('notes', () => {
   const note = { section: 'user' as const, text: '2026-01-02 Pick a colour', date: '2026-01-02', edited: false }
-  it('gives a note to you, and to the worker', () => {
+  it('gives every note of a liaison to the worker, never to you', () => {
     joiner.applyNote('ever-news', note, at(5), false)
     joiner.applyNote('ever-news', { ...note, section: 'info', text: 'Started', edited: true }, at(6), false)
     expect(items()).toMatchObject([
-      { kind: 'within', via: 'note', at: at(5), dateOnly: false, from: person('news-liaison'), to: { type: 'you' }, delivery: null, edited: false },
+      { kind: 'within', via: 'note', at: at(5), dateOnly: false, from: person('news-liaison'), to: person('news-worker'), delivery: null, edited: false, forYou: null },
       { from: person('news-liaison'), to: person('news-worker'), edited: true, isInfo: true }])
   })
   it('uses the written date for notes that existed on the first run', () => {
@@ -136,11 +136,11 @@ describe('notes', () => {
     const touch = (sessionId: string) => joiner.apply({ type: 'inboxTouch', sessionId, at: at(5) })
     touch('nw')
     joiner.applyNote('ever-news', note, at(5), false)
-    expect(items()[0]!.from).toEqual(person('news-worker'))
+    expect(items()[0]).toMatchObject({ from: person('news-worker'), to: { type: 'you' }, forYou: 'open' })
     joiner.applyNote('ever-news', { ...note, section: 'info', text: 'Merged' }, at(5), false)
     expect(items()[1]).toMatchObject({ from: person('news-worker'), to: person('news-liaison') })
     touch('nl')
-    expect(items()[0]!.from).toEqual(person('news-liaison'))
+    expect(items()[0]).toMatchObject({ from: person('news-liaison'), to: person('news-worker'), forYou: null })
   })
 })
 

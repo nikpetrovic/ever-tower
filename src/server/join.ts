@@ -19,8 +19,6 @@ import type { RawEvent } from './transcript.ts'
 const SAME_MESSAGE_MS = 10 * 60_000
 const TOUCH_BEFORE_MS = 10_000
 const TOUCH_AFTER_MS = 2_000
-/** A liaison may have to ask another agent before it can answer the user. */
-const ANSWER_WITHIN_MS = 60 * 60_000
 const SUBAGENT_ID = /^a[0-9a-f]{16}$/
 
 const time = (iso: string) => new Date(iso).getTime()
@@ -162,10 +160,26 @@ function withReplied(items: Item[], replies: Map<ReceiptRow, OutgoingRow>): Item
   return items.map((i) => (i.outgoing?.audience === 'all' ? { ...i, outgoing: { ...i.outgoing, replied: hasReplied(i) } } : i))
 }
 
+/**
+ * Whether what an agent says at this time is for the user. A liaison never contacts the user first, so only its direct reply is:
+ * the user has written since its last turn ended. Everything after that is about other agents.
+ */
+function speaksToYou({ closings, typed }: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): (sessionId: string, at: string) => boolean {
+  const timesOf = (rows: { sessionId: string; at: string }[]) => new Map([...Map.groupBy(rows, (r) => r.sessionId)].map(([id, own]) => [id, own.map((r) => time(r.at)).toSorted((a, b) => a - b)]))
+  const written = timesOf([...typed, ...replies.keys()])
+  const ended = timesOf(closings)
+  return (sessionId, at) => {
+    const personId = d.personForSession(sessionId)
+    if (personId === null || !d.isLiaison(personId)) return true
+    const before = ended.get(sessionId)?.findLast((t) => t < time(at)) ?? -Infinity
+    return (written.get(sessionId) ?? []).some((t) => t > before && t <= time(at))
+  }
+}
+
 /** Agents answer whoever wrote to them. The helper is gone by then, but the answer is meant for the user. */
-function answersToYou({ sends }: Facts, replies: Map<ReceiptRow, OutgoingRow>): Set<SendRow> {
+function answersToYou({ sends }: Facts, replies: Map<ReceiptRow, OutgoingRow>, isToYou: ReturnType<typeof speaksToYou>): Set<SendRow> {
   const bySession = Map.groupBy(replies.keys(), (r) => r.sessionId)
-  return new Set(sends.filter((s) => bySession.get(s.sessionId)?.some((r) =>
+  return new Set(sends.filter((s) => isToYou(s.sessionId, s.at) && bySession.get(s.sessionId)?.some((r) =>
     time(r.at) <= time(s.at) && (s.to === r.fromAddress || s.to.replace(/ \[[^\]]+\]$/, '') === HELPER_NAME))))
 }
 
@@ -222,8 +236,8 @@ function noteItem(n: NoteRow, facts: Facts, settling: OutgoingRow[], d: Director
     .map((t) => d.personForSession(t.sessionId)))
   const author = worker && writers.has(worker) && !writers.has(liaison) ? worker : liaison
   const isAnswered = settling.some((o) => o.answers === n.id && o.to === author)
-  // A note that moved to "Needs the user" is for the user from then on.
-  const isForUser = n.section === 'user' || current?.some((c) => c.section === 'user' && c.text === n.text)
+  // A note that moved to "Needs the user" is for the user from then on. A liaison's goes to its worker, who asks the user.
+  const isForUser = (author === worker || !worker) && (n.section === 'user' || current?.some((c) => c.section === 'user' && c.text === n.text))
   const reader = author === worker ? liaison : worker
   if (!isForUser && !reader) return []
   return [{
@@ -246,13 +260,9 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
 }
 
 /** What agents write to the user in their consoles. A question waits until the user reacts there or here, or the same session asks again. */
-function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<ReceiptRow, OutgoingRow>, d: Directory): Item[] {
-  // Every turn ends with one, also when only another agent wrote. A liaison never contacts the user first, so those are for nobody.
-  const written = Map.groupBy([...facts.typed, ...replies.keys()], (r) => r.sessionId)
-  const isToYou = (c: ClosingRow): boolean => {
-    const personId = d.personForSession(c.sessionId)
-    return personId === null || !d.isLiaison(personId) || (written.get(c.sessionId) ?? []).some((r) => time(r.at) <= time(c.at) && time(c.at) - time(r.at) <= ANSWER_WITHIN_MS)
-  }
+function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<ReceiptRow, OutgoingRow>, d: Directory, speaks: ReturnType<typeof speaksToYou>): Item[] {
+  // Every turn ends with one, also when only another agent wrote. A liaison's are then for nobody.
+  const isToYou = (c: ClosingRow) => speaks(c.sessionId, c.at)
   const lastIn = (all: { sessionId: string; at: string }[]) => {
     const last = new Map([...Map.groupBy(all, (r) => r.sessionId)].map(([id, own]) => [id, Math.max(...own.map((r) => time(r.at)))]))
     return (c: ClosingRow) => last.get(c.sessionId) ?? 0
@@ -324,7 +334,8 @@ export function createJoiner(store: Store) {
       return [r.name, text === null ? null : parseInbox(text)] as const
     }))
     const replies = pairReplies(facts, d)
-    const answers = answersToYou(facts, replies)
+    const speaks = speaksToYou(facts, replies, d)
+    const answers = answersToYou(facts, replies, speaks)
     // A message that didn't reach its agent settles nothing.
     const read = new Set(replies.values())
     const counts = stillCounts(facts, replies)
@@ -334,7 +345,7 @@ export function createJoiner(store: Store) {
     const asides = store.asides()
     const hidden = store.hidden()
     const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
-    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(putAside)
+    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {

@@ -122,12 +122,16 @@ describe('closing replies of a liaison', () => {
     feed(fx.agentSetting('ever-news-liaison', 'nl'), fx.received('Hi', { ...liaison(0), msgId: 'm1', name: 'EverTower' }), fx.closing('Hello!', liaison(1)))
     expect(replies()).toEqual([['you', null]])
   })
-  it('still answer you after asking another agent, but not forever', () => {
-    feed(fx.userTurn('Which keys are free?', liaison(0)), fx.closing('I am asking ever-admin.', liaison(1)), fromAgent(5), fx.closing('Two keys are free.', liaison(6)), fromAgent(90), fx.closing('Answered ever-admin.', liaison(91)))
-    expect(replies()).toEqual([['you', null], ['you', null], [null, null]])
+  it('are for nobody again after the direct reply, however soon', () => {
+    feed(fx.userTurn('Wake up', liaison(0)), fx.closing('Awake!', liaison(1)), fromAgent(2), fx.closing('Answered ever-admin. Is that right?', liaison(3)), fx.closing('And one more thing: which colour?', liaison(4)))
+    expect(replies()).toEqual([['you', null], [null, null], [null, null]])
+  })
+  it('answer you also when another agent writes in the meantime', () => {
+    feed(fx.userTurn('Which keys are free?', liaison(0)), fromAgent(1), fx.closing('Two. Which one?', liaison(2)))
+    expect(replies()).toEqual([['you', 'open']])
   })
   it('do not replace a question you were asked', () => {
-    feed(fx.userTurn('Check the keys', liaison(0)), fx.closing('Which one?', liaison(1)), fromAgent(90), fx.closing('Is that right?', liaison(91)))
+    feed(fx.userTurn('Check the keys', liaison(0)), fx.closing('Which one?', liaison(1)), fromAgent(2), fx.closing('Is that right?', liaison(3)))
     expect(replies()).toEqual([['you', 'open'], [null, null]])
   })
 })

@@ -101,8 +101,7 @@ describe('collector', () => {
     c.tick()
     inbox('ever-news', '## Needs the user\n- [done] 2026-01-02 Pick a colour\n')
     c.tick()
-    // The old version is sent again too, because it no longer waits for the user.
-    expect(newItems()).toEqual(['2026-01-02 Pick a colour', '[done] 2026-01-02 Pick a colour'])
+    expect(newItems()).toEqual(['[done] 2026-01-02 Pick a colour'])
     const last = c.items().at(-1)!
     expect(last).toMatchObject({ edited: true, dateOnly: false })
     expect(Date.now() - new Date(last.at).getTime()).toBeLessThan(5000)
