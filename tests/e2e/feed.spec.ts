@@ -122,6 +122,30 @@ test('the panel can be made wider with the mouse, and keeps its width', async ({
   expect(await width()).toBe(340)
 })
 
+test('the details of an agent are as wide as the panel, and can be dragged too', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 500 })
+  await page.goto(`http://localhost:${port}`)
+  await page.evaluate(() => localStorage.setItem('toYouWidth', '470'))
+  await page.reload()
+  const width = async (name: string | RegExp) => Math.round((await page.getByRole('complementary', { name }).boundingBox())!.width)
+  expect(await width('To you')).toBe(470)
+  await page.getByRole('button', { name: /Alex W Admin/ }).first().click()
+  const details = page.getByRole('complementary', { name: 'Profile of Alex W Admin' })
+  expect(await width(/^Profile of/)).toBe(470)
+  await details.getByRole('button', { name: 'Edit profile' }).click()
+  // Its content scrolls, but the edge and × stay.
+  await details.locator('.profile-body').evaluate((e) => e.scrollTo(0, 9999))
+  await expect(details.getByRole('button', { name: 'Close' })).toBeInViewport()
+  const edge = (await details.getByRole('separator').boundingBox())!
+  await page.mouse.move(edge.x + 4, 250)
+  await page.mouse.down()
+  await page.mouse.move(edge.x + 4 - 60, 250, { steps: 4 })
+  await page.mouse.up()
+  expect(await width(/^Profile of/)).toBe(530)
+  await details.getByRole('button', { name: 'Close' }).click()
+  expect(await width('To you')).toBe(530)
+})
+
 test('comes back by itself after a restart, with what was missed', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   await expect(page.getByRole('article')).toHaveCount(1)
