@@ -28,7 +28,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Conversations:** choose two or more people and see only what they say to each other. They are saved.
 - **Types:** turn messages between repos, messages within a repo, and updates on or off.
 - **Who is working:** a green "Working" label in the people list and at the top of the lanes, with the name of the session. Click the person to see how to open its console.
-- **Choose lanes:** in Lanes view, remove an agent with × or tick who gets a lane under "Choose lanes". Everyone else shares the "Others" lane. Each conversation remembers its own lanes.
+- **Choose lanes:** in Lanes view, remove an agent with × or tick who gets a lane under "Choose lanes". Everyone else shares the "Others" lane. Drag a lane by its top to change the order. Each conversation remembers its own lanes.
 - **Status:** the top of each lane and the dot on each photo show Working (green), Waiting for you (orange), Waiting for a message or an answer (blue), Idle (grey) or Offline.
 - **People:** click a photo to see current and earlier work, show only that person's messages, or change the name and photo.
 - **Your own picture:** save it as `you.png`, `you.jpg` or `you.webp` in `data/photos/` and reload the page.

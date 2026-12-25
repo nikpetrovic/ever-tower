@@ -1,7 +1,7 @@
 import type { Item, Party, Person } from '../shared/types.ts'
 
-/** Which people have a lane, and whether everyone else shares "Others". Null, the start, is a lane for everyone. */
-export interface LaneChoice { lanes: string[]; others: boolean }
+/** Who has a lane, from left to right, and whether everyone else shares "Others". Null, the start, is a lane for everyone. */
+export interface LaneChoice { lanes: string[]; others: boolean; /** Only the order was changed, so agents added later get a lane too. */ everyone?: boolean }
 export interface LanePlan { shown: Person[]; /** People without a lane. */ rest: Person[]; others: boolean }
 /** The people with a lane, from left to right. "Others" comes after them. */
 export interface LaneOrder { ids: string[]; others: boolean }
@@ -13,17 +13,24 @@ export function parseChoice(stored: string): LaneChoice | null {
     const value: unknown = JSON.parse(stored)
     if (typeof value !== 'object' || value === null || !('lanes' in value) || !('others' in value)) return null
     const { lanes, others } = value
-    return Array.isArray(lanes) && lanes.every((l) => typeof l === 'string') && typeof others === 'boolean' ? { lanes, others } : null
+    return Array.isArray(lanes) && lanes.every((l) => typeof l === 'string') && typeof others === 'boolean' ? { lanes, others, ...('everyone' in value && value.everyone === true && { everyone: true }) } : null
   } catch {
     return null
   }
 }
 
 export function planLanes(people: Person[], choice: LaneChoice | null): LanePlan {
-  const shown = people.filter((p) => choice?.lanes.includes(p.id))
+  const chosen = (choice?.lanes ?? []).flatMap((id) => people.find((p) => p.id === id) ?? [])
+  const shown = choice?.everyone ? [...chosen, ...people.filter((p) => !chosen.includes(p))] : chosen
   // Nobody is left when all chosen agents have been taken out of EverTower.
   if (!choice || shown.length === 0) return { shown: people, rest: [], others: false }
   return { shown, rest: people.filter((p) => !shown.includes(p)), others: choice.others }
+}
+
+/** The choice to remember. Everyone in the usual order is the start again. */
+function choose(people: Person[], lanes: string[], others: boolean): LaneChoice | null {
+  if (lanes.length < people.length || others) return { lanes, others }
+  return people.every((p, i) => p.id === lanes[i]) ? null : { lanes, others, everyone: true }
 }
 
 /** Gives a person a lane or takes it away. The first one to go turns "Others" on, so that no message disappears unnoticed. */
@@ -31,14 +38,25 @@ export function toggleLane(people: Person[], choice: LaneChoice | null, id: stri
   const { shown, rest, others } = planLanes(people, choice)
   const had = shown.some((p) => p.id === id)
   if (had && shown.length === 1) return choice
-  const lanes = people.filter((p) => (p.id === id ? !had : shown.includes(p))).map((p) => p.id)
-  if (lanes.length === people.length) return null
-  return { lanes, others: others || rest.length === 0 }
+  const ids = shown.map((p) => p.id)
+  if (had) return choose(people, ids.filter((i) => i !== id), others || rest.length === 0)
+  // Back before the first lane that usually comes after it.
+  const usual = (i: string) => people.findIndex((p) => p.id === i)
+  const next = ids.findIndex((i) => usual(i) > usual(id))
+  const lanes = ids.toSpliced(next < 0 ? ids.length : next, 0, id)
+  return choose(people, lanes, others && lanes.length < people.length)
 }
 
 export function toggleOthers(people: Person[], choice: LaneChoice | null): LaneChoice | null {
-  const { shown, rest, others } = planLanes(people, choice)
-  return others && rest.length === 0 ? null : { lanes: shown.map((p) => p.id), others: !others }
+  const { shown, others } = planLanes(people, choice)
+  return choose(people, shown.map((p) => p.id), !others)
+}
+
+/** Moves a lane to another place among the lanes; "Others" always stays last. */
+export function moveLane(people: Person[], choice: LaneChoice | null, id: string, to: number): LaneChoice | null {
+  const { shown, others } = planLanes(people, choice)
+  const rest = shown.map((p) => p.id).filter((i) => i !== id)
+  return choose(people, rest.toSpliced(Math.max(0, to), 0, id), others)
 }
 
 function laneOf(party: Party | null, { ids, others }: LaneOrder): number {

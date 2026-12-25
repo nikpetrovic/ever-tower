@@ -4,7 +4,7 @@ import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { TowerState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
-import { hasLane, laneSpan, parseChoice, planLanes, toggleLane, toggleOthers } from '../../src/web/lanes.ts'
+import { hasLane, laneSpan, moveLane, parseChoice, planLanes, toggleLane, toggleOthers } from '../../src/web/lanes.ts'
 import { testConfig } from '../config.ts'
 import { item, noteToYou, person, reply, towerState, update } from '../items.ts'
 
@@ -75,6 +75,32 @@ describe('choosing lanes', () => {
   })
 })
 
+describe('the order of the lanes', () => {
+  const ids = (choice: ReturnType<typeof moveLane>, people = everyone) => planLanes(people, choice).shown.map((p) => p.id)
+  const moved = moveLane(everyone, null, 'news-worker', 0)
+  it('moves a lane and keeps the others in order', () => {
+    expect(ids(moved)).toEqual(['news-worker', 'admin-worker', 'admin-liaison', 'news-liaison'])
+    expect(planLanes(everyone, moved).others).toBe(false)
+  })
+  it('stays inside the lanes, and moving back returns to the start', () => {
+    expect(ids(moveLane(everyone, null, 'admin-worker', 9))).toEqual(['admin-liaison', 'news-liaison', 'news-worker', 'admin-worker'])
+    expect(ids(moveLane(everyone, null, 'admin-worker', -1))).toEqual(everyone.map((p) => p.id))
+    expect(moveLane(everyone, moved, 'news-worker', 3)).toBeNull()
+  })
+  it('keeps the order when a lane is removed and when "Others" is switched', () => {
+    const two = toggleLane(everyone, toggleLane(everyone, moved, 'admin-worker'), 'admin-liaison')
+    expect(ids(two)).toEqual(['news-worker', 'news-liaison'])
+    expect(ids(toggleOthers(everyone, two))).toEqual(['news-worker', 'news-liaison'])
+    expect(planLanes(everyone, moveLane(everyone, two, 'news-worker', 1)).others).toBe(true)
+  })
+  it('gives an agent added later a lane when everyone had one, whatever the order', () => {
+    const later = [...everyone, { ...everyone[0]!, id: 'new' }]
+    const stored = parseChoice(JSON.stringify(moved))
+    expect(ids(stored, later)).toEqual(['news-worker', 'admin-worker', 'admin-liaison', 'news-liaison', 'new'])
+    expect(planLanes(later, stored).rest).toEqual([])
+  })
+})
+
 describe('the lanes on the page', () => {
   const show = (state: Partial<TowerState> = {}) => render(<Tower state={towerState(state)} connected reload={async () => {}} />)
   const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
@@ -132,6 +158,28 @@ describe('the lanes on the page', () => {
     await click('Remove Robin L Admin from the lanes')
     expect(rows('Others (3)')).toEqual(['Others (3)', 'Working', 'Alex W Admin'])
     expect(screen.queryByRole('button', { name: 'Remove Nora L News from the lanes' })).toBeNull()
+  })
+  it('moves a lane with the arrow keys, says where it is, and remembers it', async () => {
+    const { unmount } = show()
+    screen.getByRole('button', { name: 'Move Alex W Admin' }).focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(heads()).toEqual(['Robin L Admin', 'Alex W Admin', 'Nora L News', 'Sam W News'])
+    expect(screen.getByText('Alex W Admin is now lane 2 of 4')).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Alex W Admin' }))
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(heads()[0]).toBe('Alex W Admin')
+    await userEvent.keyboard('{ArrowRight}')
+    unmount()
+    show()
+    expect(heads()[1]).toBe('Alex W Admin')
+  })
+  it('keeps "Others" last and has nothing to move with a single lane', async () => {
+    localStorage.setItem('lanes:everything', '{"lanes":["news-liaison","admin-liaison"],"others":true}')
+    show()
+    expect(heads()).toEqual(['Nora L News', 'Robin L Admin', 'Others (2)'])
+    expect(screen.queryByRole('button', { name: /^Move Others/ })).toBeNull()
+    await click('Remove Robin L Admin from the lanes')
+    expect(screen.queryByRole('button', { name: /^Move/ })).toBeNull()
   })
   it('names the real people in "Others"', async () => {
     show({ items: [between, item({ from: person('news-liaison'), to: 'news-worker' })] })

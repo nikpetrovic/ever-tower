@@ -200,3 +200,27 @@ test('makes room by moving agents to "Others", and remembers it', async ({ page 
   await page.reload()
   await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Others (2)'])
 })
+
+test('changes the order of the lanes by dragging', async ({ page }) => {
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: 'Lanes', exact: true }).click()
+  const heads = page.locator('.lane b')
+  const drag = async (from: string, to: string) => {
+    const a = (await page.locator('.lane b', { hasText: from }).boundingBox())!
+    const b = (await page.locator('.lane', { hasText: to }).boundingBox())!
+    await page.mouse.move(a.x + 10, a.y + 10)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width - 20, b.y + 20, { steps: 8 })
+  }
+  await drag('Alex W Admin', 'Nora L News')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(heads).toHaveText(['Alex W Admin', 'Robin L Admin', 'Nora L News', 'Sam W News'])
+
+  await drag('Alex W Admin', 'Nora L News')
+  await page.mouse.up()
+  const changed = ['Robin L Admin', 'Nora L News', 'Alex W Admin', 'Sam W News']
+  await expect(heads).toHaveText(changed)
+  await page.reload()
+  await expect(heads).toHaveText(changed)
+})
