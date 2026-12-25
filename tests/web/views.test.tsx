@@ -4,26 +4,12 @@ import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TowerState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
-import { laneSpan } from '../../src/web/lanes.ts'
 import { item, noteToYou, towerState, update } from '../items.ts'
 
 const show = (state: Partial<TowerState> = {}) => render(<Tower state={towerState(state)} connected reload={async () => {}} />)
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
 beforeEach(() => localStorage.clear())
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
-
-describe('laneSpan', () => {
-  const order = ['admin-worker', 'admin-liaison', 'news-liaison', 'news-worker']
-  it('covers the lanes between sender and recipient', () => {
-    expect(laneSpan(item({ from: 'news-worker', to: 'admin-worker' }), order)).toEqual({ from: 0, to: 3, arrow: 'left' })
-    expect(laneSpan(item(), order)).toEqual({ from: 1, to: 2, arrow: 'right' })
-  })
-  it('keeps notes, updates and outside messages in one lane', () => {
-    expect(laneSpan(noteToYou('admin-liaison'), order)).toEqual({ from: 1, to: 1, arrow: null })
-    expect(laneSpan(update('news-worker', 'x'), order)).toEqual({ from: 3, to: 3, arrow: null })
-    expect(laneSpan(item({ from: { type: 'outside', name: 'T' } }), order)).toEqual({ from: 2, to: 2, arrow: null })
-  })
-})
 
 describe('windows', () => {
   it('shows one window per saved conversation except Everything, with the logo', async () => {
@@ -42,7 +28,7 @@ describe('lanes', () => {
     await click('Lanes')
     expect(document.querySelectorAll('.lane')).toHaveLength(4)
     await click('Liaisons')
-    expect([...document.querySelectorAll('.lane')].map((h) => h.textContent)).toEqual(['Robin L AdminIdleever-admin liaison', 'Nora L NewsIdleever-news liaison'])
+    expect([...document.querySelectorAll('.lane-text')].map((h) => h.textContent)).toEqual(['Robin L AdminIdleever-admin liaison', 'Nora L NewsIdleever-news liaison'])
     expect(screen.getAllByRole('article')).toHaveLength(1)
   })
 })

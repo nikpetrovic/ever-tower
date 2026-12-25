@@ -1,0 +1,141 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react'
+import { userEvent } from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { TowerState } from '../../src/shared/types.ts'
+import { Tower } from '../../src/web/App.tsx'
+import { hasLane, laneSpan, parseChoice, planLanes, toggleLane, toggleOthers } from '../../src/web/lanes.ts'
+import { testConfig } from '../config.ts'
+import { item, noteToYou, person, reply, towerState, update } from '../items.ts'
+
+const outside = { type: 'outside' as const, name: 'T' }
+const everyone = testConfig.people
+const names = (p: { shown: { id: string }[]; rest: { id: string }[]; others: boolean }) => [p.shown.map((x) => x.id), p.rest.map((x) => x.id), p.others]
+
+describe('laneSpan', () => {
+  const all = { ids: everyone.map((p) => p.id), others: false }
+  const two = { ids: ['admin-liaison', 'news-liaison'], others: true }
+  it('covers the lanes between sender and recipient', () => {
+    expect(laneSpan(item({ from: 'news-worker', to: 'admin-worker' }), all)).toEqual({ from: 0, to: 3, arrow: 'left' })
+    expect(laneSpan(item(), all)).toEqual({ from: 1, to: 2, arrow: 'right' })
+  })
+  it('keeps notes, updates and outside messages in one lane', () => {
+    expect(laneSpan(noteToYou('admin-liaison'), all)).toEqual({ from: 1, to: 1, arrow: null })
+    expect(laneSpan(update('news-worker', 'x'), all)).toEqual({ from: 3, to: 3, arrow: null })
+    expect(laneSpan(item({ from: outside }), all)).toEqual({ from: 2, to: 2, arrow: null })
+  })
+  it('draws agents without a lane, and other projects, to and from "Others"', () => {
+    expect(laneSpan(item({ from: 'admin-liaison', to: 'news-worker' }), two)).toEqual({ from: 0, to: 2, arrow: 'right' })
+    expect(laneSpan(item({ from: 'admin-worker', to: 'news-liaison' }), two)).toEqual({ from: 1, to: 2, arrow: 'left' })
+    expect(laneSpan(item({ from: outside }), two)).toEqual({ from: 1, to: 2, arrow: 'left' })
+  })
+  it('keeps what agents without a lane say to each other, their updates and notes inside "Others"', () => {
+    const inOthers = { from: 2, to: 2, arrow: null }
+    expect(laneSpan(item({ from: 'admin-worker', to: 'news-worker' }), two)).toEqual(inOthers)
+    expect(laneSpan(update('news-worker', 'x'), two)).toEqual(inOthers)
+    expect(laneSpan(noteToYou('admin-worker'), two)).toEqual(inOthers)
+    expect(laneSpan(reply('news-worker'), two)).toEqual(inOthers)
+  })
+  it('without "Others" keeps a message in the lane of the one who has a lane, and hides the rest', () => {
+    const off = { ...two, others: false }
+    expect(laneSpan(item({ from: 'news-worker', to: 'news-liaison' }), off)).toEqual({ from: 1, to: 1, arrow: null })
+    expect(hasLane(item({ from: 'news-worker', to: 'news-liaison' }), off)).toBe(true)
+    expect(hasLane(item({ from: 'news-worker', to: 'admin-worker' }), off)).toBe(false)
+    expect(hasLane(update('news-worker', 'x'), off)).toBe(false)
+    expect(hasLane(update('news-worker', 'x'), two)).toBe(true)
+  })
+})
+
+describe('choosing lanes', () => {
+  it('starts with a lane for everyone', () => {
+    expect(names(planLanes(everyone, null))).toEqual([everyone.map((p) => p.id), [], false])
+  })
+  it('turns "Others" on with the first agent that is removed, and respects it being turned off', () => {
+    const one = toggleLane(everyone, null, 'admin-worker')
+    expect(names(planLanes(everyone, one))).toEqual([['admin-liaison', 'news-liaison', 'news-worker'], ['admin-worker'], true])
+    const off = toggleOthers(everyone, one)
+    expect(planLanes(everyone, toggleLane(everyone, off, 'news-worker')).others).toBe(false)
+  })
+  it('goes back to the start when everyone has a lane again', () => {
+    expect(toggleLane(everyone, toggleLane(everyone, null, 'admin-worker'), 'admin-worker')).toBeNull()
+  })
+  it('never removes the last lane', () => {
+    const last = { lanes: ['news-liaison'], others: true }
+    expect(toggleLane(everyone, last, 'news-liaison')).toEqual(last)
+  })
+  it('puts an agent that was added later into "Others"', () => {
+    const later = [...everyone, { ...everyone[0]!, id: 'new' }]
+    expect(names(planLanes(later, { lanes: ['news-liaison'], others: true }))[1]).toContain('new')
+  })
+  it('copes with agents that no longer exist and with broken stored values', () => {
+    expect(names(planLanes(everyone, { lanes: ['gone', 'news-liaison'], others: true }))[0]).toEqual(['news-liaison'])
+    expect(names(planLanes(everyone, { lanes: ['gone'], others: true }))).toEqual([everyone.map((p) => p.id), [], false])
+    for (const broken of ['', '{', '{"lanes":1}', '[]', 'null', '{"lanes":[1],"others":true}']) expect(parseChoice(broken)).toBeNull()
+    expect(parseChoice('{"lanes":["a"],"others":true}')).toEqual({ lanes: ['a'], others: true })
+  })
+})
+
+describe('the lanes on the page', () => {
+  const show = (state: Partial<TowerState> = {}) => render(<Tower state={towerState(state)} connected reload={async () => {}} />)
+  const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
+  const heads = () => [...document.querySelectorAll('.lane')].map((l) => l.querySelector('b')!.textContent)
+  const rows = (name: string) => [...[...document.querySelectorAll('.lane')].find((l) => l.querySelector('b')!.textContent === name)!.querySelectorAll('.lane-row-text')].map((r) => r.textContent)
+  const between = item({ from: 'admin-worker', to: 'news-worker', text: 'Between two' })
+  beforeEach(() => { localStorage.clear(); localStorage.setItem('view', 'Lanes') })
+  afterEach(cleanup)
+
+  it('removes a lane with ×, shows its messages in "Others", and remembers it for this conversation only', async () => {
+    const { unmount } = show({ items: [between, item({ text: 'Liaisons talk' })] })
+    await click('Remove Alex W Admin from the lanes')
+    await click('Remove Sam W News from the lanes')
+    expect(heads()).toEqual(['Robin L Admin', 'Nora L News', 'Others'])
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Choose lanes/ }))
+    unmount()
+    show()
+    expect(heads()).toEqual(['Robin L Admin', 'Nora L News', 'Others'])
+    await click('Liaisons')
+    expect(heads()).toEqual(['Robin L Admin', 'Nora L News'])
+  })
+  it('chooses lanes from a list', async () => {
+    show()
+    expect(screen.getByRole('button', { name: 'Choose lanes (4 of 4)' })).toBeTruthy()
+    await click(/^Choose lanes/)
+    const box = (name: RegExp) => within(screen.getByRole('dialog', { name: 'Choose lanes' })).getByRole<HTMLInputElement>('checkbox', { name })
+    expect(box(/^Others/).checked).toBe(false)
+    await userEvent.click(box(/^Alex/))
+    expect(box(/^Others/).checked).toBe(true)
+    await userEvent.click(box(/^Robin/))
+    await userEvent.click(box(/^Sam/))
+    expect(box(/^Nora/).disabled).toBe(true)
+    await click('Done')
+    expect(heads()).toEqual(['Nora L News', 'Others'])
+    expect(screen.getByRole('button', { name: 'Choose lanes (1 of 4 + Others)' })).toBeTruthy()
+  })
+  it('says how many messages are hidden without "Others", and brings them back', async () => {
+    show({ items: [between, update('admin-worker', 'Built'), item()] })
+    await click('Remove Alex W Admin from the lanes')
+    await click('Remove Sam W News from the lanes')
+    await click('Remove Others from the lanes')
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(screen.getByText(/2 messages are hidden/)).toBeTruthy()
+    await click('Show Others')
+    expect(screen.getAllByRole('article')).toHaveLength(3)
+    expect(screen.queryByText(/hidden/)).toBeNull()
+  })
+  it('shows in the head of "Others" who works, how many there are, and keeps the three rows', async () => {
+    const at = (personId: string, status: 'working' | 'idle') => ({ personId, status, sessions: ['S'], consoles: [{ name: 'S', status, attachId: null }] })
+    show({ states: [at('admin-worker', 'working'), at('news-worker', 'idle')] })
+    await click('Remove Alex W Admin from the lanes')
+    expect(rows('Others')).toEqual(['Others', 'WorkingAlex W Admin', '1 agent'])
+    await click('Remove Sam W News from the lanes')
+    await click('Remove Robin L Admin from the lanes')
+    expect(rows('Others')).toEqual(['Others', 'WorkingAlex W Admin', '3 agents'])
+    expect(screen.queryByRole('button', { name: 'Remove Nora L News from the lanes' })).toBeNull()
+  })
+  it('names the real people in "Others"', async () => {
+    show({ items: [between, item({ from: person('news-liaison'), to: 'news-worker' })] })
+    await click('Remove Sam W News from the lanes')
+    expect(screen.getAllByRole('article').map((a) => a.querySelector('.who')!.textContent!.trim())).toEqual(['Alex W Admin to Sam W News', 'Nora L News to Sam W News'])
+  })
+})

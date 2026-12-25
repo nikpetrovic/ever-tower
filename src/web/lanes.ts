@@ -1,15 +1,61 @@
-import type { Item, Party } from '../shared/types.ts'
+import type { Item, Party, Person } from '../shared/types.ts'
 
+/** Which people have a lane, and whether everyone else shares "Others". Null, the start, is a lane for everyone. */
+export interface LaneChoice { lanes: string[]; others: boolean }
+export interface LanePlan { shown: Person[]; /** People without a lane. */ rest: Person[]; others: boolean }
+/** The people with a lane, from left to right. "Others" comes after them. */
+export interface LaneOrder { ids: string[]; others: boolean }
 export interface LaneSpan { from: number; to: number; arrow: 'left' | 'right' | null }
 
-/** The lanes an item covers. Without a second person it stays in the lane of the only one. */
-export function laneSpan(item: Item, order: string[]): LaneSpan {
-  const lane = (p: Party | null) => (p?.type === 'person' ? order.indexOf(p.personId) : -1)
-  const sender = lane(item.from)
-  const recipient = lane(item.to)
+/** Reads a choice the browser has remembered. */
+export function parseChoice(stored: string): LaneChoice | null {
+  try {
+    const value: unknown = JSON.parse(stored)
+    if (typeof value !== 'object' || value === null || !('lanes' in value) || !('others' in value)) return null
+    const { lanes, others } = value
+    return Array.isArray(lanes) && lanes.every((l) => typeof l === 'string') && typeof others === 'boolean' ? { lanes, others } : null
+  } catch {
+    return null
+  }
+}
+
+export function planLanes(people: Person[], choice: LaneChoice | null): LanePlan {
+  const shown = people.filter((p) => choice?.lanes.includes(p.id))
+  // Nobody is left when all chosen agents have been taken out of EverTower.
+  if (!choice || shown.length === 0) return { shown: people, rest: [], others: false }
+  return { shown, rest: people.filter((p) => !shown.includes(p)), others: choice.others }
+}
+
+/** Gives a person a lane or takes it away. The first one to go turns "Others" on, so that no message disappears unnoticed. */
+export function toggleLane(people: Person[], choice: LaneChoice | null, id: string): LaneChoice | null {
+  const { shown, rest, others } = planLanes(people, choice)
+  const had = shown.some((p) => p.id === id)
+  if (had && shown.length === 1) return choice
+  const lanes = people.filter((p) => (p.id === id ? !had : shown.includes(p))).map((p) => p.id)
+  if (lanes.length === people.length) return null
+  return { lanes, others: others || rest.length === 0 }
+}
+
+export function toggleOthers(people: Person[], choice: LaneChoice | null): LaneChoice | null {
+  const { shown, rest, others } = planLanes(people, choice)
+  return others && rest.length === 0 ? null : { lanes: shown.map((p) => p.id), others: !others }
+}
+
+function laneOf(party: Party | null, { ids, others }: LaneOrder): number {
+  if (party?.type !== 'person' && party?.type !== 'outside') return -1
+  const own = party.type === 'person' ? ids.indexOf(party.personId) : -1
+  return own < 0 && others ? ids.length : own
+}
+
+/** The lanes an item covers. Without a second lane it stays in the only one. */
+export function laneSpan(item: Item, order: LaneOrder): LaneSpan {
+  const sender = laneOf(item.from, order)
+  const recipient = laneOf(item.to, order)
   if (sender < 0 || recipient < 0 || sender === recipient) {
     const only = Math.max(sender, recipient, 0)
     return { from: only, to: only, arrow: null }
   }
   return { from: Math.min(sender, recipient), to: Math.max(sender, recipient), arrow: sender < recipient ? 'right' : 'left' }
 }
+
+export const hasLane = (item: Item, order: LaneOrder): boolean => laneOf(item.from, order) >= 0 || laneOf(item.to, order) >= 0
