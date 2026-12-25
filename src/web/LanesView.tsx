@@ -20,16 +20,17 @@ function Hop({ item, order, repos }: { item: Item; order: string[]; repos: strin
   )
 }
 
-/** While the person works, their session takes the place of the role, so that the lanes don't jump. */
+/** Always three rows, also when the middle one is empty, so that nothing jumps when someone starts working. */
 function LaneHead({ person }: { person: Person }) {
   const sessions = useBusySessions(person.id).join(', ')
   return (
     <div className="lane">
       <PersonButton person={person} size={42} />
-      <span>
-        <b>{person.name}</b>
-        {sessions ? <span className="lane-working" title={sessions}><WorkingTag /><small>{sessions}</small></span> : <small>{person.repo} {person.role}</small>}
-      </span>
+      <div className="lane-text">
+        <b className="lane-row-text">{person.name}</b>
+        <div className="lane-row-text" title={sessions || undefined}>{sessions && <><WorkingTag /><small>{sessions}</small></>}</div>
+        <small className="lane-row-text">{person.repo} {person.role}</small>
+      </div>
     </div>
   )
 }
