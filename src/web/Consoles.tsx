@@ -24,4 +24,6 @@ export function Consoles({ consoles }: { consoles: Console[] }) {
   )
 }
 
-export const StatusTag = ({ status }: { status: Status }) => <span className={`status ${status}`}>{STATUS_TEXT[status]}</span>
+/** Stands out for a moment with every change it is told about. */
+export const StatusTag = ({ status, changes = 0 }: { status: Status; changes?: number }) =>
+  <span key={changes} className={`status ${status} ${changes > 0 ? 'changed' : ''}`.trim()}>{STATUS_TEXT[status]}</span>

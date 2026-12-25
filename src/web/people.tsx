@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 import { STATUS_TEXT } from '../shared/profile.ts'
 import type { Party, Person, PersonState, Status } from '../shared/types.ts'
+import { useStatusChanges } from './useStatusChanges.ts'
 
 export interface Directory { people: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void }
 export const DirectoryContext = createContext<Directory>({ people: [], states: [], yourPhoto: null, openPerson: () => {} })
@@ -29,10 +30,11 @@ export const describing = (person: Person, sessions: string[]) => sessions.filte
 export function Face({ person, size }: { person: Person; size: number }) {
   const { states } = useContext(DirectoryContext)
   const status = states.find((s) => s.personId === person.id)?.status ?? 'offline'
+  const changes = useStatusChanges(status, person.id)
   return (
     <span className="face" title={STATUS_TEXT[status]}>
       <img src={person.photo} alt="" width={size} height={size} />
-      <i className={`dot ${status}`} />
+      <i key={changes} className={`dot ${status} ${changes > 0 ? 'changed' : ''}`.trim()} />
     </span>
   )
 }

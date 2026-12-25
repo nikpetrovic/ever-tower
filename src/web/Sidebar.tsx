@@ -1,6 +1,7 @@
 import type { Conversation, Person } from '../shared/types.ts'
 import { Logo } from './Logo.tsx'
 import { StatusTag } from './Consoles.tsx'
+import { useStatusChanges } from './useStatusChanges.ts'
 import { describing, Face, useActivity } from './people.tsx'
 
 interface Props {
@@ -10,7 +11,8 @@ interface Props {
 
 function WorkingIn({ person }: { person: Person }) {
   const { status, sessions } = useActivity(person.id)
-  return status === 'working' && <span className="working-in"><StatusTag status={status} />{describing(person, sessions).map((name, i) => <small key={i}>{name}</small>)}</span>
+  const changes = useStatusChanges(status, person.id)
+  return status === 'working' && <span className="working-in"><StatusTag status={status} changes={changes} />{describing(person, sessions).map((name, i) => <small key={i}>{name}</small>)}</span>
 }
 
 export function Sidebar({ conversations, people, current, onChoose, onNew, onPerson }: Props) {

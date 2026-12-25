@@ -2,21 +2,24 @@ import { useContext } from 'react'
 import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
 import type { Person, Status } from '../shared/types.ts'
 import { StatusTag } from './Consoles.tsx'
+import { useStatusChanges } from './useStatusChanges.ts'
 import { activityOf, describing, DirectoryContext, PersonButton, useActivity } from './people.tsx'
 
 const MOST_INTERESTING_FIRST: Status[] = ['working', 'waiting', 'standby', 'idle', 'offline']
 const MAX_FACES = 3
 
-interface HeadProps { faces: ReactNode; name: string; count?: number; status?: Status; /** Shown in full under the mouse. */ about: string; onRemove?: () => void; children?: ReactNode; box?: ComponentProps<'div'> & { 'data-lane'?: string } }
+interface HeadProps { faces: ReactNode; name: string; count?: number; status?: Status; /** Whose status it is. */ whose: string; /** Shown in full under the mouse. */ about: string; onRemove?: () => void; children?: ReactNode; box?: ComponentProps<'div'> & { 'data-lane'?: string } }
 
 /** Always the same three rows (name, status, what it is about), so that nothing jumps when someone starts working. */
-function Head({ faces, name, count, status, about, onRemove, children, box }: HeadProps) {
+function Head({ faces, name, count, status, whose, about, onRemove, children, box }: HeadProps) {
+  const changes = useStatusChanges(status, whose)
   return (
     <div {...box} className={`lane ${box?.className ?? ''}`.trim()}>
+      {changes > 0 && <i key={changes} className={`lane-flash ${status ?? ''}`} />}
       {faces}
       <div className="lane-text">
         <b className="lane-row-text">{name}{count !== undefined && ` (${count})`}</b>
-        <div className="lane-row-text">{status && <StatusTag status={status} />}</div>
+        <div className="lane-row-text">{status && <StatusTag status={status} changes={changes} />}</div>
         <small className="lane-row-text" title={about}>{about}</small>
       </div>
       {onRemove && <button type="button" className="remove-lane" aria-label={`Remove ${name} from the lanes`} title="Remove from the lanes" onClick={onRemove}>×</button>}
@@ -36,7 +39,7 @@ export function LaneHead({ person, onRemove, onStep, box }: LaneHeadProps) {
   }
   const { status, sessions } = useActivity(person.id)
   const about = describing(person, sessions).join(', ') || `${person.repo} ${person.role}`
-  return <Head faces={<PersonButton person={person} size={42} />} name={person.name} status={status} about={about} onRemove={onRemove} box={{ ...box, 'data-lane': person.id }}>
+  return <Head faces={<PersonButton person={person} size={42} />} name={person.name} status={status} whose={person.id} about={about} onRemove={onRemove} box={{ ...box, 'data-lane': person.id }}>
     {onStep && <button type="button" className="move-lane" aria-label={`Move ${person.name}`} title="Drag to move the lane, or use the arrow keys" onKeyDown={onKeyDown}><svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true">{[2, 8].flatMap((x) => [3, 8, 13].map((y) => <circle key={`${x} ${y}`} cx={x} cy={y} r="1.4" />))}</svg></button>}
   </Head>
 }
@@ -48,7 +51,7 @@ export function OthersHead({ people, onRemove }: { people: Person[]; onRemove: (
   const status = MOST_INTERESTING_FIRST.find((s) => activity.some((a) => a.status === s))
   const faces = <div className="lane-faces">{people.slice(0, MAX_FACES).map((p) => <PersonButton key={p.id} person={p} size={people.length === 1 ? 42 : 30} />)}</div>
   return (
-    <Head faces={faces} name="Others" count={people.length} status={status}
+    <Head faces={faces} name="Others" count={people.length} status={status} whose={people.map((p) => p.id).join()}
       about={activity.filter((a) => a.status === status).map((a) => a.person.name).join(', ') || 'Other projects'} onRemove={onRemove} />
   )
 }
