@@ -1,5 +1,5 @@
 import { useContext } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
 import type { Person, Status } from '../shared/types.ts'
 import { StatusTag } from './Consoles.tsx'
 import { activityOf, describing, DirectoryContext, PersonButton, useActivity } from './people.tsx'
@@ -7,12 +7,12 @@ import { activityOf, describing, DirectoryContext, PersonButton, useActivity } f
 const MOST_INTERESTING_FIRST: Status[] = ['working', 'waiting', 'standby', 'idle', 'offline']
 const MAX_FACES = 3
 
-interface HeadProps { faces: ReactNode; name: string; count?: number; status?: Status; /** Shown in full under the mouse. */ about: string; onRemove?: () => void }
+interface HeadProps { faces: ReactNode; name: string; count?: number; status?: Status; /** Shown in full under the mouse. */ about: string; onRemove?: () => void; children?: ReactNode; box?: ComponentProps<'div'> & { 'data-lane'?: string } }
 
 /** Always the same three rows (name, status, what it is about), so that nothing jumps when someone starts working. */
-function Head({ faces, name, count, status, about, onRemove }: HeadProps) {
+function Head({ faces, name, count, status, about, onRemove, children, box }: HeadProps) {
   return (
-    <div className="lane">
+    <div {...box} className={`lane ${box?.className ?? ''}`.trim()}>
       {faces}
       <div className="lane-text">
         <b className="lane-row-text">{name}{count !== undefined && ` (${count})`}</b>
@@ -20,14 +20,25 @@ function Head({ faces, name, count, status, about, onRemove }: HeadProps) {
         <small className="lane-row-text" title={about}>{about}</small>
       </div>
       {onRemove && <button type="button" className="remove-lane" aria-label={`Remove ${name} from the lanes`} title="Remove from the lanes" onClick={onRemove}>×</button>}
+      {children}
     </div>
   )
 }
 
-export function LaneHead({ person, onRemove }: { person: Person; onRemove?: () => void }) {
+interface LaneHeadProps { person: Person; onRemove?: () => void; /** Moves the lane one place. Without it there is nowhere to go. */ onStep?: (by: number) => void; box?: HeadProps['box'] }
+
+export function LaneHead({ person, onRemove, onStep, box }: LaneHeadProps) {
+  const onKeyDown = (e: KeyboardEvent) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
+    if (!by) return
+    e.preventDefault()
+    onStep?.(by)
+  }
   const { status, sessions } = useActivity(person.id)
   const about = describing(person, sessions).join(', ') || `${person.repo} ${person.role}`
-  return <Head faces={<PersonButton person={person} size={42} />} name={person.name} status={status} about={about} onRemove={onRemove} />
+  return <Head faces={<PersonButton person={person} size={42} />} name={person.name} status={status} about={about} onRemove={onRemove} box={{ ...box, 'data-lane': person.id }}>
+    {onStep && <button type="button" className="move-lane" aria-label={`Move ${person.name}`} title="Drag to move the lane, or use the arrow keys" onKeyDown={onKeyDown}><svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true">{[2, 8].flatMap((x) => [3, 8, 13].map((y) => <circle key={`${x} ${y}`} cx={x} cy={y} r="1.4" />))}</svg></button>}
+  </Head>
 }
 
 /** Everyone without a lane: the most interesting status, and who has it. */

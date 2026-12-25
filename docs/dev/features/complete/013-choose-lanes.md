@@ -43,7 +43,7 @@ With many agents, the lanes get too many to read. The user wants to add and remo
 
 ## Not included
 
-- Changing the order of the lanes by dragging.
+- Changing the order of the lanes by dragging. Added later in [016](016-reorder-lanes.md).
 - Adding agents or repos to EverTower itself. That stays in `ever-tower.config.json`.
 
 ## Build steps

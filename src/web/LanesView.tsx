@@ -2,11 +2,12 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Item, Person } from '../shared/types.ts'
 import { LaneDialog } from './LaneDialog.tsx'
 import { LaneHead, OthersHead } from './LaneHeads.tsx'
-import { hasLane, laneSpan, parseChoice, planLanes, toggleLane, toggleOthers } from './lanes.ts'
+import { hasLane, laneSpan, parseChoice, moveLane, planLanes, toggleLane, toggleOthers } from './lanes.ts'
 import type { LaneChoice, LaneOrder } from './lanes.ts'
 import { Time, useItemClass, Who } from './Message.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
+import { useLaneDrag } from './useLaneDrag.ts'
 import { useStored } from './useStored.ts'
 
 function Hop({ item, order, repos }: { item: Item; order: LaneOrder; repos: string[] }) {
@@ -28,6 +29,7 @@ function Hop({ item, order, repos }: { item: Item; order: LaneOrder; repos: stri
 export function LanesView({ conversationId, items, people, repos }: { conversationId: string; items: Item[]; people: Person[]; repos: string[] }) {
   const [stored, setStored] = useStored(`lanes:${conversationId}`, '')
   const [choosing, setChoosing] = useState(false)
+  const [moved, setMoved] = useState('')
   const chooseButton = useRef<HTMLButtonElement>(null)
   const closeDialog = useCallback(() => setChoosing(false), [])
 
@@ -44,9 +46,23 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
     // The pressed button is gone afterwards.
     chooseButton.current?.focus()
   }
+  const move = (id: string, to: number) => {
+    const place = Math.min(Math.max(to, 0), shown.length - 1)
+    save(moveLane(people, choice, id, place))
+    setMoved(`${shown.find((p) => p.id === id)?.name} is now lane ${place + 1} of ${shown.length}`)
+  }
+  const { drag, handlers } = useLaneDrag(order.ids, move)
+  const boxFor = (id: string, i: number) => {
+    if (shown.length < 2) return undefined
+    if (drag?.id === id) return { ...handlers(id), className: 'movable moving', style: { transform: `translateX(${drag.shift}px)` } }
+    // Where the lane will land.
+    const isTarget = drag && drag.to !== drag.from && drag.to === i
+    return { ...handlers(id), className: isTarget ? `movable ${drag.to < drag.from ? 'drop-before' : 'drop-after'}` : 'movable' }
+  }
   const heads = (
     <div className="lane-heads">
-      {shown.map((p) => <LaneHead key={p.id} person={p} onRemove={shown.length > 1 ? () => remove(toggleLane(people, choice, p.id)) : undefined} />)}
+      {shown.map((p, i) => <LaneHead key={p.id} person={p} box={boxFor(p.id, i)} onStep={shown.length > 1 ? (by) => move(p.id, i + by) : undefined}
+        onRemove={shown.length > 1 ? () => remove(toggleLane(people, choice, p.id)) : undefined} />)}
       {others && <OthersHead people={rest} onRemove={() => remove(toggleOthers(people, choice))} />}
     </div>
   )
@@ -55,9 +71,10 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
       <div className="lane-bar">
         <button ref={chooseButton} type="button" className="quiet" onClick={() => setChoosing(true)}>Choose lanes ({shown.length} of {people.length}{others && ' + Others'})</button>
         {hidden > 0 && <p role="status">{hidden} {hidden === 1 ? 'message is' : 'messages are'} hidden. <button type="button" className="quiet" onClick={() => remove(toggleOthers(people, choice))}>Show Others</button></p>}
+        <p role="status" className="only-heard">{moved}</p>
       </div>
       {/* Hiding messages starts the list again, so that old ones don't count as new when they come back. */}
-      <MessageList key={others || rest.length === 0 ? 'all' : order.ids.join()} items={visible} header={heads} render={(item) => <Hop item={item} order={order} repos={repos} />} />
+      <MessageList key={others || rest.length === 0 ? 'all' : order.ids.toSorted().join()} items={visible} header={heads} render={(item) => <Hop item={item} order={order} repos={repos} />} />
       {choosing && <LaneDialog people={people} plan={plan} onToggle={(id) => save(toggleLane(people, choice, id))} onToggleOthers={() => save(toggleOthers(people, choice))} onClose={closeDialog} />}
     </div>
   )
