@@ -109,7 +109,9 @@ function pairReplies({ outgoing, receipts }: Facts, d: Directory): Map<ReceiptRo
 
 function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): Item[] {
   const read = new Set(replies.values())
-  return facts.outgoing.filter((o) => d.isPerson(o.to)).map((o): Item => {
+  // A note about a removed message matters to the user only when it didn't arrive.
+  const isShown = (o: OutgoingRow) => !o.removedAt && (!o.removes || (!read.has(o) && (o.state === 'failed' || o.state === 'unknown')))
+  return facts.outgoing.filter((o) => d.isPerson(o.to) && isShown(o)).map((o): Item => {
     const { urgent, answers, audience } = o
     // Once it is read, only a warning about a message that was sent still matters.
     const outgoing = read.has(o) ? { state: 'read' as const, reason: o.state === 'sent' ? o.reason : null } : { state: o.state, reason: o.reason }
@@ -118,6 +120,17 @@ function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Dire
       text: o.text, summary: null, delivery: null, edited: false, forYou: null, outgoing: { ...outgoing, urgent, answers, ...(audience && { audience }) },
     }
   })
+}
+
+/** Whether a message still answers something. A removed one does only when its agent had finished a turn on it before. */
+function stillCounts({ closings }: Facts, replies: Map<ReceiptRow, OutgoingRow>): (o: OutgoingRow) => boolean {
+  const receiptOf = new Map([...replies].map(([r, o]) => [o, r]))
+  return (o) => {
+    if (o.removes) return false
+    if (!o.removedAt) return true
+    const receipt = receiptOf.get(o)
+    return receipt !== undefined && closings.some((c) => c.sessionId === receipt.sessionId && time(c.at) > time(receipt.at) && time(c.at) <= time(o.removedAt!))
+  }
 }
 
 /** A message to everyone says nothing about what one agent has asked. */
@@ -270,11 +283,14 @@ export function createJoiner(store: Store) {
     const answers = answersToYou(facts, replies)
     // A message that didn't reach its agent settles nothing.
     const read = new Set(replies.values())
-    const settling = facts.outgoing.filter((o) => read.has(o) || o.state === 'sending' || o.state === 'sent')
+    const counts = stillCounts(facts, replies)
+    const settling = facts.outgoing.filter((o) => counts(o) && (read.has(o) || o.state === 'sending' || o.state === 'sent'))
+    const answering = new Map([...replies].filter(([, o]) => counts(o)))
     const others = { ...facts, receipts: facts.receipts.filter((r) => !replies.has(r)), sends: facts.sends.filter((s) => !answers.has(s)) }
     const asides = store.asides()
+    const hidden = store.hidden()
     const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
-    return withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, replies, d)], replies).map(putAside)
+    return withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d)], replies).filter((i) => !hidden.has(i.id)).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {
@@ -285,7 +301,7 @@ export function createJoiner(store: Store) {
   const savePiPrompt = ({ sessionId, recordId, personId, at, text }: Extract<RawEvent, { type: 'piPrompt' }>): boolean => {
     const message = store.unreadOutgoing(personId).find((o) => sentText(o).trim() === text.trim())
     const isRead = message !== undefined && store.addReceipt({ key: recordId, sessionId, at, msgId: message.id, fromAddress: PI_AGENT, fromName: HELPER_NAME, text })
-    const isTyped = (!message || isPersonal(message)) && store.addTyped({ sessionId, at })
+    const isTyped = (!message || (isPersonal(message) && !message.removes)) && store.addTyped({ sessionId, at })
     return isTyped || isRead
   }
   const save = (e: RawEvent): boolean => {

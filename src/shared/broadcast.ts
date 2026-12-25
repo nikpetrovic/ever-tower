@@ -1,3 +1,4 @@
+import { shorten } from './short.ts'
 import type { Item, Outgoing } from './types.ts'
 
 const FIRST_LINE: Record<NonNullable<Outgoing['audience']>, string> = {
@@ -8,6 +9,15 @@ const FIRST_LINE: Record<NonNullable<Outgoing['audience']>, string> = {
 /** What is really sent: agents recognise an urgent message, and one to everyone, by its first lines. */
 export const sentText = ({ text, urgent, audience }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string }): string =>
   [urgent && 'URGENT', audience && FIRST_LINE[audience], text].filter((line) => line !== false && line !== undefined).join('\n')
+
+const REMOVED_LENGTH = 400
+
+/** What an agent gets when the user removes a message it was sent. */
+export const removalText = (text: string): string => [
+  'I have removed this message, which I sent you earlier from EverTower:',
+  shorten(text, REMOVED_LENGTH).split('\n').map((line) => `> ${line}`).join('\n'),
+  'If you have not started on it, ignore it, also in the future. If you have already started, finish it. If you passed it on to another agent, tell them the same. No reply is needed.',
+].join('\n\n')
 
 /** Every agent gets its own copy, named after the message and the agent. */
 const messageId = ({ id, outgoing, to }: Item): string | null =>

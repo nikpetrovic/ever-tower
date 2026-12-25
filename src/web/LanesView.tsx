@@ -7,6 +7,7 @@ import type { LaneChoice, LaneOrder } from './lanes.ts'
 import { Time, useItemClass, Who } from './Message.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
+import { RemoveMessage } from './RemoveMessage.tsx'
 import { useLaneDrag } from './useLaneDrag.ts'
 import { useStored } from './useStored.ts'
 
@@ -19,7 +20,7 @@ function Hop({ item, order, repos }: { item: Item; order: LaneOrder; repos: stri
       <article className={`hop ${useItemClass(item, repos)}`} style={{ gridColumn: `${from + 1} / ${to + 2}` }}>
         <div className="hop-head"><Who item={item} /><Time item={item} /></div>
         {arrow && <div className={`arrow ${arrow}`} />}
-        <MessageBody item={item} />
+        <MessageBody item={item} actions={item.outgoing && <RemoveMessage item={item} />} />
       </article>
     </div>
   )

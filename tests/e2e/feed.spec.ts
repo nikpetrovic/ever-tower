@@ -309,11 +309,23 @@ test('the panel waits at a question until it is answered, then goes to the next 
   await expect(panel.locator('.note.mine').last()).toBeInViewport({ timeout: 4000 })
   await expect(panel.getByRole('button', { name: /below/ })).toHaveCount(0)
 
-  // Later than the answers above, which have the real time.
-  append('ever-admin', 'al', fx.closing('Should it be blue?', { sessionId: 'al', cwd: repo('ever-admin'), at: new Date(Date.now() + 1000).toISOString() }))
+  // After the answers above have been read, because they have the real time.
+  await expect(panel.locator('.note.mine').last()).toContainText('Read', { timeout: 6000 })
+  await page.waitForTimeout(20)
+  append('ever-admin', 'al', fx.closing('Should it be blue?', { sessionId: 'al', cwd: repo('ever-admin'), at: new Date().toISOString() }))
   await note('Should it be blue?').getByRole('button', { name: 'Yes' }).click({ timeout: 4000 })
   await expect(panel.locator('.note.mine').last()).toContainText('Yes', { timeout: 4000 })
   await expect(note('Should it be blue?').getByRole('button', { name: 'Yes' })).toHaveCount(0)
+
+  // Removing the answer opens its question again, and tells the agent.
+  const mine = panel.locator('.note.mine', { hasText: 'Should it be blue?' })
+  await expect(mine).toContainText('Read', { timeout: 6000 })
+  await mine.getByRole('button', { name: 'Remove' }).click()
+  await mine.getByRole('button', { name: 'Remove it' }).click()
+  await expect(mine).toHaveCount(0, { timeout: 4000 })
+  await expect(note('Should it be blue?').getByRole('button', { name: 'Yes' })).toBeVisible()
+  await expect.poll(() => readFileSync(join(root, '.claude/projects', repo('ever-admin').replace(/[^a-zA-Z0-9]/g, '-'), 'al.jsonl'), 'utf8'), { timeout: 6000 }).toContain('I have removed this message')
+  await expect(panel.getByText('I have removed this message')).toHaveCount(0)
 })
 
 test('puts a question aside, also after a reload, and brings it back', async ({ page }) => {
@@ -383,7 +395,7 @@ test('writes to everyone at once, as one message', async ({ page }) => {
   await expect(mine).toContainText('Read by 2 of 2', { timeout: 6000 })
   await expect(mine).toContainText('No reply yet: Robin L Admin, Nora L News')
   await expect(mine).toHaveCount(1)
-  append('ever-news', 'nl', fx.closing('Working on the map.', { sessionId: 'nl', cwd: repo('ever-news'), at: new Date(Date.now() + 1000).toISOString() }))
+  append('ever-news', 'nl', fx.closing('Working on the map.', { sessionId: 'nl', cwd: repo('ever-news'), at: new Date().toISOString() }))
   await expect(mine).toContainText('No reply yet: Robin L Admin', LIVE)
   await expect(mine).not.toContainText('Nora L News')
   await page.getByRole('button', { name: 'Lanes' }).click()

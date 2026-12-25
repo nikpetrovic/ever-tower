@@ -85,6 +85,8 @@ describe('server', () => {
       expect(courier).not.toHaveBeenCalled()
     })
     it('are refused with a reason when the agent is not running', async () => {
+      expect((await call('DELETE', '/api/messages/unknown')).statusCode).toBe(404)
+      expect((await call('DELETE', '/api/items/unknown')).statusCode).toBe(404)
       const refused = await call('POST', '/api/messages', { ...valid, to: [{ personId: 'admin-worker', session: 'x' }] })
       expect(refused.statusCode).toBe(409)
       expect(refused.json<{ message: string }>().message).toBe('Alex W Admin is not running.')

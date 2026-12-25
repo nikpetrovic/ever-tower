@@ -192,9 +192,20 @@ function addMessages(app: FastifyInstance, { store, outbox }: Deps): void {
     outbox.send(newMessage.parse(request.body)).catch((error) => console.error(error))
     return reply.code(202).send()
   })
+  app.delete<{ Params: { id: string } }>('/api/messages/:id', (request, reply) => {
+    outbox.withdraw(request.params.id).catch((error) => console.error(error))
+    return reply.code(204).send()
+  })
 }
 
 function addAsides(app: FastifyInstance, { store, collector }: Deps): void {
+  // Only here: its agent isn't told.
+  app.delete<{ Params: { id: string } }>('/api/items/:id', (request, reply) => {
+    const { id } = request.params
+    if (!collector.items().some((i) => i.id === id && !i.outgoing)) return refuse(reply, 404, 'This message no longer exists')
+    if (store.hideItem(id)) collector.outgoingChanged()
+    return reply.code(204).send()
+  })
   const set = (aside: boolean) => (request: { params: { id: string } }, reply: FastifyReply) => {
     const { id } = request.params
     if (!collector.items().some((i) => i.id === id)) return refuse(reply, 404, 'This message no longer exists')
