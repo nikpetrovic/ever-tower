@@ -119,6 +119,17 @@ function addMessages(app: FastifyInstance, { config, outbox }: Deps): void {
   })
 }
 
+function addAsides(app: FastifyInstance, { store, collector }: Deps): void {
+  const set = (aside: boolean) => (request: { params: { id: string } }, reply: FastifyReply) => {
+    const { id } = request.params
+    if (!collector.items().some((i) => i.id === id)) return refuse(reply, 404, 'This message no longer exists')
+    if (store.setAside(id, aside)) collector.outgoingChanged()
+    return reply.code(204).send()
+  }
+  app.put<{ Params: { id: string } }>('/api/items/:id/aside', set(true))
+  app.delete<{ Params: { id: string } }>('/api/items/:id/aside', set(false))
+}
+
 /** The user's own picture is a file the user puts there: you.png, you.jpg or you.webp. */
 function findYourPhoto(photosDir: string): string | null {
   for (const { extension } of Object.values(IMAGES)) {
@@ -146,6 +157,7 @@ export function buildServer(deps: Deps): FastifyInstance {
   addConversations(app, deps)
   addPeople(app, deps, photosDir)
   addMessages(app, deps)
+  addAsides(app, deps)
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {

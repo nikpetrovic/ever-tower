@@ -33,6 +33,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS closings (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS typed (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT);
+  CREATE TABLE IF NOT EXISTS asides (item TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS positions (file TEXT PRIMARY KEY, offset INTEGER, inode INTEGER);
   CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
   CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT);
@@ -130,6 +131,10 @@ export function openStore(file: string, config: Config) {
     setOutgoing: (id: string, o: Pick<OutgoingRow, 'state' | 'reason' | 'msgId'>) => run('UPDATE outgoing SET state = ?, reason = ?, msg_id = ? WHERE id = ?', o.state, o.reason, o.msgId, id),
     /** For the start: whatever was being sent when EverTower stopped has an unknown end. */
     forgetSending: () => run("UPDATE outgoing SET state = 'unknown', reason = 'EverTower was stopped while sending. The message may or may not have been sent.' WHERE state = 'sending'"),
+
+    /** Messages the user has put aside without an answer. */
+    asides: () => new Set(all<{ item: string }>('SELECT item FROM asides').map((a) => a.item)),
+    setAside: (item: string, aside: boolean) => (aside ? run('INSERT OR IGNORE INTO asides VALUES (?)', item) : run('DELETE FROM asides WHERE item = ?', item)),
 
     // Reading progress
     position: (path: string): Position | null => {

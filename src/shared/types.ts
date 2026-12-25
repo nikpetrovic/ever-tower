@@ -54,6 +54,8 @@ export interface Item {
   isInfo?: boolean
   /** For notes, answers and questions to the user: still waiting, finished, or replaced by a newer version. Null for everything else. */
   forYou: 'open' | 'done' | 'replaced' | null
+  /** The user has put it aside without an answer. */
+  aside?: true
   /** Null unless the user wrote it in EverTower. */
   outgoing: Outgoing | null
   /** Only on the page: a message to everyone stands for the copies its receivers got. */
