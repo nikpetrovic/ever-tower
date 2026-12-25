@@ -4,6 +4,8 @@ import type { Item } from './types.ts'
 
 /** Texts up to this length are always shown whole. */
 const SHORT_LENGTH = 160
+/** The user's own words are cut only when they are much longer. */
+const OWN_LENGTH = 600
 /** How many questions of a closing reply are shown at once. */
 const MOST_QUESTIONS = 3
 
@@ -69,9 +71,13 @@ function shortClosing(text: string): string {
   return [shorten(text, SHORT_LENGTH, first.length).replace(/…$/, asks.length > 0 && first.length <= SHORT_LENGTH ? '' : '…'), ...asks.map((a) => shorten(a, SHORT_LENGTH))].join('\n\n')
 }
 
+/** A message of the user without the quoted question at its start. */
+export const ownWords = (text: string): string => text.replace(/^(?:>[^\n]*\n)+\s*/, '')
+
 /** One line to show instead of a long text: its author's own summary, or else its first sentence. Null when the whole text is short. */
-export function shortText({ kind, text, summary }: Item): string | null {
+export function shortText({ kind, text, summary, outgoing }: Item): string | null {
   if (kind === 'update' || text.length <= SHORT_LENGTH) return null
+  if (outgoing) return ownWords(text).length <= OWN_LENGTH ? null : shorten(ownWords(text), OWN_LENGTH)
   if (summary) return summary
   if (kind === 'closing') return shortClosing(text)
   const plain = withoutStart(text)

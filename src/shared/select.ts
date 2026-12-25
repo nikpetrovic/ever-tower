@@ -17,8 +17,9 @@ function belongs(item: Item, { members, updates }: Conversation): boolean {
   return isMember(item.from) && (item.to?.type === 'you' || isMember(item.to))
 }
 
+/** The user's own messages have no button of their own, so they are always there. */
 export function selectItems(items: Item[], conversation: Conversation, { kinds, onlyFrom }: Filters): Item[] {
   return items
-    .filter((i) => kinds.has(i.kind) && (onlyFrom === null || personId(i.from) === onlyFrom) && belongs(i, conversation))
+    .filter((i) => (i.outgoing !== null || kinds.has(i.kind)) && (onlyFrom === null || personId(i.from) === onlyFrom) && belongs(i, conversation))
     .toSorted((a, b) => a.at.localeCompare(b.at))
 }

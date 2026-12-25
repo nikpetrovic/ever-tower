@@ -3,16 +3,18 @@ import type { ReactNode } from 'react'
 import { placeOf } from '../shared/asks.ts'
 import { gather } from '../shared/broadcast.ts'
 import { formatTime } from '../shared/profile.ts'
+import { ownWords, shorten } from '../shared/short.ts'
 import { withoutEveryone } from '../shared/tags.ts'
 import type { Item } from '../shared/types.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { send } from './api.ts'
 import { Composer } from './Composer.tsx'
-import { withAnswer, withOldMessage } from './draft.ts'
+import { hasContent, withAnswer, withOldMessage } from './draft.ts'
 import type { Draft } from './draft.ts'
 import { Labels } from './Labels.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
+import { MessageText } from './MessageText.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
 import { DirectoryContext, PartyFace, useParty } from './people.tsx'
 import { ReadyAnswers } from './ReadyAnswers.tsx'
@@ -39,6 +41,14 @@ function Note({ item, actions, answers }: { item: Item; actions: ReactNode; answ
   )
 }
 
+const LAST_LENGTH = 120
+
+/** After an answer the list goes to the next question, so what was sent may be out of sight. */
+function LastSent({ item }: { item: Item }) {
+  const to = useParty(item.to)
+  return <div className="last-sent" role="status" aria-label="Your last message"><b>You</b> to {item.copies ? 'everyone' : to.name}: <MessageText text={shorten(ownWords(item.text), LAST_LENGTH)} /></div>
+}
+
 const isFinishedNote = (i: Item) => i.via === 'note' && i.forYou === 'done'
 
 /** The conversation between the user and the agents, newest at the bottom. */
@@ -46,6 +56,9 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
   const finished = useMemo(() => items.filter(isFinishedNote), [items])
   const current = useMemo(() => gather(items).filter((i) => !isFinishedNote(i) && (i.forYou !== 'replaced' || i.kind === 'closing')), [items])
   const [failed, setFailed] = useState(false)
+  const last = current.findLast((i) => i.outgoing)
+  /** What was sent before the panel was opened isn't news. */
+  const [lastBefore] = useState(last?.id)
   const { people, states } = useContext(DirectoryContext)
   const sessionOf = (i: Item) => (i.sessionId ? states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === i.sessionId)?.name : undefined)
   const lastClick = useRef(0)
@@ -87,6 +100,7 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
       <h1>To you</h1>
       <MessageList items={current} label="Messages for you" empty="Nothing is waiting for you." header={header} render={note} waitsFor={waitsForYou} placeKey="toYouPlace" answering={draft.answers?.itemId} />
       {failed && <p className="error" role="alert">That did not work. Is EverTower running?</p>}
+      {last && last.id !== lastBefore && !hasContent(draft) && <LastSent item={last} />}
       <Composer feed={feed} draft={draft} onDraft={onDraft} />
     </ResizablePanel>
   )

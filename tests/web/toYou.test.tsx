@@ -379,3 +379,35 @@ describe('a panel with open questions', () => {
     expect(position()).toBe(400)
   })
 })
+
+describe('your own messages', () => {
+  const words = 'Start with the first part, and leave the second one for later. '.repeat(4).trim()
+  const mine = (text: string): Item => ({ ...reply('news-liaison', text), id: 'mine', at: new Date(Date.UTC(2026, 0, 3)).toISOString() })
+  const main = () => within(screen.getByRole('main'))
+  it('show what you wrote, and not only the question', () => {
+    show(mine(`> Which part first?\n\n${words}`))
+    expect(panel().getByText(words)).toBeTruthy()
+    expect(main().getByText(words)).toBeTruthy()
+  })
+  it('are still shortened when they are very long, with your own words first', () => {
+    show(mine(`> Which part first?\n\nBegin here. ${words} ${words} ${words}`))
+    expect(panel().getByText(/^Begin here\./)).toBeTruthy()
+    expect(panel().getByRole('button', { name: 'Show all' })).toBeTruthy()
+  })
+  it('stay in the main section when a type of message is turned off', async () => {
+    show(mine('Go on'), item({ text: 'Between agents' }))
+    for (const name of ['Within a repo', 'Between repos']) await userEvent.click(main().getByRole('button', { name }))
+    expect(main().queryByText('Between agents')).toBeNull()
+    expect(main().getByText('Go on')).toBeTruthy()
+  })
+  it('are repeated above the text box after sending, until you write again', async () => {
+    const before = [note('Which colour?', 'open')]
+    const { rerender } = show(...before)
+    const sent = () => panel().queryByRole('status', { name: 'Your last message' })
+    expect(sent()).toBeNull()
+    rerender(<Tower state={towerState({ items: [...before, mine('> Which colour?\n\nBlue')] })} connected reload={async () => {}} />)
+    expect(sent()!.textContent).toBe('You to Nora L News: Blue')
+    await userEvent.type(panel().getByRole('combobox'), 'x')
+    expect(sent()).toBeNull()
+  })
+})
