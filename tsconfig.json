@@ -14,5 +14,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "pi", "tests", "*.config.ts"]
+  "include": ["src", "pi", "scripts", "tests", "*.config.ts"]
 }
