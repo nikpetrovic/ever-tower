@@ -137,7 +137,7 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
         ))}
       </div>
       {isWaiting
-        ? below !== null && <button type="button" className="follow" onClick={follow}>↓ {below > 0 ? `${below} more below` : 'More below'}</button>
+        ? below !== null && <button type="button" className="follow" aria-label={below > 0 ? `↓ ${below} more below` : '↓ More below'} title={below > 0 ? `${below} more below` : 'More below'} onClick={follow}>↓{below > 0 && ` ${below}`}</button>
         : !following && <button type="button" className="follow" onClick={follow}>Follow ↓{unseen > 0 && ` ${unseen} new`}</button>}
     </div>
   )

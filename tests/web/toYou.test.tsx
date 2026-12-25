@@ -172,7 +172,7 @@ describe('a panel with open questions', () => {
   it('opens at the first one, and says how many messages are below', () => {
     render(tower([info(0), info(1), question(2), info(3), info(4), info(5)]))
     expect(position()).toBe(200)
-    expect(panel().getByRole('button', { name: '↓ 2 more below' })).toBeTruthy()
+    expect(panel().getByRole('button', { name: '↓ 2 more below' }).textContent).toBe('↓ 2')
   })
   it('stays there when messages arrive, also after looking at the end', async () => {
     const items = [info(0), question(1), info(2), info(3)]
