@@ -99,7 +99,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           {warnings.map((w) => <p key={w} className="notice" role="status">{w}</p>)}
           {view === 'List' && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
           {inWindows && <WindowsView conversations={conversations} people={people} items={items} filters={filters} filterKey={filterKey} repos={repos} />}
-          {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} items={shown} people={people.filter((p) => conversation.members === 'all' || conversation.members.includes(p.id))} repos={repos} />}
+          {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} items={shown} people={people.filter((p) => conversation.members === 'all' || conversation.members.includes(p.id))} repos={repos} />}
         </main>
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
         {toYou === 'open' && !profile && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}

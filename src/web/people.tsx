@@ -12,13 +12,14 @@ export function useParty(party: Party | null): { person: Person | undefined; nam
 }
 
 /** What a person is doing and in which sessions, so that the user finds the right console. Work comes before everything else. */
-export function useActivity(personId: string): { status: Status; sessions: string[] } {
-  const { states } = useContext(DirectoryContext)
+export function activityOf(personId: string, states: PersonState[]): { status: Status; sessions: string[] } {
   const state = states.find((s) => s.personId === personId)
   const consoles = state?.consoles ?? []
   const status = consoles.some((c) => c.status === 'working') ? 'working' : state?.status ?? 'offline'
   return { status, sessions: consoles.filter((c) => c.status === status).map((c) => c.name) }
 }
+
+export const useActivity = (personId: string) => activityOf(personId, useContext(DirectoryContext).states)
 
 export function Face({ person, size }: { person: Person; size: number }) {
   const { states } = useContext(DirectoryContext)

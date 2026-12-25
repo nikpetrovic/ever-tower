@@ -182,3 +182,21 @@ test('answers a note, and interrupts two agents only after confirming', async ({
   for (const name of ['Nora L News', 'Robin L Admin']) await expect(mine('Stop the weather work').filter({ hasText: `to ${name}` })).toContainText('Read', { timeout: 6000 })
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'u-sent.png') })
 })
+
+test('makes room by moving agents to "Others", and remembers it', async ({ page }) => {
+  await page.setViewportSize({ width: 860, height: 700 })
+  await page.goto(`http://localhost:${port}`)
+  await page.evaluate(() => localStorage.setItem('toYou', 'closed'))
+  await page.reload()
+  await page.getByRole('button', { name: 'Lanes', exact: true }).click()
+  const heads = page.locator('.lane b')
+  await expect(heads).toHaveCount(4)
+  await expect(heads.last()).not.toBeInViewport()
+
+  await page.getByRole('button', { name: 'Remove Alex W Admin from the lanes' }).click()
+  await page.getByRole('button', { name: 'Remove Sam W News from the lanes' }).click()
+  await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Others'])
+  await expect(heads.last()).toBeInViewport()
+  await page.reload()
+  await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Others'])
+})
