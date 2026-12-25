@@ -68,7 +68,7 @@ A person belongs to a **role in a repo**, not to a session, so it survives new s
 | Sam W News | ever-news worker |
 
 - W = worker, L = liaison, last word = project.
-- Workers have men's photos; women's photos are used only for liaisons **[user]**. Name and photo must match by gender **[user]**: Alex, Robin and Sam are men, Nora is a woman.
+- Technical roles have men's photos, and liaisons women's **[user]** (changed in 037). Name and photo must match by gender **[user]**: Alex, Sam and Max are men, Robin and Nora are women.
 - Faces are realistic portrait photos **[user]**, stored on this machine and bundled with the app **[call]**. Name and photo can be changed in the profile.
 - If two worker sessions are open in one repo, both show as the same person; the profile lists the session names **[call]**.
 

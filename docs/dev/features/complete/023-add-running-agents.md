@@ -31,7 +31,7 @@ ALSO RUNNING (1)
 - An added project is its folder and its worktrees, not other projects below it **[call]**.
 - Notes in a liaison inbox are read only in projects that have a liaison. ever-admin and ever-news keep working exactly as now.
 - **Look:** the coloured line at the left edge stays the mark of a worker. Other roles look like a liaison **[call]**.
-- **Photos:** a choice of portraits; the user's own can be set afterwards in the profile. Workers are offered men only, liaisons men and women; name and photo must match **[user]**. For new roles the user decides.
+- **Photos:** a choice of portraits; the user's own can be set afterwards in the profile. Technical roles are offered men, liaisons women, and others both (changed in 037); name and photo must match **[user]**. For new roles the user decides.
 
 ## Where it is kept
 
