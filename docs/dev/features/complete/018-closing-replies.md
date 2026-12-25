@@ -10,7 +10,7 @@ Agents ask the user things at the end of their turn, in their own console. EverT
 
 - The last text of every turn, word for word. Work in progress, subagents and error messages stay out.
 - The short form is the first sentence and up to three questions, with "Show all" for the rest **[call]**.
-- The main window doesn't show them at first, because it is for messages between agents. "Show in list" on a closing reply adds them, and the "Closing replies" button that then appears removes them **[call]**.
+- The main window shows them from the start too **[user]** (changed in 041). The "Closing replies" button turns them off.
 - They don't count as an agent's work in its profile **[call]**.
 
 ## Questions
