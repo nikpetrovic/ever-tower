@@ -71,3 +71,15 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 
 - Rules for agents working here: [`AGENTS.md`](AGENTS.md)
 - Designs: [message feed](docs/dev/features/complete/002-agent-message-feed.md), [replies and urgent messages](docs/dev/features/complete/003-replies-and-urgent-messages.md), [pi agents](docs/dev/features/complete/020-pi-agents.md)
+
+## Auditors
+
+An auditor examines one project beside this one and reports flaws. It never changes the project. In the ever-tower folder:
+
+```bash
+npm run audit security ever-news
+```
+
+Types: `security`, `performance`, `code-quality`, `test`, `accessibility`. It opens as a normal Claude Code session, so you can talk to it. It ends with a short summary, and the full report is saved in `data/audits/`, which stays on this computer. To follow it in EverTower, add it like any other running agent.
+
+What each one looks for is in `.claude/agents/`, and the shared rules are in `docs/guides/auditing.md`.

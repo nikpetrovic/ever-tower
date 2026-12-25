@@ -8,6 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "audit": "node scripts/audit.ts",
     "start": "node src/server/main.ts",
     "build": "vite build",
     "dev": "vite",

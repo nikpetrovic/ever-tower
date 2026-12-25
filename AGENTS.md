@@ -23,9 +23,11 @@ A local live dashboard of AI agent sessions and the messages between them. The u
 - `src/shared/`: types, and pure logic used by the page (`select`, `mask`, `profile`, `short`, `tags`, `labels`).
 - `src/web/`: the React page. Photos are in `src/web/public/faces/`.
 - Claude Code's transcript format is internal and can change. Everything that knows it is in `transcript.ts`, `status.ts` and `courier.ts`. Unknown records are skipped; broken ones become a warning on the page.
+- `.claude/agents/`: the auditors, with their shared rules in `docs/guides/auditing.md`. They audit the projects beside this one and never change them.
 
 ## Commands
 
+- `npm run audit <type> <project>` starts an auditor. Only the user starts one.
 - `npm start`, or `npm run dev` for the page with live reload (needs `npm start` running too)
 - `npm test`, `npm test -- --coverage`, `npm run typecheck`
 - `npm run build && npm run test:e2e` (uses the installed Chrome)
