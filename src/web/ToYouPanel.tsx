@@ -82,7 +82,7 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
     </details>
   )
   return (
-    <ResizablePanel className="to-you" label="To you" storageKey="toYouWidth">
+    <ResizablePanel className="to-you" label="To you">
       <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
       <h1>To you</h1>
       <MessageList items={current} label="Messages for you" empty="Nothing is waiting for you." header={header} render={note} waitsFor={waitsForYou} placeKey="toYouPlace" answering={draft.answers?.itemId} />

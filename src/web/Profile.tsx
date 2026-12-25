@@ -7,6 +7,7 @@ import { send, sendPhoto } from './api.ts'
 import { Consoles } from './Consoles.tsx'
 import { MessageText } from './MessageText.tsx'
 import { Face } from './people.tsx'
+import { ResizablePanel } from './ResizablePanel.tsx'
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 
@@ -74,33 +75,35 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
   const description = roles.find((r) => isSameRole(r.name, person.role))?.description
   const { now, earlier } = profileOf(person.id, items, state)
   return (
-    <aside className="profile" aria-label={`Profile of ${person.name}`}>
+    <ResizablePanel className="profile" label={`Profile of ${person.name}`}>
       <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
-      <Face person={person} size={96} />
-      <h1>{person.name}</h1>
-      <p className="role">{person.repo} {person.role}</p>
-      {description && <p className="role hint">{description}</p>}
-      {person.character && <p className="role hint"><b>Character:</b> {person.character}</p>}
-      <h2>Now</h2>
-      <MessageText text={now} />
-      {state.sessions.length > 0 && (
-        <>
-          <h2>{state.sessions.length > 1 ? 'Open sessions' : 'Open session'}</h2>
-          {state.consoles ? <Consoles consoles={state.consoles} /> : <ul>{state.sessions.map((s, i) => <li key={i}>{s}</li>)}</ul>}
-        </>
-      )}
-      <div className="profile-actions">
-        <button type="button" className="button" onClick={() => onOnlyFrom(person.id)}>Show only messages from {person.name}</button>
-        <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Edit profile</button>
-        {person.added && <button type="button" className="quiet" onClick={() => void remove()}>Remove from EverTower</button>}
+      <div className="profile-body">
+        <Face person={person} size={96} />
+        <h1>{person.name}</h1>
+        <p className="role">{person.repo} {person.role}</p>
+        {description && <p className="role hint">{description}</p>}
+        {person.character && <p className="role hint"><b>Character:</b> {person.character}</p>}
+        <h2>Now</h2>
+        <MessageText text={now} />
+        {state.sessions.length > 0 && (
+          <>
+            <h2>{state.sessions.length > 1 ? 'Open sessions' : 'Open session'}</h2>
+            {state.consoles ? <Consoles consoles={state.consoles} /> : <ul>{state.sessions.map((s, i) => <li key={i}>{s}</li>)}</ul>}
+          </>
+        )}
+        <div className="profile-actions">
+          <button type="button" className="button" onClick={() => onOnlyFrom(person.id)}>Show only messages from {person.name}</button>
+          <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Edit profile</button>
+          {person.added && <button type="button" className="quiet" onClick={() => void remove()}>Remove from EverTower</button>}
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+        {editing && <EditPerson person={person} roles={roles} onSaved={onSaved} />}
+        <h2>Earlier</h2>
+        {earlier.length === 0 && <p className="role">Nothing yet.</p>}
+        <ol className="earlier">
+          {earlier.map((e, i) => <li key={i}><time dateTime={e.at}>{date.format(new Date(e.at))}</time><MessageText text={e.text} /></li>)}
+        </ol>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
-      {editing && <EditPerson person={person} roles={roles} onSaved={onSaved} />}
-      <h2>Earlier</h2>
-      {earlier.length === 0 && <p className="role">Nothing yet.</p>}
-      <ol className="earlier">
-        {earlier.map((e, i) => <li key={i}><time dateTime={e.at}>{date.format(new Date(e.at))}</time><MessageText text={e.text} /></li>)}
-      </ol>
-    </aside>
+    </ResizablePanel>
   )
 }
