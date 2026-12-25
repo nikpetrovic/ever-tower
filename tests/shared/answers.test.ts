@@ -36,7 +36,6 @@ describe('readyAnswers', () => {
     'Separately, is it OK to start part 3?',
     'Please confirm the colour.',
     'I need your OK for the new colour.',
-    'Should I merge PR 29 and start part 3?',
   ])('are yes and no for %j', (text) => {
     expect(answers(text)).toEqual(['Yes', 'No'])
   })
@@ -53,6 +52,14 @@ describe('readyAnswers', () => {
     'Everything is finished.',
   ])('are missing when yes or no would not be an answer to %j', (text) => {
     expect(answers(text)).toEqual([])
+  })
+  it.each([
+    'Should I merge PR 29 and start part 3?',
+    '1. Should the border stay?\n2. Should I merge it?',
+  ])('are missing when only the console can approve %j, except for pi', (text) => {
+    expect(answers(text)).toEqual([])
+    const item = closing('news-worker', text, { forYou: 'open' })
+    expect(readyAnswers(item, placeOf(item, state('idle'), 'pi'))).toHaveLength(2)
   })
   it('are missing when a click could not answer', () => {
     expect(answers('Should it stay?', 'waiting')).toEqual([])

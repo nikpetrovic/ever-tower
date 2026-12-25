@@ -10,7 +10,7 @@ import { noteToYou, reply, towerState } from '../items.ts'
 const states: PersonState[] = [
   { personId: 'admin-worker', status: 'offline', sessions: [] },
   { personId: 'admin-liaison', status: 'idle', sessions: ['ever-admin-liaison'] },
-  { personId: 'news-liaison', status: 'working', sessions: ['ever-news-liaison'] },
+  { personId: 'news-liaison', status: 'working', sessions: ['ever-news-liaison'], consoles: [{ name: 'ever-news-liaison', status: 'working', attachId: null }] },
   { personId: 'news-worker', status: 'idle', sessions: ['Build widgets', 'Fix rain'] },
 ]
 const question = { ...noteToYou('news-liaison', 'Pick a colour.'), id: 'note1', forYou: 'open' as const }

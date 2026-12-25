@@ -56,13 +56,17 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
     const lost = i.copies.filter(isLost).flatMap((c) => people.filter((p) => c.to?.type === 'person' && c.to.personId === p.id))
     return { ...i, text: [...lost.map((p) => `@${p.name}`), withoutEveryone(i.text)].join(' ') }
   }
+  const placeFor = ({ from, ...i }: Item) => {
+    if (from.type !== 'person') return null
+    return placeOf({ from, ...i }, states.find((s) => s.personId === from.personId), people.find((p) => p.id === from.personId)?.tool)
+  }
   /** A question of a closed session can't be answered here, so nothing waits for it. */
-  const waitsForYou = (i: Item) => i.from.type === 'person' && i.forYou === 'open' && placeOf(i, states.find((s) => i.from.type === 'person' && s.personId === i.from.personId))?.why !== 'closed'
+  const waitsForYou = (i: Item) => i.from.type === 'person' && i.forYou === 'open' && placeFor(i)?.why !== 'closed'
   const setAside = (i: Item, aside: boolean) =>
     send(aside ? 'PUT' : 'DELETE', `/api/items/${encodeURIComponent(i.id)}/aside`).then(() => setFailed(false), () => setFailed(true))
   const note = (i: Item) => (
     <Note key={i.id} item={i} answers={(visible) => <ReadyAnswers item={i} asksAreVisible={visible} session={sessionOf(i)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
-      {i.from.type === 'person' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
+      {i.from.type === 'person' && placeFor(i)?.place !== 'console' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
       {i.forYou === 'open' && <button type="button" onClick={() => void setAside(i, true)}>Not needed</button>}
       {i.aside && <button type="button" onClick={() => void setAside(i, false)}>Still needed</button>}
       {isLost(i) && <button type="button" onClick={() => onDraft(withOldMessage(draft, again(i)))}>Write again</button>}
