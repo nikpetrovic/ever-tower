@@ -72,6 +72,10 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 - Rules for agents working here: [`AGENTS.md`](AGENTS.md)
 - Designs: [message feed](docs/dev/features/complete/002-agent-message-feed.md), [replies and urgent messages](docs/dev/features/complete/003-replies-and-urgent-messages.md), [pi agents](docs/dev/features/complete/020-pi-agents.md)
 
+## Ready-made answers
+
+When an agent asks for an approval, a confirmation or an OK, its message in "To you" has the buttons **Yes** and **No**. A click sends the answer at once. An approval to merge, push or similar still has to be given in the console of a Claude Code agent; the message says so.
+
 ## Auditors
 
 An auditor examines one project beside this one and reports flaws. It never changes the project. In the ever-tower folder:

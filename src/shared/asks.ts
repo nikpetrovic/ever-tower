@@ -34,6 +34,12 @@ function questionsIn(text: string): string[] {
 /** What a closing reply asks the user, word for word. Recognised by its wording, so it can be wrong. */
 export const asksOf = (text: string): string[] => questionsIn(lastPart(text))
 
+/** The part of a message that can ask something: the end of a closing reply, or a whole note. */
+const askingPart = (item: Item): string => (item.kind === 'closing' ? lastPart(item.text) : item.text)
+
+/** What a message asks the user, word for word. */
+export const asksIn = (item: Item): string[] => questionsIn(askingPart(item))
+
 /** An answer from EverTower never counts as approval for these. Only the basic form: "is merged" asks for nothing. */
 const APPROVAL = /\b(commit|push|merge|delete|deploy|publish|install|approve|allow)\b/gi
 /** Says "yes" to something that was described before. */
@@ -68,7 +74,7 @@ export function placeOf(item: Item, state: PersonState | undefined, tool?: Perso
   if (!own) return result('console', 'closed')
   if (own.status === 'waiting') return result('console', 'prompt')
 
-  const context = item.kind === 'closing' ? lastPart(item.text) : item.text
+  const context = askingPart(item)
   const questions = questionsIn(context)
   const asks = questions.length > 0 ? questions : [item.text]
   const approvals = asks.map((a) => (tool === 'pi' ? [] : approvalsIn(a, context)))

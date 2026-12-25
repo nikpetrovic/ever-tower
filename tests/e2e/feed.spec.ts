@@ -297,10 +297,23 @@ test('the panel waits at a question until it is answered, then goes to the next 
     list.scrollTo({ top: e.closest<HTMLElement>('[data-id]')!.offsetTop + e.clientHeight - list.clientHeight, behavior: 'instant' })
   })
   await answer('Which colour?')
-  await expect(note('Which size?')).toBeInViewport({ ratio: 0.95, timeout: 4000 })
+  // Its lower edge is at the upper edge of the text box, also when the text box has become small again.
+  const gap = async () => {
+    const [list, question] = [(await log.boundingBox())!, (await note('Which size?').boundingBox())!]
+    return Math.abs(list.y + list.height - (question.y + question.height))
+  }
+  await expect.poll(gap, { timeout: 4000 }).toBeLessThan(3)
+  await page.waitForTimeout(600)
+  expect(await gap()).toBeLessThan(3)
   await answer('Which size?')
   await expect(panel.locator('.note.mine').last()).toBeInViewport({ timeout: 4000 })
   await expect(panel.getByRole('button', { name: /below/ })).toHaveCount(0)
+
+  // Later than the answers above, which have the real time.
+  append('ever-admin', 'al', fx.closing('Should it be blue?', { sessionId: 'al', cwd: repo('ever-admin'), at: new Date(Date.now() + 1000).toISOString() }))
+  await note('Should it be blue?').getByRole('button', { name: 'Yes' }).click({ timeout: 4000 })
+  await expect(panel.locator('.note.mine').last()).toContainText('Yes', { timeout: 4000 })
+  await expect(note('Should it be blue?').getByRole('button', { name: 'Yes' })).toHaveCount(0)
 })
 
 test('puts a question aside, also after a reload, and brings it back', async ({ page }) => {

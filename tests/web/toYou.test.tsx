@@ -194,7 +194,7 @@ describe('a panel with open questions', () => {
     expect(position()).toBe(0)
     // Finished notes move to the top of the panel, out of the list.
     rerender(tower([question(0, 'done'), info(1), question(2), info(3), info(4), answer('q0', 5)]))
-    expect(position()).toBe(100)
+    expect(position()).toBe(0)
     rerender(tower([question(0, 'done'), info(1), question(2, 'done'), info(3), info(4), answer('q0', 5), answer('q2', 6)]))
     expect(position()).toBe(500)
     rerender(tower([info(1), info(3), info(4), info(7), info(8), info(9), info(10)]))
@@ -206,9 +206,9 @@ describe('a panel with open questions', () => {
     rerender(tower([...items, answer('q2', 4)]))
     expect(position()).toBe(500)
     rerender(tower([...items, answer('q2', 4), answer('q0', 5)]))
-    expect(position()).toBe(200)
+    expect(position()).toBe(100)
   })
-  const scrollTo = (top: number) => { log().scrollTop = top; fireEvent.scroll(log()) }
+  const scrollTo = (top: number) => { fireEvent.wheel(log()); log().scrollTop = top; fireEvent.scroll(log()) }
   const five = [question(0), info(1), question(2), info(3), info(4), question(5), info(6), info(7), info(8)]
   const settled = (id: string) => five.map((i) => (i.id === id ? { ...i, forYou: 'done' as const } : i))
 
@@ -217,7 +217,15 @@ describe('a panel with open questions', () => {
     scrollTo(200)
     rerender(tower(settled('q2')))
     // The finished note has left the list, so everything after it is one place higher.
-    expect(position()).toBe(400)
+    expect(position()).toBe(300)
+  })
+  it('puts the next one right above the text box after an answer, and keeps it there when the list changes', () => {
+    const { rerender } = render(tower(five))
+    rerender(tower([...five, answer('q0', 9)]))
+    // q2 begins at 200 and ends at 300, which is now the lower edge.
+    expect(position() + 200).toBe(300)
+    rerender(tower([info(-1), ...five, answer('q0', 9)]))
+    expect(position() + 200).toBe(400)
   })
   it('stays when a question out of sight is settled elsewhere', () => {
     const { rerender } = render(tower(five))
@@ -228,7 +236,7 @@ describe('a panel with open questions', () => {
   it('does not move a second time when an answer is confirmed later', () => {
     const { rerender } = render(tower(five))
     rerender(tower([...five, answer('q0', 9)]))
-    expect(position()).toBe(200)
+    expect(position()).toBe(100)
     scrollTo(50)
     rerender(tower([...settled('q0'), answer('q0', 9)]))
     expect(position()).toBe(50)
@@ -289,7 +297,7 @@ describe('a panel with open questions', () => {
     await userEvent.click(panel().getAllByRole('button', { name: 'Not needed' })[0]!)
     expect(fetched.mock.calls[0]).toMatchObject(['/api/items/q0/aside', { method: 'PUT' }])
     rerender(tower([{ ...question(0, 'done'), aside: true }, info(1), question(2), info(3)]))
-    expect(position()).toBe(100)
+    expect(position()).toBe(0)
     await userEvent.click(panel().getByText('Done (1)'))
     await userEvent.click(panel().getByRole('button', { name: 'Still needed' }))
     expect(fetched.mock.calls[1]).toMatchObject(['/api/items/q0/aside', { method: 'DELETE' }])
