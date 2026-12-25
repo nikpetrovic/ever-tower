@@ -1,16 +1,16 @@
 import type { Conversation, Person } from '../shared/types.ts'
 import { Logo } from './Logo.tsx'
 import { StatusTag } from './Consoles.tsx'
-import { Face, useActivity } from './people.tsx'
+import { describing, Face, useActivity } from './people.tsx'
 
 interface Props {
   conversations: Conversation[]; people: Person[]; current: string
   onChoose: (id: string) => void; onNew: () => void; onPerson: (id: string) => void
 }
 
-function WorkingIn({ personId }: { personId: string }) {
-  const { status, sessions } = useActivity(personId)
-  return status === 'working' && <span className="working-in"><StatusTag status={status} />{sessions.map((name, i) => <small key={i}>{name}</small>)}</span>
+function WorkingIn({ person }: { person: Person }) {
+  const { status, sessions } = useActivity(person.id)
+  return status === 'working' && <span className="working-in"><StatusTag status={status} />{describing(person, sessions).map((name, i) => <small key={i}>{name}</small>)}</span>
 }
 
 export function Sidebar({ conversations, people, current, onChoose, onNew, onPerson }: Props) {
@@ -28,7 +28,7 @@ export function Sidebar({ conversations, people, current, onChoose, onNew, onPer
       {people.map((p) => (
         <button key={p.id} type="button" className="entry" onClick={() => onPerson(p.id)}>
           <Face person={p} size={34} />
-          <span>{p.name}<small>{p.repo} {p.role}</small><WorkingIn personId={p.id} /></span>
+          <span>{p.name}<small>{p.repo} {p.role}</small><WorkingIn person={p} /></span>
         </button>
       ))}
     </aside>

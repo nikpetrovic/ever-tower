@@ -143,18 +143,20 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lane-bar p { color: var(--soft); }
 .lane-heads, .lane-row { display: grid; grid-template-columns: repeat(var(--lanes), minmax(210px, 1fr)); min-width: calc(var(--lanes) * 210px + 28px); padding: 0 14px; }
 .lane-heads { position: sticky; top: 0; z-index: 2; background: #fff; }
-.lane { position: relative; display: flex; align-items: center; gap: 8px; padding: 12px 6px; }
+.lane { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 12px 6px 6px; }
 .lane b { font-weight: 600; }
 .lane .person { align-self: center; }
+.lane > .person, .lane-faces { margin-top: 10px; align-self: flex-start; }
 .lane-faces { flex: none; display: flex; }
 .lane-faces .person + .person { margin-left: -14px; }
 .remove-lane { position: absolute; top: 9px; right: 4px; width: 26px; height: 26px; border-radius: 50%; color: var(--soft); font-size: 18px; line-height: 1; text-align: center; }
 .remove-lane:hover { background: var(--panel); color: var(--ink); }
 .lane:has(.remove-lane) b { margin-right: 28px; }
-.lane-text { flex: 1; min-width: 0; display: grid; grid-template-rows: 23px 22px 19px; }
+.lane-text { flex: 1; min-width: 0; display: grid; grid-template-rows: 23px 22px 36px; }
 .lane-row-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-div.lane-row-text { display: flex; align-items: center; gap: 6px; }
-div.lane-row-text small { overflow: hidden; text-overflow: ellipsis; }
+div.lane-row-text { display: flex; align-items: center; }
+/* Always room for two lines, so that a longer description doesn't move anything. */
+small.lane-row-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 18px; }
 .rail { grid-row: 1; margin-left: 27px; border-left: 1px solid var(--strong-line); }
 .hop { position: relative; grid-row: 1; margin: 0 8px 14px 14px; padding: 5px 10px 8px; border-radius: 6px; background: var(--tint); }
 .hop-head { display: flex; justify-content: space-between; gap: 10px; }

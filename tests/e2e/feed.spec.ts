@@ -195,8 +195,8 @@ test('makes room by moving agents to "Others", and remembers it', async ({ page 
 
   await page.getByRole('button', { name: 'Remove Alex W Admin from the lanes' }).click()
   await page.getByRole('button', { name: 'Remove Sam W News from the lanes' }).click()
-  await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Others'])
+  await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Others (2)'])
   await expect(heads.last()).toBeInViewport()
   await page.reload()
-  await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Others'])
+  await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Others (2)'])
 })

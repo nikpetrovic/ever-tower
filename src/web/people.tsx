@@ -21,6 +21,11 @@ export function activityOf(personId: string, states: PersonState[]): { status: S
 
 export const useActivity = (personId: string) => activityOf(personId, useContext(DirectoryContext).states)
 
+const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ')
+
+/** Session names that say more than the role; a liaison's session is only named after it. */
+export const describing = (person: Person, sessions: string[]) => sessions.filter((s) => plain(s) !== plain(`${person.repo} ${person.role}`))
+
 export function Face({ person, size }: { person: Person; size: number }) {
   const { states } = useContext(DirectoryContext)
   const status = states.find((s) => s.personId === person.id)?.status ?? 'offline'
