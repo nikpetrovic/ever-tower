@@ -6,6 +6,8 @@ export interface Draft {
   text: string
   answers: { itemId: string; personId: string; quote: string } | null
   urgent: boolean
+  /** In a chat: the members who get it, when a message is sent again to those who didn't. */
+  only?: string[]
   /** Chosen session per person, for people who have several. */
   sessions: Readonly<Record<string, string>>
   /** The last message that was sent from this draft, and its id. */
@@ -74,6 +76,10 @@ function broadcastReceiver(person: Person, draft: Draft, states: PersonState[]):
   const working = states.find((s) => s.personId === person.id)?.consoles?.find((c) => c.status === 'working')?.name
   return { ...receiver, session: working ?? receiver.sessions[0] ?? null }
 }
+
+/** In a chat every member gets the message, without a tag. */
+export const chatReceivers = (draft: Draft, members: Person[], states: PersonState[]): DraftReceiver[] =>
+  members.filter((p) => !draft.only || draft.only.includes(p.id)).map((p) => broadcastReceiver(p, draft, states))
 
 /** Everyone who is running, or else the author of the answered note and everyone tagged, with the session that gets the message. */
 export function receiversOf(draft: Draft, people: Person[], states: PersonState[]): DraftReceiver[] {

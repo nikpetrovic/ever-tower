@@ -114,12 +114,12 @@ function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Dire
   // A note about a removed message matters to the user only when it didn't arrive.
   const isShown = (o: OutgoingRow) => !o.removedAt && (!o.removes || (!read.has(o) && (o.state === 'failed' || o.state === 'unknown')))
   return facts.outgoing.filter((o) => d.isPerson(o.to) && isShown(o)).map((o): Item => {
-    const { urgent, answers, audience } = o
+    const { urgent, answers, audience, chat } = o
     // Once it is read, only a warning about a message that was sent still matters.
     const outgoing = read.has(o) ? { state: 'read' as const, reason: o.state === 'sent' ? o.reason : null } : { state: o.state, reason: o.reason }
     return {
       id: o.id, kind: 'within', via: 'reply', at: o.at, dateOnly: false, from: { type: 'you' }, to: { type: 'person', personId: o.to },
-      text: o.text, summary: null, delivery: null, edited: false, forYou: null, outgoing: { ...outgoing, urgent, answers, ...(audience && { audience }) },
+      text: o.text, summary: null, delivery: null, edited: false, forYou: null, outgoing: { ...outgoing, urgent, answers, ...(audience && { audience }) }, ...(chat && { chat }),
     }
   })
 }
@@ -135,8 +135,29 @@ function stillCounts({ closings }: Facts, replies: Map<ReceiptRow, OutgoingRow>)
   }
 }
 
-/** A message to everyone says nothing about what one agent has asked. */
-const isPersonal = (o: Pick<OutgoingRow, 'audience' | 'answers'>) => !o.audience || o.answers !== null
+/** A message to several agents at once says nothing about what one of them has asked. */
+const isPersonal = (o: Pick<OutgoingRow, 'audience' | 'answers' | 'also'>) => !o.also && (!o.audience || o.answers !== null)
+
+/** The conversation that an agent's words at a time belong to: where the user last wrote to that session. */
+function chatsOf({ typed }: Facts, replies: Map<ReceiptRow, OutgoingRow>): (sessionId: string, at: string) => string | undefined {
+  const written = Map.groupBy([...replies].filter(([, o]) => !o.removes).map(([r, o]) => ({ sessionId: r.sessionId, at: time(r.at), chat: o.chat })).toSorted((a, b) => a.at - b.at), (w) => w.sessionId)
+  const typedIn = Map.groupBy(typed, (t) => t.sessionId)
+  return (sessionId, at) => {
+    const last = written.get(sessionId)?.findLast((w) => w.at <= time(at))
+    // What the user typed in the console since then belongs to no conversation.
+    return last && typedIn.get(sessionId)?.some((t) => time(t.at) > last.at && time(t.at) <= time(at)) ? undefined : last?.chat
+  }
+}
+
+/** Whether the user has written to all in the conversation where something was asked, and the agent has replied to that. */
+function settledInChat({ closings }: Facts, replies: Map<ReceiptRow, OutgoingRow>, chatAt: ReturnType<typeof chatsOf>): (sessionId: string, at: string) => boolean {
+  const shared = [...replies].filter(([, o]) => o.also)
+  return (sessionId, at) => {
+    const chat = chatAt(sessionId, at)
+    return chat !== undefined && shared.some(([r, o]) => r.sessionId === sessionId && o.chat === chat && time(r.at) > time(at)
+      && closings.some((c) => c.sessionId === sessionId && time(c.at) > time(r.at)))
+  }
+}
 
 /** An answer of only emoji belongs to the last message its session had read. */
 function withReactions(items: Item[], { sends }: Facts, replies: Map<ReceiptRow, OutgoingRow>): Item[] {
@@ -183,16 +204,19 @@ function answersToYou({ sends }: Facts, replies: Map<ReceiptRow, OutgoingRow>, i
     time(r.at) <= time(s.at) && (s.to === r.fromAddress || s.to.replace(/ \[[^\]]+\]$/, '') === HELPER_NAME))))
 }
 
-function answerItems(settling: OutgoingRow[], answers: Set<SendRow>, d: Directory): Item[] {
+interface Chats { chatAt: ReturnType<typeof chatsOf>; isSettled: ReturnType<typeof settledInChat> }
+
+function answerItems(settling: OutgoingRow[], answers: Set<SendRow>, d: Directory, { chatAt, isSettled }: Chats): Item[] {
   const sorted = [...answers].filter((s) => d.personForSession(s.sessionId) !== null)
   return sorted.map((s, index): Item => {
     const from = d.partyFor(s.sessionId)
     const isAfter = (at: string) => time(at) > time(s.at)
-    const isFinished = sorted.slice(index + 1).some((x) => isDeepStrictEqual(d.partyFor(x.sessionId), from))
+    const chat = chatAt(s.sessionId, s.at)
+    const isFinished = isSettled(s.sessionId, s.at) || sorted.slice(index + 1).some((x) => isDeepStrictEqual(d.partyFor(x.sessionId), from))
       || settling.some((o) => from.type === 'person' && o.to === from.personId && (o.answers === s.toolUseId || (isPersonal(o) && isAfter(o.at))))
     return {
       id: s.toolUseId, kind: 'within', via: 'message', at: s.at, dateOnly: false, from, to: { type: 'you' },
-      text: s.text, summary: s.summary, delivery: 'confirmed', edited: false, forYou: isFinished ? 'done' : 'open', outgoing: null,
+      text: s.text, summary: s.summary, delivery: 'confirmed', edited: false, forYou: isFinished ? 'done' : 'open', outgoing: null, ...(chat && { chat }),
     }
   })
 }
@@ -260,7 +284,7 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
 }
 
 /** What agents write to the user in their consoles. A question waits until the user reacts there or here, or the same session asks again. */
-function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<ReceiptRow, OutgoingRow>, d: Directory, speaks: ReturnType<typeof speaksToYou>): Item[] {
+function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<ReceiptRow, OutgoingRow>, d: Directory, speaks: ReturnType<typeof speaksToYou>, { chatAt, isSettled }: Chats): Item[] {
   // Every turn ends with one, also when only another agent wrote. A liaison's are then for nobody.
   const isToYou = (c: ClosingRow) => speaks(c.sessionId, c.at)
   const lastIn = (all: { sessionId: string; at: string }[]) => {
@@ -274,7 +298,7 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
   const newestQuestion = new Map(asking.map((c) => [c.sessionId, c]))
   const answered = new Set(settling.map((o) => o.answers))
   const stateOf = (c: ClosingRow): Item['forYou'] => {
-    if (lastTyped(c) > time(c.at)) return 'done'
+    if (lastTyped(c) > time(c.at) || isSettled(c.sessionId, c.at)) return 'done'
     // An answer from here approves nothing. Without one in the console, the agent's next reply says what is still open.
     const isEnough = lastClosing(c) > time(c.at) || !needsApproval(c.text)
     if ((answered.has(c.recordId) || lastFromHere(c) > time(c.at)) && isEnough) return 'done'
@@ -284,9 +308,10 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
   return facts.closings.flatMap((c): Item[] => {
     const personId = d.personForSession(c.sessionId)
     if (!personId) return []
+    const chat = isToYou(c) ? chatAt(c.sessionId, c.at) : undefined
     return [{
       id: c.recordId, kind: 'closing', via: 'closing', at: c.at, dateOnly: false, from: { type: 'person', personId }, to: isToYou(c) ? { type: 'you' } : null, sessionId: c.sessionId,
-      text: c.text, summary: null, delivery: null, edited: false, forYou: isAsking.has(c) ? stateOf(c) : null, outgoing: null,
+      text: c.text, summary: null, delivery: null, edited: false, forYou: isAsking.has(c) ? stateOf(c) : null, outgoing: null, ...(chat && { chat }),
     }]
   })
 }
@@ -341,11 +366,13 @@ export function createJoiner(store: Store) {
     const counts = stillCounts(facts, replies)
     const settling = facts.outgoing.filter((o) => counts(o) && (read.has(o) || o.state === 'sending' || o.state === 'sent'))
     const answering = new Map([...replies].filter(([, o]) => counts(o)))
+    const chatAt = chatsOf(facts, replies)
+    const chats = { chatAt, isSettled: settledInChat(facts, answering, chatAt) }
     const others = { ...facts, receipts: facts.receipts.filter((r) => !replies.has(r)), sends: facts.sends.filter((s) => !answers.has(s)) }
     const asides = store.asides()
     const hidden = store.hidden()
     const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
-    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(putAside)
+    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d, chats), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks, chats)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {

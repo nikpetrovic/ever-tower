@@ -14,6 +14,8 @@ export function useParty(party: Party | null): { person: Person | undefined; nam
 
 const list = new Intl.ListFormat('en-GB')
 
+export const listNames = (people: Pick<Person, 'name'>[]): string => list.format(people.map((p) => p.name))
+
 /** Who got a message: "everyone", or the names. */
 export function useRecipients({ to, copies, outgoing }: Item): string {
   const { people } = useContext(DirectoryContext)

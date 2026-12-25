@@ -51,7 +51,7 @@ export function ReadyAnswers({ item, asksAreVisible, session, isAnswered, draft,
     setBusy(true)
     setError(null)
     try {
-      await sendMessage({ id, to, text: own.text, urgent: false, answers: item.id, audience: null })
+      await sendMessage({ id, to, text: own.text, urgent: false, answers: item.id, audience: null, ...(item.chat && { chat: item.chat }) })
       if (draft.answers?.itemId === item.id && !hasContent(draft)) onDraft(EMPTY_DRAFT)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

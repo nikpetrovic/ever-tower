@@ -19,7 +19,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 ## What you can do
 
 - **List, Windows, Lanes:** three views of the same messages, switched at the top right.
-- **To you:** a panel with everything the agents need from you. The same notes are marked in orange in the list. Drag its left edge to change the width; a double click resets it. The details of an agent have the same width.
+- **To you:** a panel in "Everything" and Windows with everything the agents need from you. The same notes are marked in orange in the list. Drag its left edge to change the width; a double click resets it. The details of an agent have the same width.
 - **Liaisons** never write to you first: only their direct reply to your message counts as one to you. Everything else they write is in the main section. What they need from you goes to their worker, who asks you.
 - **Open questions:** the "To you" panel stays at a question until you have answered it, and says how many messages are below. Then it goes to the next question, or to the end when there is none.
 - **Not needed:** puts an open question aside without an answer. It moves to "Done", where **Still needed** brings it back. The agent isn't told.
@@ -29,7 +29,8 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Urgent:** asks the agents you tick to stop. You see the exact text and every running agent first, and nothing is sent before you confirm.
 - **Show all:** long messages show a short summary first; this opens the exact text.
 - **Follow:** the list moves with new messages until you scroll up. The button starts it again.
-- **Conversations:** choose two or more people and see only what they say to each other. They are saved.
+- **Conversations you create** are chats: choose two or more people, and what you write goes to all of them without a tag. Offline Claude agents wake up; you see who before you send. Only your messages there and the replies to them are shown; what agents write to each other stays in "Everything". Each agent answers separately and is told who else got the message. Yes and No go only to the agent who asked.
+- **New messages:** a red number next to "Everything" and next to each conversation. It clears once they have been on your screen, and reading a message in one place clears it in both. Questions you haven't answered keep their own count on the "To you" button.
 - **Types:** turn messages between repos, messages within a repo, and updates on or off.
 - **Who is working:** a green "Working" label in the people list and at the top of the lanes, with the name of the session. Click the person to see how to open its console.
 - **Closing replies:** the last text of every turn, in "To you" and in the main section. The buttons at the top turn each type of message off and on there, and the browser remembers it. An open question says whether you can answer it here or need the agent's console.

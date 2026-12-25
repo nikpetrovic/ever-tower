@@ -6,9 +6,12 @@ const FIRST_LINE: Record<NonNullable<Outgoing['audience']>, string> = {
   affected: 'TO EVERYONE: reply only if this affects your work. Otherwise carry on and don’t reply.',
 }
 
+/** In a conversation with several agents, everyone gets a copy and answers separately. */
+const sharedLine = (also: string) => `TO YOU AND ${also.toUpperCase()}: I wrote this to all of you. You don’t see each other’s answers, so write to each other if you need to.`
+
 /** What is really sent: agents recognise an urgent message, and one to everyone, by its first lines. An introduction comes last. */
-export const sentText = ({ text, urgent, audience, intro }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string; intro?: string }): string =>
-  [urgent && 'URGENT', audience && FIRST_LINE[audience], text, intro && `\n---\n${intro}`].filter((line) => line !== false && line !== undefined && line !== '').join('\n')
+export const sentText = ({ text, urgent, audience, also, intro }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string; also?: string; intro?: string }): string =>
+  [urgent && 'URGENT', audience && FIRST_LINE[audience], also && sharedLine(also), text, intro && `\n---\n${intro}`].filter((line) => line !== false && line !== undefined && line !== '').join('\n')
 
 const REMOVED_LENGTH = 400
 

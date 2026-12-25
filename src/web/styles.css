@@ -341,3 +341,14 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .lane-latest { position: absolute; top: calc(100% + 8px); left: 6px; right: 6px; display: block; padding: 8px 10px; border: 1px dashed var(--strong-line); border-radius: 8px; background: #fff; text-align: left; font-size: 14.5px; line-height: 1.4; overflow-wrap: anywhere; cursor: pointer; }
 .lane-latest b { display: block; margin: 0; }
 .lane-latest:hover { background: var(--panel); }
+
+/* Conversations the user created */
+.entry .badge { margin-left: auto; min-width: 22px; padding: 1px 7px; border-radius: 11px; background: #c4453c; color: #fff; font-size: 13px; font-weight: 600; line-height: 20px; text-align: center; }
+.chat-members { display: flex; gap: 8px; margin-left: auto; }
+.chat { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.chat .list > .scroll > div { padding: 6px 24px; }
+.chat .note { width: fit-content; min-width: min(280px, 100%); max-width: min(720px, 84%); padding: 11px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.chat .note.mine { margin-left: auto; background: #e4eefb; border-color: #c5d8f1; }
+.chat .note.for-you { border-left: 7px solid #e07b00; }
+.chat .composer { padding: 12px 24px 16px; }
+.chat .composer .actions { justify-content: flex-end; }

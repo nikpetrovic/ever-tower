@@ -102,13 +102,16 @@ test('shows messages live, joins both copies, and offers all views', async ({ pa
   await page.getByLabel('Name').fill('My two')
   await page.getByRole('button', { name: 'Create conversation' }).click()
   await expect(page.getByRole('heading', { name: 'My two' })).toBeVisible()
-  // Without the notes, which are Sam's.
+  // A chat of its own: nothing that agents write to each other, and no panel.
+  await expect(page.locator('.chat')).toContainText('will get what you write here')
+  await expect(page.getByRole('complementary', { name: 'To you' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Liaisons' }).click()
   await expect(messages).toHaveCount(1)
   await page.getByRole('button', { name: 'Lanes' }).click()
   await expect(page.locator('.lane')).toHaveCount(2)
   await expect(message.locator('.arrow.right')).toHaveCount(1)
   await page.getByRole('button', { name: 'Windows' }).click()
-  await expect(page.getByRole('region', { name: 'My two' }).getByRole('article')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Liaisons' }).getByRole('article')).toHaveCount(1)
   expect(foreign).toEqual([])
 })
 
@@ -397,6 +400,44 @@ test('the panel waits at a question until it is answered, then goes to the next 
   await expect(note('Should it be blue?').getByRole('button', { name: 'Yes' })).toBeVisible()
   await expect.poll(() => readFileSync(join(root, '.claude/projects', repo('ever-admin').replace(/[^a-zA-Z0-9]/g, '-'), 'aw.jsonl'), 'utf8'), { timeout: 6000 }).toContain('I have removed this message')
   await expect(panel.getByText('I have removed this message')).toHaveCount(0)
+})
+
+test('chats with two agents at once, apart from everything else', async ({ page }) => {
+  setAgents(nora(), sam())
+  inbox('# Inbox\n')
+  const now = () => new Date(Date.now() + 1000).toISOString()
+  const says = (session: 'nl' | 'nw', text: string) => append('ever-news', session, fx.closing(text, { sessionId: session, cwd: repo('ever-news'), at: now() }))
+  await page.goto(`http://localhost:${port}`)
+  await expect.poll(async () => (await (await page.request.get(`http://localhost:${port}/api/state`)).json()).states.find((s: { personId: string }) => s.personId === 'news-worker').sessions.length, { timeout: 7000 }).toBe(1)
+  await page.getByRole('button', { name: '+ New conversation' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Nora L News/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Sam W News/ }).click()
+  await page.getByLabel('Name').fill('Both')
+  await page.getByRole('button', { name: 'Create conversation' }).click()
+
+  const chat = page.locator('.chat')
+  await chat.getByRole('combobox', { name: 'Message' }).fill('How far are you?')
+  await page.keyboard.press('Enter')
+  await expect(chat.locator('.note.mine')).toHaveCount(1)
+  await expect(chat.locator('.note.mine')).toContainText('Read by 2 of 2', { timeout: 6000 })
+  says('nl', 'The plan is ready.')
+  says('nw', 'Shall I start with blue?')
+  await expect(chat.locator('.note')).toHaveCount(3, LIVE)
+  const [mine, theirs] = [(await chat.locator('.note.mine').boundingBox())!, (await chat.locator('.note', { hasText: 'The plan is ready.' }).boundingBox())!]
+  expect(mine.x).toBeGreaterThan(theirs.x + 100)
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
+
+  // One click goes only to the agent who asked.
+  await chat.getByRole('button', { name: 'Yes' }).click({ timeout: 4000 })
+  await expect(chat.locator('.note.mine').last()).toContainText('to Sam W News')
+  await page.getByRole('button', { name: 'Liaisons' }).click()
+  await page.waitForTimeout(1100)
+  says('nw', 'Started.')
+  await expect(page.getByRole('button', { name: 'Both 1' })).toBeVisible(LIVE)
+  await expect(page.getByRole('button', { name: 'Everything 1' })).toBeVisible()
+  await page.getByRole('button', { name: 'Everything 1' }).click()
+  await expect(page.getByRole('complementary', { name: 'To you' })).toContainText('Started.')
+  await expect(page.getByRole('button', { name: 'Both', exact: true })).toBeVisible()
 })
 
 test('puts a question aside, also after a reload, and brings it back', async ({ page }) => {
