@@ -100,12 +100,17 @@ export interface Console {
   sessionId?: string
 }
 
+/** The session that continues when the user writes to someone who is offline. */
+export interface Asleep { sessionId: string; name: string; lastUsed: string }
+
 export interface PersonState {
   personId: string
   status: Status
   sessions: string[]
   /** The same sessions in the same order, with more details. */
   consoles?: Console[]
+  /** Only when no session is open. */
+  asleep?: Asleep
 }
 
 export interface TowerState {

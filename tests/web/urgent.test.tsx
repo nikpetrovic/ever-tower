@@ -39,6 +39,15 @@ describe('urgent messages', () => {
     expect(dialog().getByText(/Working\. Last: Building the login page\./)).toBeTruthy()
     expect(dialog().getByText(/Not running: Robin L Admin/)).toBeTruthy()
   })
+  it('wake only someone who is tagged', async () => {
+    const asleep = { sessionId: 's-old', name: 'ever-admin-liaison', lastUsed: '2026-01-02T10:00:00.000Z' }
+    render(<Tower state={towerState({ states: states.map((s) => (s.personId === 'admin-liaison' ? { ...s, asleep } : s)) })} connected reload={async () => {}} />)
+    await write('@robin{Enter}stop')
+    expect(agent('Robin').checked).toBe(true)
+    expect(dialog().getByText('Offline. This wakes them up.')).toBeTruthy()
+    await userEvent.click(interrupt())
+    expect(JSON.parse(String(fetched.mock.calls[0]![1]!.body)).to).toEqual([{ personId: 'admin-liaison', session: 'ever-admin-liaison', wake: 's-old' }])
+  })
   it('are never confirmed by pressing Enter twice', async () => {
     show()
     await userEvent.type(box(), '@nora{Enter}stop')

@@ -40,6 +40,29 @@ beforeEach(() => {
   agents = async () => '[]'
 })
 
+describe('someone who is asleep', () => {
+  const said = (id: string, at: string, name?: string) => write(transcript('ever-admin', id), ...(name ? [fx.agentName(name, id)] : []), fx.closing('Done.', { sessionId: id, cwd: ADMIN(), at, id: `c-${id}` }))
+  const asleep = (c: ReturnType<typeof make>['c']) => c.states().find((s) => s.personId === 'admin-worker')?.asleep
+  it('has the last session they talked in, which can be woken', async () => {
+    said('old', '2026-01-02T10:00:00.000Z', 'Old work')
+    said('new', '2026-01-03T10:00:00.000Z', 'Fix login')
+    const { c } = make()
+    c.tick()
+    await c.refreshStates()
+    expect(asleep(c)).toEqual({ sessionId: 'new', name: 'Fix login', lastUsed: '2026-01-03T10:00:00.000Z' })
+    expect(c.folderOf('new')).toBe(ADMIN())
+    expect(c.states().find((s) => s.personId === 'news-worker')?.asleep).toBeUndefined()
+  })
+  it('has none while a session is open', async () => {
+    said('new', '2026-01-03T10:00:00.000Z', 'Fix login')
+    agents = async () => JSON.stringify([{ sessionId: 'new', name: 'Fix login', pid: 1, status: 'idle', cwd: ADMIN() }])
+    const { c } = make()
+    c.tick()
+    await c.refreshStates()
+    expect(asleep(c)).toBeUndefined()
+  })
+})
+
 describe('collector', () => {
   it('finds the time of notes that existed on the first run in the transcripts', () => {
     const cwd = join(root, 'ever-news')

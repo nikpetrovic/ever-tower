@@ -1,5 +1,5 @@
 import { quoteOf, taggedPeople, tagsEveryone, unknownTag } from '../shared/tags.ts'
-import type { Item, Outgoing, Person, PersonState } from '../shared/types.ts'
+import type { Asleep, Item, Outgoing, Person, PersonState } from '../shared/types.ts'
 
 /** What the user is writing. */
 export interface Draft {
@@ -13,7 +13,11 @@ export interface Draft {
 }
 export const EMPTY_DRAFT: Draft = { text: '', answers: null, urgent: false, sessions: {}, lastTry: null }
 
-export interface DraftReceiver { person: Person; sessions: string[]; session: string | null; /** The chosen session, when it is no longer open. */ closed: string | null }
+export interface DraftReceiver { person: Person; sessions: string[]; session: string | null; /** The chosen session, when it is no longer open. */ closed: string | null; /** Nobody is awake: sending opens this session again. */ asleep?: Asleep }
+
+/** What the server needs to know about a receiver. */
+export const addressOf = ({ person, session, asleep }: DraftReceiver): { personId: string; session: string; wake?: string } =>
+  ({ personId: person.id, session: session!, ...(asleep && { wake: asleep.sessionId }) })
 
 /** The text without the quote at its beginning. */
 const ownText = ({ text, answers }: Draft) => (answers && text.startsWith(answers.quote) ? text.slice(answers.quote.length) : text)
@@ -38,7 +42,9 @@ export function withOldMessage(draft: Draft, { text, outgoing, to }: Item): Draf
 }
 
 export function receiverFor(person: Person, draft: Draft, states: PersonState[]): DraftReceiver {
-  const sessions = [...new Set(states.find((s) => s.personId === person.id)?.sessions ?? [])]
+  const state = states.find((s) => s.personId === person.id)
+  const sessions = [...new Set(state?.sessions ?? [])]
+  if (sessions.length === 0 && state?.asleep) return { person, sessions, session: state.asleep.name, closed: null, asleep: state.asleep }
   const chosen = draft.sessions[person.id]
   if (chosen !== undefined) {
     // Never another session than the chosen one.

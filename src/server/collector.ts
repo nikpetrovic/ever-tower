@@ -135,7 +135,10 @@ export function createCollector({ config, store, listAgents, listPi = async () =
   const stateOf = (p: Person): PersonState => {
     const own = p.tool === 'pi' ? piConsoles(open.inPi, p) : open.agents.filter((s) => s.status !== 'offline' && joiner.personForSession(s.sessionId) === p.id)
     const consoles = own.map(({ name, status, attachId, sessionId }) => ({ name, status, attachId, sessionId }))
-    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles }
+    const last = own.length === 0 && p.tool !== 'pi' ? joiner.lastSession(p.id) : null
+    // Its name in the list is the one it has when it continues.
+    const asleep = last && { sessionId: last.sessionId, name: open.agents.find((s) => s.sessionId === last.sessionId)?.name ?? last.name, lastUsed: last.lastUsed }
+    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(asleep && { asleep }) }
   }
   /** Open sessions that belong to nobody. One without a transcript yet may still turn out to be of someone in its project. */
   const findRunning = (): RunningAgent[] => {
@@ -256,6 +259,8 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       timers = []
     },
     items: joiner.items,
+    /** Where a closed session has to be continued. */
+    folderOf: (sessionId: string): string | null => store.config().people.map((p) => joiner.lastSession(p.id)).find((s) => s?.sessionId === sessionId)?.cwd ?? null,
     /** Nobody is running before the first look. */
     states: () => (states.length > 0 ? states : store.config().people.map((p): PersonState => ({ personId: p.id, status: 'offline', sessions: [] }))),
     running: () => running,

@@ -272,6 +272,26 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
   })
 }
 
+export interface LastSession { sessionId: string; name: string; lastUsed: string; cwd: string }
+
+/** The session each person last talked in with the user or another agent. Sessions without a word to anyone don't count. */
+function lastSessions(facts: Facts, d: Directory): Map<string, LastSession> {
+  const talked = new Set([...facts.closings, ...facts.typed].map((r) => r.sessionId))
+  const used = new Map<string, string>()
+  for (const { sessionId, at } of [...facts.closings, ...facts.typed, ...facts.receipts]) {
+    if (time(at) > time(used.get(sessionId) ?? at) || !used.has(sessionId)) used.set(sessionId, at)
+  }
+  const last = new Map<string, LastSession>()
+  for (const { id, cwd, names } of facts.sessions) {
+    const personId = d.personForSession(id)
+    const lastUsed = used.get(id)
+    if (!personId || !lastUsed || !cwd || !talked.has(id)) continue
+    const before = last.get(personId)
+    if (!before || time(lastUsed) > time(before.lastUsed)) last.set(personId, { sessionId: id, name: names.at(-1) ?? id, lastUsed, cwd })
+  }
+  return last
+}
+
 /** Commands contain a note's text with other line breaks and quotes than the inbox does. */
 const simplify = (text: string) => text.replaceAll('\\', '').replace(/\s+/g, ' ')
 
@@ -281,6 +301,7 @@ export function createJoiner(store: Store) {
   let changed = true
   /** What agents wrote into inboxes since EverTower started. Only needed to date the notes of the first run, so it isn't saved. */
   let written: { at: string; text: string }[] = []
+  let sleepers = new Map<string, LastSession>()
   let directory = createDirectory(store.config(), { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [], closings: [], typed: [], outgoing: [] })
 
   const derive = (): Item[] => {
@@ -288,6 +309,7 @@ export function createJoiner(store: Store) {
     const facts = store.facts()
     const d = createDirectory(config, facts)
     directory = d
+    sleepers = lastSessions(facts, d)
     const inboxes = new Map(config.repos.map((r) => {
       const text = store.inboxText(r.name)
       return [r.name, text === null ? null : parseInbox(text)] as const
@@ -365,6 +387,7 @@ export function createJoiner(store: Store) {
     },
     items: (): Item[] => [...shown.values()],
     /** As of the last flush. */
+    lastSession: (personId: string): LastSession | null => sleepers.get(personId) ?? null,
     isKnownSession: (sessionId: string): boolean => directory.isKnownSession(sessionId),
     personForSession: (sessionId: string): string | null => directory.personForSession(sessionId),
   }

@@ -85,6 +85,44 @@ describe('outbox', () => {
   })
 })
 
+describe('a message to an agent that is asleep', () => {
+  const asleep = { sessionId: 's-old', name: 'Fix login', lastUsed: '2026-01-02T10:00:00.000Z' }
+  const sleeper = { personId: 'admin-worker', session: 'Fix login', wake: 's-old' }
+  const now: PersonState[] = [{ ...running('admin-worker'), asleep }, running('news-liaison', 'ever-news-liaison')]
+  const setup = (woken: { ok: true; name: string } | { ok: false; reason: string }) => {
+    const courier = vi.fn(async (_to: string, _text: string): Promise<SendOutcome> => ok)
+    const wake = vi.fn(async (_id: string) => woken)
+    return { courier, wake, outbox: createOutbox({ store, courier, wake, states: () => now, onChange }) }
+  }
+
+  it('wakes it first, and goes to the name it has then', async () => {
+    const { courier, wake, outbox } = setup({ ok: true, name: 'Login, part 2' })
+    await outbox.send(message({ to: [sleeper] }))
+    expect(wake).toHaveBeenCalledExactlyOnceWith('s-old')
+    expect(courier).toHaveBeenCalledExactlyOnceWith('Login, part 2', expect.stringContaining('Yes'))
+    expect(rows()).toMatchObject([{ state: 'sent', session: 'Login, part 2' }])
+  })
+  it('is not sent when it does not wake up', async () => {
+    const { courier, outbox } = setup({ ok: false, reason: 'The agent didn’t wake up in time.' })
+    await outbox.send(message({ to: [sleeper, liaison] }))
+    expect(courier.mock.calls.map(([to]) => to)).toEqual(['ever-news-liaison'])
+    expect(rows().map((r) => [r.state, r.reason])).toEqual([['failed', 'The agent didn’t wake up in time.'], ['sent', null]])
+  })
+  it('wakes nobody without being asked to, and no other session', () => {
+    const { wake, outbox } = setup({ ok: true, name: 'x' })
+    expect(() => outbox.send(message({ to: [{ personId: 'admin-worker', session: 'Fix login' }] }))).toThrow(/not running/)
+    expect(() => outbox.send(message({ to: [{ ...sleeper, wake: 'other' }] }))).toThrow(/not running/)
+    expect(wake).not.toHaveBeenCalled()
+    expect(rows()).toEqual([])
+  })
+  it('introduces the agent once, also when it is awake the next time', async () => {
+    const { courier, outbox } = setup({ ok: true, name: 'Fix login' })
+    await outbox.send(message({ to: [sleeper] }))
+    await outbox.send(message({ id: 'b', to: [sleeper] }))
+    expect(courier.mock.calls.map(([, text]) => text.includes('Alex W Admin'))).toEqual([true, false])
+  })
+})
+
 describe('removing a message', () => {
   const shown = () => rows().filter((r) => !r.removedAt && !r.removes)
   const notices = () => rows().filter((r) => r.removes)

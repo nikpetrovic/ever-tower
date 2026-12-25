@@ -63,6 +63,12 @@ describe('closing replies in the panel', () => {
     show([open('Which colour?', { sessionId: 'ab-12' })])
     expect(panel().getByText('claude --resume ab-12')).toBeTruthy()
   })
+  it('say that an answer wakes the agent', () => {
+    const asleep = { sessionId: 'ab-12', name: 'Rain', lastUsed: '2026-01-02T10:00:00.000Z' }
+    render(<Tower state={towerState({ items: [open('Which colour?', { sessionId: 'ab-12' })], states: [{ personId: 'news-worker', status: 'offline', sessions: [], consoles: [], asleep }] })} connected reload={async () => {}} />)
+    expect(panel().getByText('You can answer here')).toBeTruthy()
+    expect(panel().getByText('Sam W News is offline. Your answer wakes them up.')).toBeTruthy()
+  })
   it('answer the session that asked, and repeat the advice while you write', async () => {
     show([open('Which size? Should I merge it?')])
     await userEvent.click(panel().getByRole('button', { name: 'Answer' }))

@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { findSecrets } from '../shared/mask.ts'
+import { formatTime } from '../shared/profile.ts'
 import { findTag, matchPeople } from '../shared/tags.ts'
 import type { Item, Person } from '../shared/types.ts'
 import { audienceOf, EMPTY_DRAFT, hasContent, receiversOf, strangerIn, withoutAnswer } from './draft.ts'
@@ -12,19 +13,22 @@ import { TagBox } from './TagBox.tsx'
 import { UrgentDialog } from './UrgentDialog.tsx'
 import { useSend } from './useSend.ts'
 
+const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+
 /** Words that suggest that the user means more agents than the tagged ones. */
 const CALLS_EVERYONE = /\b(?:everyone|everybody|all of you|you all)\b/i
 
 interface Props { draft: Draft; onDraft: (draft: Draft) => void }
 
 function Receiver({ receiver, draft, onDraft }: Props & { receiver: DraftReceiver }) {
-  const { person, sessions } = receiver
+  const { person, sessions, asleep } = receiver
   return (
     <li>
       <span>{person.name}</span>
       {draft.answers?.personId === person.id && <button type="button" aria-label={`Don’t answer ${person.name}`} onClick={() => onDraft(withoutAnswer(draft))}>×</button>}
       <SessionChoice receiver={receiver} draft={draft} onDraft={onDraft} />
-      {sessions.length === 0 && <p className="error">{person.name} is not running.</p>}
+      {asleep && <p className="asleep">{person.name} is offline. Sending wakes them up: “{asleep.name}”, last used {day.format(new Date(asleep.lastUsed))}, {formatTime(asleep.lastUsed)}.</p>}
+      {sessions.length === 0 && !asleep && <p className="error">{person.name} is not running.</p>}
     </li>
   )
 }

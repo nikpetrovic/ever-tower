@@ -181,7 +181,7 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
 function addMessages(app: FastifyInstance, { store, outbox }: Deps): void {
   const newMessage = z.object({
     id: z.uuid(),
-    to: z.array(z.object({ personId: z.string().refine((id) => store.config().people.some((p) => p.id === id), 'Unknown person'), session: z.string().min(1) })).min(1, 'Choose who gets the message'),
+    to: z.array(z.object({ personId: z.string().refine((id) => store.config().people.some((p) => p.id === id), 'Unknown person'), session: z.string().min(1), wake: z.string().min(1).optional() })).min(1, 'Choose who gets the message'),
     text: z.string().max(MAX_TEXT_LENGTH, 'The message is too long').refine((t) => t.trim() !== '', 'Please write a message'),
     urgent: z.boolean(),
     answers: z.string().nullable(),
