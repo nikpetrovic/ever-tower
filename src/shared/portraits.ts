@@ -6,7 +6,7 @@ export interface Portrait { photo: string; firstName: string; isMan: boolean }
 const portrait = (firstName: string, isMan: boolean): Portrait => ({ firstName, isMan, photo: `/faces/${firstName.toLowerCase()}.jpg` })
 export const PORTRAITS: Portrait[] = [
   ...['Leo', 'Ben', 'Tom', 'David', 'Finn', 'Hugo'].map((n) => portrait(n, true)),
-  ...['Emma', 'Clara', 'Julia', 'Laura', 'Sophie', 'Anna', 'Lucy'].map((n) => portrait(n, false)),
+  ...['Emma', 'Clara', 'Julia', 'Laura', 'Sophie', 'Anna', 'Lucy', 'Mia'].map((n) => portrait(n, false)),
 ]
 
 /** The user wants only men in technical roles. */
