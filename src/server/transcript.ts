@@ -6,6 +6,8 @@ export type RawEvent =
   | { type: 'sentResult'; sessionId: string; toolUseId: string; ok: boolean; msgId: string | null }
   | { type: 'received'; sessionId: string; recordId: string; at: string; msgId: string | null; fromAddress: string; fromName: string | null; text: string }
   | { type: 'recap'; sessionId: string; recordId: string; at: string; text: string }
+  | { type: 'closing'; sessionId: string; recordId: string; at: string; text: string }
+  | { type: 'typed'; sessionId: string; at: string }
   | { type: 'inboxTouch'; sessionId: string; at: string; /** What was written, with the command around it. */ written?: string }
 
 export interface ParseResult {
@@ -80,16 +82,27 @@ function blocksOf(record: Json, type: string): Json[] {
   return Array.isArray(content) ? content.filter((b): b is Json => isObject(b) && b.type === type) : []
 }
 
+/** The last text of a turn, which the user sees in the console. */
+function parseClosing(record: Json, c: Context): ParseResult[] {
+  const isLast = isObject(record.message) && record.message.stop_reason === 'end_turn'
+  if (!isLast || record.isSidechain === true || record.isApiErrorMessage === true) return []
+  const text = blocksOf(record, 'text').map((b) => str(b.text)?.trim()).filter(Boolean).join('\n\n')
+  return text ? [one({ type: 'closing', sessionId: c.sessionId, recordId: c.recordId, at: c.at, text })] : []
+}
+
+const parseTyped = (origin: unknown, c: Context): ParseResult =>
+  isObject(origin) && origin.kind === 'human' ? one({ type: 'typed', sessionId: c.sessionId, at: c.at }) : nothing
+
 function parseByType(record: Json, c: Context): ParseResult[] {
   switch (record.type) {
     case 'assistant':
-      return blocksOf(record, 'tool_use').map((b) => parseToolUse(b, c))
+      return [...blocksOf(record, 'tool_use').map((b) => parseToolUse(b, c)), ...parseClosing(record, c)]
     case 'user':
-      return [parsePeer(record.origin, c), ...blocksOf(record, 'tool_result').map((b) => parseToolResult(b, record.toolUseResult, c))]
+      return [parsePeer(record.origin, c), parseTyped(record.origin, c), ...blocksOf(record, 'tool_result').map((b) => parseToolResult(b, record.toolUseResult, c))]
     case 'attachment': {
       // Messages that arrive while the agent is busy are stored only here.
       const a = record.attachment
-      return isObject(a) && a.type === 'queued_command' ? [parsePeer(a.origin, c)] : []
+      return isObject(a) && a.type === 'queued_command' ? [parsePeer(a.origin, c), parseTyped(a.origin, c)] : []
     }
     case 'system': {
       const text = record.subtype === 'away_summary' ? str(record.content) : null

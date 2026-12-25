@@ -142,11 +142,11 @@ describe('collector', () => {
     const { c } = make()
     c.tick()
     await c.refreshStates()
-    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'working', sessions: ['One', 'Two'], consoles: [{ name: 'One', status: 'idle', attachId: null }, { name: 'Two', status: 'working', attachId: null }] })
+    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'working', sessions: ['One', 'Two'], consoles: [{ name: 'One', status: 'idle', attachId: null, sessionId: expect.any(String) }, { name: 'Two', status: 'working', attachId: null, sessionId: expect.any(String) }] })
     expect(c.states()).toContainEqual({ personId: 'news-worker', status: 'offline', sessions: [], consoles: [] })
     agents = async () => { throw new Error('timeout') }
     await c.refreshStates()
-    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'working', sessions: ['One', 'Two'], consoles: [{ name: 'One', status: 'idle', attachId: null }, { name: 'Two', status: 'working', attachId: null }] })
+    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'working', sessions: ['One', 'Two'], consoles: [{ name: 'One', status: 'idle', attachId: null, sessionId: expect.any(String) }, { name: 'Two', status: 'working', attachId: null, sessionId: expect.any(String) }] })
     expect(c.warnings()).toContainEqual(expect.stringContaining('status'))
   })
   it('survives a locked database and catches up', () => {
@@ -195,7 +195,7 @@ describe('collector', () => {
     const facts = vi.spyOn(store, 'facts')
     await c.refreshStates()
     expect(facts).not.toHaveBeenCalled()
-    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'idle', sessions: ['One'], consoles: [{ name: 'One', status: 'idle', attachId: null }] })
+    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'idle', sessions: ['One'], consoles: [{ name: 'One', status: 'idle', attachId: null, sessionId: expect.any(String) }] })
   })
   it('runs by itself after start and stops', async () => {
     const f = transcript('ever-admin', 'aw')

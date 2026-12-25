@@ -1,7 +1,7 @@
 import { gist } from './short.ts'
 import type { Item } from './types.ts'
 
-export type Label = 'forYou' | 'question' | 'done' | 'replaced' | 'info' | 'note' | 'editedNote' | 'update'
+export type Label = 'forYou' | 'answered' | 'question' | 'done' | 'replaced' | 'info' | 'note' | 'editedNote' | 'update'
 
 /** Marked as finished, at the start or anywhere later as DONE. */
 export const isDone = (text: string): boolean => /^\[done\b/i.test(text) || /\bDONE\b/.test(text)
@@ -16,6 +16,10 @@ function asksSomething(item: Item): boolean {
 export function labelsOf(item: Item): Label[] {
   if (item.outgoing) return []
   if (item.kind === 'update') return ['update']
+  if (item.kind === 'closing') {
+    const closing = { open: ['forYou', 'question'], done: ['answered'], replaced: ['replaced'] } as const
+    return item.forYou ? [...closing[item.forYou]] : ['info']
+  }
   if (item.forYou === 'done' || item.forYou === 'replaced') return [item.forYou]
   const question: Label[] = asksSomething(item) ? ['question'] : []
   if (item.forYou === 'open') return ['forYou', ...question]

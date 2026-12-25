@@ -11,13 +11,14 @@ export interface SessionRow { id: string; cwd: string | null; agent: string | nu
 export interface SendRow { toolUseId: string; sessionId: string; at: string; to: string; text: string; summary: string | null; ok: boolean | null; msgId: string | null }
 export interface ReceiptRow { key: string; sessionId: string; at: string; msgId: string | null; fromAddress: string; fromName: string | null; text: string }
 export interface RecapRow { recordId: string; sessionId: string; at: string; text: string }
+export interface ClosingRow { recordId: string; sessionId: string; at: string; text: string }
 export interface NoteRow { id: string; repo: string; section: InboxNote['section']; text: string; at: string; dateOnly: boolean; edited: boolean }
 export interface TouchRow { sessionId: string; at: string }
 /** A message the user wrote. "read" is never stored: it follows from the receipts. */
 export interface OutgoingRow extends Outgoing { id: string; at: string; /** Person id */ to: string; text: string; msgId: string | null }
 export interface Facts {
   sessions: SessionRow[]; subagents: Set<string>; sends: SendRow[]; receipts: ReceiptRow[]
-  recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]; outgoing: OutgoingRow[]
+  recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]; closings: ClosingRow[]; /** When the user wrote in a console. */ typed: TouchRow[]; outgoing: OutgoingRow[]
 }
 
 const SCHEMA = `
@@ -29,6 +30,8 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS recaps (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, repo TEXT, section TEXT, text TEXT, at TEXT, date_only INTEGER, edited INTEGER);
   CREATE TABLE IF NOT EXISTS touches (session TEXT, at TEXT, PRIMARY KEY (session, at));
+  CREATE TABLE IF NOT EXISTS closings (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
+  CREATE TABLE IF NOT EXISTS typed (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT);
   CREATE TABLE IF NOT EXISTS positions (file TEXT PRIMARY KEY, offset INTEGER, inode INTEGER);
   CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
@@ -61,7 +64,11 @@ export type Store = ReturnType<typeof openStore>
 export function openStore(file: string, config: Config) {
   if (file !== ':memory:') preparePrivateFile(file)
   const db = new DatabaseSync(file, { timeout: BUSY_TIMEOUT_MS })
+  const isKnown = (table: string) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined
+  // An older version has skipped the closing replies: read all transcripts again. Facts that are already saved stay as they are.
+  const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
+  if (readAgain) db.exec('DELETE FROM positions')
 
   const statements = new Map<string, ReturnType<DatabaseSync['prepare']>>()
   const prepare = (sql: string) => {
@@ -90,6 +97,8 @@ export function openStore(file: string, config: Config) {
     addRecap: (r: RecapRow) => run('INSERT OR IGNORE INTO recaps VALUES (?, ?, ?, ?)', r.recordId, r.sessionId, r.at, r.text),
     addNote: (n: NoteRow) => run('INSERT OR IGNORE INTO notes VALUES (?, ?, ?, ?, ?, ?, ?)', n.id, n.repo, n.section, n.text, n.at, Number(n.dateOnly), Number(n.edited)),
     addTouch: (t: TouchRow) => run('INSERT OR IGNORE INTO touches VALUES (?, ?)', t.sessionId, t.at),
+    addClosing: (c: ClosingRow) => run('INSERT OR IGNORE INTO closings VALUES (?, ?, ?, ?)', c.recordId, c.sessionId, c.at, c.text),
+    addTyped: (t: TouchRow) => run('INSERT OR IGNORE INTO typed VALUES (?, ?)', t.sessionId, t.at),
     facts: (): Facts => {
       const names = Map.groupBy(all<{ session: string; name: string }>('SELECT session, name FROM session_names ORDER BY rowid'), (n) => n.session)
       return {
@@ -102,6 +111,8 @@ export function openStore(file: string, config: Config) {
         notes: all<Omit<NoteRow, 'dateOnly' | 'edited'> & { dateOnly: number; edited: number }>('SELECT id, repo, section, text, at, date_only AS dateOnly, edited FROM notes ORDER BY at, rowid')
           .map((n) => ({ ...n, dateOnly: n.dateOnly === 1, edited: n.edited === 1 })),
         touches: all<TouchRow>('SELECT session AS sessionId, at FROM touches'),
+        closings: all<ClosingRow>('SELECT id AS recordId, session AS sessionId, at, text FROM closings ORDER BY at'),
+        typed: all<TouchRow>('SELECT session AS sessionId, at FROM typed'),
         outgoing: all<Omit<OutgoingRow, 'urgent'> & { urgent: number }>('SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId FROM outgoing ORDER BY at, rowid')
           .map((o) => ({ ...o, urgent: o.urgent === 1 })),
       }

@@ -112,7 +112,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .label-forYou svg { stroke-width: 1; }
 .label-urgent { background: #a3261b; color: #fff; }
 .label-question { background: #dfd7f7; color: #4a2f94; }
-.label-done { background: #cdebd3; color: #1c5e30; }
+.label-done, .label-answered { background: #cdebd3; color: #1c5e30; }
 .label-info { background: #cfe5f8; color: #17517f; }
 .label-update { background: #ffe39a; color: #654700; }
 .label-note, .label-editedNote, .label-replaced { background: #dde4ea; color: #43525f; }
@@ -212,6 +212,11 @@ small.lane-row-text { display: -webkit-box; -webkit-box-orient: vertical; -webki
 .note.mine { background: var(--tint); }
 .note > :not(.person, .stranger) { grid-column: 2; }
 .note > .person, .note > .stranger { grid-row: 1 / span 2; }
+.answer-place { margin-top: 5px; padding: 5px 10px 6px; border-radius: 6px; background: #fdebd2; color: #6b3500; font-size: 14px; line-height: 1.45; }
+.answer-place.here { padding-block: 2px 3px; background: #ddf1e1; color: #1c5e30; }
+.answer-place b { font-weight: 600; }
+.answer-place code { font-size: 12.5px; overflow-wrap: anywhere; }
+.composer .answer-place { margin: 0 0 8px; }
 .note-head { display: flex; justify-content: space-between; gap: 8px; width: 100%; }
 .note-head b { font-weight: 600; }
 .note-head time { color: var(--soft); font-size: 14px; }

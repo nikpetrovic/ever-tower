@@ -224,3 +224,17 @@ test('changes the order of the lanes by dragging', async ({ page }) => {
   await page.reload()
   await expect(heads).toHaveText(changed)
 })
+
+test('shows what an agent asks in its console, and where to answer', async ({ page }) => {
+  await page.goto(`http://localhost:${port}`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  const news = { sessionId: 'nl', cwd: repo('ever-news') }
+  append('ever-news', 'nl', fx.closing('The map is ready.\n\nShould I merge it?', news))
+  const note = panel.locator('.note', { hasText: 'Should I merge it?' })
+  await expect(note).toContainText('Answer in the console', LIVE)
+  await expect(note).toContainText('Only there can you approve: merge.')
+
+  append('ever-news', 'nl', fx.userTurn('Yes', { ...news, at: '2026-01-02T10:05:00.000Z' }))
+  await expect(note).toContainText('Answered', LIVE)
+  await expect(note).not.toContainText('Answer in the console')
+})

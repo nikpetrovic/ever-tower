@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useContext, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { formatTime } from '../shared/profile.ts'
 import type { Item } from '../shared/types.ts'
+import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { Composer } from './Composer.tsx'
 import { withAnswer, withOldMessage } from './draft.ts'
 import type { Draft } from './draft.ts'
@@ -9,7 +10,7 @@ import { Labels } from './Labels.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
-import { PartyFace, useParty } from './people.tsx'
+import { DirectoryContext, PartyFace, useParty } from './people.tsx'
 import { ResizablePanel } from './ResizablePanel.tsx'
 
 interface Props { items: Item[]; /** Everything in the feed. */ feed: Item[]; draft: Draft; onDraft: (draft: Draft) => void; onClose: () => void; onShow: (id: string) => void }
@@ -27,6 +28,7 @@ function Note({ item, actions }: { item: Item; actions: ReactNode }) {
       </div>
       {item.outgoing ? <OutgoingState item={item} outgoing={item.outgoing} /> : <div className="labels"><Labels item={item} /></div>}
       <MessageBody item={item} actions={actions} />
+      <AnswerPlaceHint item={item} />
     </div>
   )
 }
@@ -36,11 +38,13 @@ const isFinishedNote = (i: Item) => i.via === 'note' && i.forYou === 'done'
 /** The conversation between the user and the agents, newest at the bottom. */
 export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Props) {
   const finished = useMemo(() => items.filter(isFinishedNote), [items])
-  const current = useMemo(() => items.filter((i) => !isFinishedNote(i) && i.forYou !== 'replaced'), [items])
+  const current = useMemo(() => items.filter((i) => !isFinishedNote(i) && (i.forYou !== 'replaced' || i.kind === 'closing')), [items])
+  const { states } = useContext(DirectoryContext)
+  const sessionOf = (i: Item) => (i.sessionId ? states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === i.sessionId)?.name : undefined)
   const isLost = (i: Item) => i.outgoing?.state === 'failed' || i.outgoing?.state === 'unknown'
   const note = (i: Item) => (
     <Note key={i.id} item={i} actions={<>
-      {i.from.type === 'person' && <button type="button" onClick={() => onDraft(withAnswer(draft, i))}>Answer</button>}
+      {i.from.type === 'person' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
       {isLost(i) && <button type="button" onClick={() => onDraft(withOldMessage(draft, i))}>Write again</button>}
       <button type="button" onClick={() => onShow(i.id)}>Show in list</button>
     </>} />

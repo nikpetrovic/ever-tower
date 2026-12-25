@@ -4,6 +4,7 @@ import { findSecrets } from '../shared/mask.ts'
 import type { Item } from '../shared/types.ts'
 import { EMPTY_DRAFT, hasContent, receiversOf, withoutAnswer } from './draft.ts'
 import type { Draft, DraftReceiver } from './draft.ts'
+import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { DirectoryContext } from './people.tsx'
 import { SessionChoice } from './SessionChoice.tsx'
 import { TagBox } from './TagBox.tsx'
@@ -44,6 +45,7 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
     answered.current = draft.answers
   }, [draft.answers])
 
+  const question = draft.answers && feed.find((i) => i.id === draft.answers?.itemId)
   const receivers = receiversOf(draft, people, states)
   // Who gets an urgent message is decided in its own dialog.
   const isReady = hasContent(draft) && !busy && (draft.urgent || (receivers.length > 0 && receivers.every((r) => r.session !== null)))
@@ -78,6 +80,7 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
   return (
     <form className="composer" aria-label="Write to the agents" onSubmit={(e) => e.preventDefault()}>
       {receivers.length > 0 && <ul className="receivers" aria-label="Receivers">{receivers.map((r) => <Receiver key={r.person.id} receiver={r} draft={draft} onDraft={change} />)}</ul>}
+      {question && <AnswerPlaceHint item={question} />}
       <TagBox box={box} text={draft.text} people={people} onChange={(text) => change({ ...draft, text })} onEnter={onEnter} />
       {needsReceiver && <p className="error" role="status">Type @ to choose who gets it.</p>}
       {warnsOfSecret && <p className="error">This looks like it contains a password or key. The agent will see it.</p>}

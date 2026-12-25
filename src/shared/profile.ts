@@ -14,7 +14,7 @@ const describeItem = (i: Item): string => (i.kind === 'update' ? i.text : i.summ
 export interface Profile { now: string; earlier: { at: string; text: string }[] }
 
 export function profileOf(personId: string, items: Item[], state: PersonState, today = new Date()): Profile {
-  const all = items.filter((i) => i.from.type === 'person' && i.from.personId === personId).toSorted((a, b) => b.at.localeCompare(a.at))
+  const all = items.filter((i) => i.kind !== 'closing' && i.from.type === 'person' && i.from.personId === personId).toSorted((a, b) => b.at.localeCompare(a.at))
   // Workers have updates, which describe their work best. Liaisons don't, so all their messages and notes count.
   const hasUpdates = all.some((i) => i.kind === 'update')
   const [latest] = hasUpdates ? all.filter((i) => i.kind === 'update' || i.via === 'note' || i.summary) : all

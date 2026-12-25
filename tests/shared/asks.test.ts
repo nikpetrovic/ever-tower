@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { asksOf, placeOf } from '../../src/shared/asks.ts'
+import type { Status } from '../../src/shared/types.ts'
+import { closing, noteToYou } from '../items.ts'
+
+describe('asksOf', () => {
+  it.each([
+    ['Built it.\n\nShould I start the next part?', ['Should I start the next part?']],
+    ['Done.\n\n**One question is still open:** should colours stay? I recommend yes.', ['**One question is still open:** should colours stay?']],
+    ['Two things:\n1. Keep the border?\n2. Which size? Small is safer.\n\nThe rest is finished.', ['Keep the border?', 'Which size?']],
+    ['Ready.\n\nPR #4 is waiting for your check and merge.', ['PR #4 is waiting for your check and merge.']],
+    ['Ready.\n\nPlease confirm the colour.', ['Please confirm the colour.']],
+  ])('finds what is asked at the end of %j', (text, asks) => {
+    expect(asksOf(text)).toEqual(asks)
+  })
+  it.each([
+    'Everything is merged and nothing is waiting on you.',
+    'You have no open questions left.',
+    'I used a dash. Tell me if you’d rather have a space.',
+    'Fixed `a ? b : c` and the link /x?y=1.',
+    'Why was it slow? A missing index.\n\nI added one.\n\nTests pass.\n\nIt is merged.',
+    'Built.\n\n```\nReally?\n```',
+  ])('finds nothing in %j', (text) => {
+    expect(asksOf(text)).toEqual([])
+  })
+})
+
+describe('placeOf', () => {
+  const state = (status: Status = 'idle', sessionId = 'news-worker-session') =>
+    ({ personId: 'news-worker', status, sessions: ['Rain'], consoles: [{ name: 'Rain', status, attachId: null, sessionId }] })
+  const place = (text: string, s = state()) => placeOf(closing('news-worker', text, { forYou: 'open' }), s)
+
+  it('is here for decisions', () => {
+    expect(place('Should the card keep its place?')).toMatchObject({ place: 'here' })
+  })
+  it('is the console for everything that needs an approval', () => {
+    expect(place('Do you want me to commit this, push it and merge it?')).toMatchObject({ place: 'console', why: 'approval', actions: ['commit', 'push', 'merge'] })
+    expect(place('Next I would delete the old branch.\n\nShall I go ahead?')).toMatchObject({ place: 'console', why: 'approval', actions: ['delete'] })
+    expect(place('It is merged and pushed.\n\nShould I start part 2?')).toMatchObject({ place: 'here' })
+  })
+  it('is both when only some of the questions need an approval', () => {
+    expect(place('Should the card keep its place?\n\nShould I merge PR #4?')).toMatchObject({ place: 'both', actions: ['merge'] })
+  })
+  it('is the console when the agent says so, when a prompt is open there, and when the session is closed', () => {
+    expect(place('Please confirm this in the ever-admin session.')).toMatchObject({ place: 'console', why: 'elsewhere' })
+    expect(place('Which colour?', state('waiting'))).toMatchObject({ place: 'console', why: 'prompt' })
+    expect(place('Which colour?', state('idle', 'another'))).toMatchObject({ place: 'console', why: 'closed' })
+    expect(placeOf(noteToYou('news-liaison', 'Which colour?'), undefined)).toBeNull()
+  })
+  it('works for notes too, which can be read by any session of their author', () => {
+    const note = { ...noteToYou('news-worker', 'Which colour?'), forYou: 'open' as const }
+    expect(placeOf(note, state())).toMatchObject({ place: 'here' })
+    expect(placeOf(note, { ...state(), sessions: [], consoles: [] })).toMatchObject({ place: 'console', why: 'closed' })
+  })
+})

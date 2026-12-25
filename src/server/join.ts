@@ -4,10 +4,11 @@ import type { Item, Party } from '../shared/types.ts'
 import { repoForPath } from './config.ts'
 import { HELPER_NAME } from './courier.ts'
 import type { Config } from './config.ts'
+import { asksOf, needsApproval } from '../shared/asks.ts'
 import { isDone } from '../shared/labels.ts'
 import { parseInbox, start } from './inbox.ts'
 import type { InboxNote } from './inbox.ts'
-import type { Facts, NoteRow, OutgoingRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
+import type { ClosingRow, Facts, NoteRow, OutgoingRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
 import { shortUpdate } from './transcript.ts'
 import type { RawEvent } from './transcript.ts'
 
@@ -195,6 +196,36 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
   })
 }
 
+/** What agents write to the user in their consoles. A question waits until the user reacts there or here, or the same session asks again. */
+function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<ReceiptRow, OutgoingRow>, d: Directory): Item[] {
+  const lastIn = (all: { sessionId: string; at: string }[]) => {
+    const last = new Map([...Map.groupBy(all, (r) => r.sessionId)].map(([id, own]) => [id, Math.max(...own.map((r) => time(r.at)))]))
+    return (c: ClosingRow) => last.get(c.sessionId) ?? 0
+  }
+  const lastTyped = lastIn(facts.typed)
+  const lastFromHere = lastIn([...replies.keys()])
+  const lastClosing = lastIn(facts.closings)
+  const asking = facts.closings.filter((c) => asksOf(c.text).length > 0)
+  const newestQuestion = new Map(asking.map((c) => [c.sessionId, c]))
+  const answered = new Set(settling.map((o) => o.answers))
+  const stateOf = (c: ClosingRow): Item['forYou'] => {
+    if (lastTyped(c) > time(c.at)) return 'done'
+    // An answer from here approves nothing. Without one in the console, the agent's next reply says what is still open.
+    const isEnough = lastClosing(c) > time(c.at) || !needsApproval(c.text)
+    if ((answered.has(c.recordId) || lastFromHere(c) > time(c.at)) && isEnough) return 'done'
+    return newestQuestion.get(c.sessionId) === c ? 'open' : 'replaced'
+  }
+  const isAsking = new Set(asking)
+  return facts.closings.flatMap((c): Item[] => {
+    const personId = d.personForSession(c.sessionId)
+    if (!personId) return []
+    return [{
+      id: c.recordId, kind: 'closing', via: 'closing', at: c.at, dateOnly: false, from: { type: 'person', personId }, to: { type: 'you' }, sessionId: c.sessionId,
+      text: c.text, summary: null, delivery: null, edited: false, forYou: isAsking.has(c) ? stateOf(c) : null, outgoing: null,
+    }]
+  })
+}
+
 /** Commands contain a note's text with other line breaks and quotes than the inbox does. */
 const simplify = (text: string) => text.replaceAll('\\', '').replace(/\s+/g, ' ')
 
@@ -204,7 +235,7 @@ export function createJoiner(store: Store, config: Config) {
   let changed = true
   /** What agents wrote into inboxes since EverTower started. Only needed to date the notes of the first run, so it isn't saved. */
   let written: { at: string; text: string }[] = []
-  let directory = createDirectory(config, { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [], outgoing: [] })
+  let directory = createDirectory(config, { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [], closings: [], typed: [], outgoing: [] })
 
   const derive = (): Item[] => {
     const facts = store.facts()
@@ -220,7 +251,7 @@ export function createJoiner(store: Store, config: Config) {
     const read = new Set(replies.values())
     const settling = facts.outgoing.filter((o) => read.has(o) || o.state === 'sending' || o.state === 'sent')
     const others = { ...facts, receipts: facts.receipts.filter((r) => !replies.has(r)), sends: facts.sends.filter((s) => !answers.has(s)) }
-    return [...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config)]
+    return [...messageItems(others, d), ...replyItems(facts, replies), ...answerItems(settling, answers, d), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, replies, d)]
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {
@@ -235,6 +266,8 @@ export function createJoiner(store: Store, config: Config) {
       case 'sentResult': return store.setSendResult(e.toolUseId, e.ok, e.msgId)
       case 'received': return store.addReceipt({ ...e, key: e.msgId ?? e.recordId })
       case 'recap': return store.addRecap(e)
+      case 'closing': return store.addClosing(e)
+      case 'typed': return store.addTyped(e)
       case 'inboxTouch':
         if (e.written) written = [...written, { at: e.at, text: simplify(e.written) }]
         return store.addTouch(e)

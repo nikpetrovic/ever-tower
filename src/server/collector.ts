@@ -135,7 +135,7 @@ export function createCollector({ config, store, listAgents }: Deps) {
         const sessions = parseAgents(await listAgents()).map((s) => ({ ...s, personId: joiner.personForSession(s.sessionId) }))
         const next = config.people.map((p): PersonState => {
           const own = sessions.filter((s) => s.personId === p.id && s.status !== 'offline')
-          return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles: own.map(({ name, status, attachId }) => ({ name, status, attachId })) }
+          return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles: own.map(({ name, status, attachId, sessionId }) => ({ name, status, attachId, sessionId })) }
         })
         troubles.delete('status')
         if (!isDeepStrictEqual(next, states)) {

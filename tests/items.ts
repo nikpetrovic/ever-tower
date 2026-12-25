@@ -13,6 +13,8 @@ export const item = (o: Partial<Omit<Item, 'from' | 'to'>> & { from?: string | P
 }
 export const update = (from: string, text: string, at?: string) => item({ from, to: null, kind: 'update', via: 'recap', delivery: null, text, ...(at && { at }) })
 export const noteToYou = (from: string, text = 'Decide') => item({ from, to: { type: 'you' }, kind: 'within', via: 'note', delivery: null, text })
+export const closing = (from: string, text: string, o: Partial<Omit<Item, 'from' | 'to'>> = {}) =>
+  item({ from, to: { type: 'you' }, kind: 'closing', via: 'closing', delivery: null, text, sessionId: `${from}-session`, ...o })
 export const reply = (to: string, text = 'Yes', outgoing: Partial<Outgoing> = {}) =>
   item({ from: { type: 'you' }, to, kind: 'within', via: 'reply', delivery: null, text, outgoing: { state: 'sent', reason: null, urgent: false, answers: null, ...outgoing } })
 
