@@ -118,6 +118,16 @@ describe('profile', () => {
     expect(entry(/^Alex W Admin/)).toBe('Alex W Adminever-admin workerWorkingWrite docs')
     expect(entry(/^Sam W News/)).toBe('Sam W Newsever-news worker')
   })
+  it('shows who is working at the top of the lanes', async () => {
+    show({ states: [
+      { personId: 'admin-worker', status: 'working', sessions: ['Fix login'], consoles: [{ name: 'Fix login', status: 'working', attachId: null }] },
+      { personId: 'news-worker', status: 'idle', sessions: ['Rain'], consoles: [{ name: 'Rain', status: 'idle', attachId: null }] },
+    ] })
+    await click('Lanes')
+    const heads = [...document.querySelectorAll('.lane')].map((l) => l.textContent)
+    expect(heads).toContain('Alex W AdminWorkingFix login')
+    expect(heads).toContain('Sam W Newsever-news worker')
+  })
   it('tells how to open the console of a background session', async () => {
     const writeText = vi.fn(async () => {})
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })

@@ -11,6 +11,12 @@ export function useParty(party: Party | null): { person: Person | undefined; nam
   return { person, name: person?.name ?? (party?.type === 'outside' ? party.name : party?.type === 'you' ? 'You' : 'Unknown') }
 }
 
+/** Names of a person's sessions that are busy right now, so that the user finds the right console. */
+export function useBusySessions(personId: string): string[] {
+  const { states } = useContext(DirectoryContext)
+  return (states.find((s) => s.personId === personId)?.consoles ?? []).filter((c) => c.status === 'working').map((c) => c.name)
+}
+
 export function Face({ person, size }: { person: Person; size: number }) {
   const { states } = useContext(DirectoryContext)
   const status = states.find((s) => s.personId === person.id)?.status ?? 'offline'

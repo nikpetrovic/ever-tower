@@ -136,6 +136,10 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lane { display: flex; align-items: center; gap: 8px; padding: 12px 6px; }
 .lane b { font-weight: 600; }
 .lane .person { align-self: center; }
+.lane > span { flex: 1; min-width: 0; }
+.lane small, .lane-working { line-height: 21px; }
+.lane-working { display: flex; gap: 6px; }
+.lane-working small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail { grid-row: 1; margin-left: 27px; border-left: 1px solid var(--strong-line); }
 .hop { position: relative; grid-row: 1; margin: 0 8px 14px 14px; padding: 5px 10px 8px; border-radius: 6px; background: var(--tint); }
 .hop-head { display: flex; justify-content: space-between; gap: 10px; }

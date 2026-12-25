@@ -3,7 +3,8 @@ import { laneSpan } from './lanes.ts'
 import { Time, useItemClass, Who } from './Message.tsx'
 import { MessageList } from './MessageList.tsx'
 import { MessageBody } from './MessageBody.tsx'
-import { PersonButton } from './people.tsx'
+import { WorkingTag } from './Consoles.tsx'
+import { PersonButton, useBusySessions } from './people.tsx'
 
 function Hop({ item, order, repos }: { item: Item; order: string[]; repos: string[] }) {
   const { from, to, arrow } = laneSpan(item, order)
@@ -19,12 +20,26 @@ function Hop({ item, order, repos }: { item: Item; order: string[]; repos: strin
   )
 }
 
+/** While the person works, their session takes the place of the role, so that the lanes don't jump. */
+function LaneHead({ person }: { person: Person }) {
+  const sessions = useBusySessions(person.id).join(', ')
+  return (
+    <div className="lane">
+      <PersonButton person={person} size={42} />
+      <span>
+        <b>{person.name}</b>
+        {sessions ? <span className="lane-working" title={sessions}><WorkingTag /><small>{sessions}</small></span> : <small>{person.repo} {person.role}</small>}
+      </span>
+    </div>
+  )
+}
+
 /** One lane per person; a message stretches from its sender to its recipient. */
 export function LanesView({ items, people, repos }: { items: Item[]; people: Person[]; repos: string[] }) {
   const order = people.map((p) => p.id)
   const heads = (
     <div className="lane-heads">
-      {people.map((p) => <div key={p.id} className="lane"><PersonButton person={p} size={42} /><span><b>{p.name}</b><small>{p.repo} {p.role}</small></span></div>)}
+      {people.map((p) => <LaneHead key={p.id} person={p} />)}
     </div>
   )
   return (
