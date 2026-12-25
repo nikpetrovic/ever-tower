@@ -22,10 +22,13 @@ interface Props {
 /** The last stop before agents are interrupted: the exact text, and who gets it. */
 export function UrgentDialog({ draft, feed, busy, error, onDraft, onClose, onSend }: Props) {
   const { people, states } = useContext(DirectoryContext)
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(receiversOf(draft, people, states).map((r) => r.person.id)))
+  const [tagged] = useState<ReadonlySet<string>>(() => new Set(receiversOf(draft, people, states).map((r) => r.person.id)))
+  const [ticked, setTicked] = useState(tagged)
   const all = people.map((p) => receiverFor(p, draft, states))
-  const running = all.filter((r) => r.sessions.length > 0)
-  const absent = all.filter((r) => r.sessions.length === 0)
+  // There is nothing to interrupt when someone is offline, so only a tag wakes them.
+  const canGet = (r: DraftReceiver) => r.sessions.length > 0 || (r.asleep !== undefined && tagged.has(r.person.id))
+  const running = all.filter(canGet)
+  const absent = all.filter((r) => !canGet(r))
   const chosen = running.filter((r) => ticked.has(r.person.id))
   const toggle = (id: string) => setTicked(new Set(ticked.has(id) ? [...ticked].filter((t) => t !== id) : [...ticked, id]))
   const doing = (id: string) => profileOf(id, feed, states.find((s) => s.personId === id)!).now
@@ -41,7 +44,7 @@ export function UrgentDialog({ draft, feed, busy, error, onDraft, onClose, onSen
             <label>
               <input type="checkbox" aria-label={r.person.name} checked={ticked.has(r.person.id)} onChange={() => toggle(r.person.id)} />
               <Face person={r.person} size={36} />
-              <span><b>{r.person.name}</b><small>{doing(r.person.id)}</small></span>
+              <span><b>{r.person.name}</b><small>{r.asleep ? 'Offline. This wakes them up.' : doing(r.person.id)}</small></span>
             </label>
             {ticked.has(r.person.id) && <SessionChoice receiver={r} draft={draft} onDraft={onDraft} />}
           </li>

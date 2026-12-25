@@ -9,6 +9,7 @@ import { buildServer } from './http.ts'
 import { createOutbox } from './outbox.ts'
 import { createPiLink } from './piLink.ts'
 import { openStore } from './store.ts'
+import { createWaker, runInFolder } from './wake.ts'
 
 const HOST = '127.0.0.1'
 const AGENTS_TIMEOUT_MS = 4000
@@ -40,7 +41,9 @@ async function main(): Promise<void> {
   const store = openStore(join(config.dataDir, 'tower.db'), config)
   const pi = config.pi && createPiLink(config.pi.linkDir)
   const collector = createCollector({ config, store, listAgents, listPi: pi?.list })
-  const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), pi, states: collector.states, onChange: collector.outgoingChanged })
+  const waker = createWaker({ run: runInFolder(), listAgents })
+  const wake = async (sessionId: string) => waker({ sessionId, cwd: collector.folderOf(sessionId) ?? '' })
+  const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), pi, states: collector.states, wake, onChange: collector.outgoingChanged })
   const app = buildServer({ config, store, collector, outbox })
   await app.listen({ host: HOST, port: config.port })
   collector.start()

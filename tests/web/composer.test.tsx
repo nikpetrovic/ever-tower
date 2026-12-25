@@ -140,6 +140,17 @@ describe('sending', () => {
     expect(panel().getByText('Alex W Admin is not running.')).toBeTruthy()
     expect(sendButton().disabled).toBe(true)
   })
+  it('wakes someone who is tagged or answered, and says which session before', async () => {
+    const asleep = { sessionId: 's-old', name: 'Fix login', lastUsed: '2026-01-02T10:00:00.000Z' }
+    render(tower([], states.map((s) => (s.personId === 'admin-worker' ? { ...s, asleep } : s))))
+    await userEvent.type(box(), 'hello')
+    expect(panel().getByText('Not running: Alex W Admin')).toBeTruthy()
+    await userEvent.clear(box())
+    await userEvent.type(box(), '@alex{Enter}hello')
+    expect(panel().getByText(/Alex W Admin is offline\. Sending wakes them up/).textContent).toContain('“Fix login”, last used 2 Jan')
+    await click('Send')
+    expect(body().to).toEqual([{ personId: 'admin-worker', session: 'Fix login', wake: 's-old' }])
+  })
   it('asks which session when a person has two', async () => {
     show()
     await userEvent.type(box(), '@sam{Enter}hello')

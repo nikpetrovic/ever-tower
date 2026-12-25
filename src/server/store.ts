@@ -163,6 +163,8 @@ export function openStore(file: string, config: Config) {
     unreadOutgoing: (person: string): OutgoingRow[] => all<StoredOutgoing>(`${SELECT_OUTGOING}
       WHERE person = ? AND state != 'failed' AND id NOT IN (SELECT msg_id FROM receipts WHERE msg_id IS NOT NULL) ORDER BY at, rowid`, person).map(outgoingFrom),
     setOutgoing: (id: string, o: Pick<OutgoingRow, 'state' | 'reason' | 'msgId'>) => run('UPDATE outgoing SET state = ?, reason = ?, msg_id = ? WHERE id = ?', o.state, o.reason, o.msgId, id),
+    /** A session may have another name once it is awake. */
+    setOutgoingSession: (id: string, session: string) => run('UPDATE outgoing SET session = ? WHERE id = ?', session, id),
     /** For the start: whatever was being sent when EverTower stopped has an unknown end. */
     forgetSending: () => run("UPDATE outgoing SET state = 'unknown', reason = 'EverTower was stopped while sending. The message may or may not have been sent.' WHERE state = 'sending'"),
 

@@ -335,3 +335,4 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .lane-choice > span:not(.face) { flex: 1; min-width: 0; }
 .lane-choice .views { flex: none; }
 .lane-choice .views button:disabled { opacity: 0.45; }
+.receivers .asleep { width: 100%; margin: 0; font-weight: 400; }

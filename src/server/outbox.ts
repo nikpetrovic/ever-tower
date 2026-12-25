@@ -5,12 +5,13 @@ import { removalText, sentText } from '../shared/broadcast.ts'
 import type { Outgoing } from '../shared/types.ts'
 import type { PiLink } from './piLink.ts'
 import type { OutgoingRow, Store } from './store.ts'
+import type { Woken } from './wake.ts'
 
-export interface Receiver { personId: string; /** Name of the session that gets the message. */ session: string }
+export interface Receiver { personId: string; /** Name of the session that gets the message. */ session: string; /** ID of the closed session to wake for it. */ wake?: string }
 /** `id` is made by the page, so that a repeated request can't send the message again. */
 export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null }
 
-interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; states: () => PersonState[]; onChange: () => void }
+interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
 
 /** Long sessions forget what they were told. */
@@ -33,11 +34,14 @@ function resultOf(outcome: SendOutcome): Pick<OutgoingRow, 'state' | 'reason' | 
 }
 
 /** Sends the user's messages, one helper per receiver. */
-export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
+export function createOutbox({ store, courier, pi, states, wake, onChange }: Deps) {
   store.forgetSending()
 
-  const checkReceiver = ({ personId, session }: Receiver) => {
-    const sessions = states().find((s) => s.personId === personId)?.sessions ?? []
+  const checkReceiver = ({ personId, session, wake: sleeper }: Receiver) => {
+    const state = states().find((s) => s.personId === personId)
+    const sessions = state?.sessions ?? []
+    // It may have been opened since the page was drawn; the waker looks again.
+    if (wake && sleeper && (state?.asleep?.sessionId === sleeper || state?.consoles?.some((c) => c.sessionId === sleeper))) return
     const count = sessions.filter((s) => s === session).length
     const name = store.people().find((p) => p.id === personId)?.name ?? personId
     if (count === 0) throw new MessageRefused(`${name} is not running.`)
@@ -46,12 +50,12 @@ export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
   const sessionKey = (personId: string, session: string) =>
     states().find((s) => s.personId === personId)?.consoles?.find((c) => c.name === session)?.sessionId ?? `${personId} ${session}`
   /** Who the agent is and who else is there, unless its session knows already. An urgent message carries nothing else. */
-  const introFor = ({ personId, session }: Receiver, urgent: boolean, at: string): string | undefined => {
+  const introFor = ({ personId, session, wake: sleeper }: Receiver, urgent: boolean, at: string): string | undefined => {
     const people = store.people()
     const person = people.find((p) => p.id === personId)
     if (urgent || !person) return undefined
     const text = introductionFor(person, people)
-    const known = store.introduction(sessionKey(personId, session))
+    const known = store.introduction(sleeper ?? sessionKey(personId, session))
     return known?.text === text && Date.parse(at) - Date.parse(known.at) < REPEAT_AFTER_MS ? undefined : text
   }
   const pass = async (row: OutgoingRow, session: string): Promise<SendOutcome> => {
@@ -61,10 +65,16 @@ export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
     if (!pi || !sessionId) return { ok: false, reason: 'This pi session is no longer open.', unknown: false }
     return pi.send(sessionId, { id: row.id, text, urgent: row.urgent })
   }
-  const deliver = async (row: OutgoingRow, session: string) => {
-    const outcome = await pass(row, session).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: true }))
+  const open = async (row: OutgoingRow, sleeper: string): Promise<Woken> => {
+    const woken = await wake!(sleeper)
+    if (woken.ok && woken.name !== row.session) store.setOutgoingSession(row.id, woken.name)
+    return woken
+  }
+  const deliver = async (row: OutgoingRow, to: Omit<Receiver, 'personId'>) => {
+    const woken: Woken = to.wake ? await open(row, to.wake) : { ok: true, name: to.session }
+    const outcome = !woken.ok ? { ...woken, unknown: false } : await pass(row, woken.name).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: true }))
     store.setOutgoing(row.id, resultOf(outcome))
-    if (outcome.ok && row.intro) store.setIntroduction(sessionKey(row.to, session), row.intro, row.at)
+    if (outcome.ok && row.intro) store.setIntroduction(to.wake ?? sessionKey(row.to, to.session), row.intro, row.at)
     onChange()
   }
   /** Only the session that got the message can ignore it. Nothing for an agent that isn't running. */
@@ -93,7 +103,7 @@ export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
         notes.forEach((n) => store.addOutgoing(n))
       })
       onChange()
-      return Promise.all(notes.flatMap((n) => (n.session ? [deliver(n, n.session)] : []))).then(() => undefined)
+      return Promise.all(notes.flatMap((n) => (n.session ? [deliver(n, { session: n.session })] : []))).then(() => undefined)
     },
     /** Throws at once when a receiver can't be reached; nothing is sent then. Otherwise ends when every result is known. */
     send({ id, to, text, urgent, answers, audience }: NewMessage): Promise<void> {
@@ -105,7 +115,7 @@ export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
       isNew.forEach(({ receiver }) => checkReceiver(receiver))
       const saved = store.transaction(() => isNew.filter(({ row }) => store.addOutgoing(row)))
       if (saved.length > 0) onChange()
-      return Promise.all(saved.map(({ receiver, row }) => deliver(row, receiver.session))).then(() => undefined)
+      return Promise.all(saved.map(({ receiver, row }) => deliver(row, receiver))).then(() => undefined)
     },
   }
 }

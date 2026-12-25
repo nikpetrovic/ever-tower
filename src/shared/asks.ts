@@ -54,6 +54,8 @@ export interface AnswerPlace {
   actions: string[]
   /** The session that asks, when it is known and open. */
   console: Console | null
+  /** Whether the answer continues a closed session. */
+  wakes: boolean
 }
 
 function approvalsIn(ask: string, context: string): string[] {
@@ -70,9 +72,11 @@ export function placeOf(item: Item, state: PersonState | undefined, tool?: Perso
   const consoles = state?.consoles ?? []
   // Any session of its author can read the answer to a note.
   const own = item.sessionId ? consoles.find((c) => c.sessionId === item.sessionId) : consoles[0]
-  const result = (place: AnswerPlace['place'], why: AnswerPlace['why'], actions: string[] = []): AnswerPlace => ({ place, why, actions, console: own ?? null })
-  if (!own) return result('console', 'closed')
-  if (own.status === 'waiting') return result('console', 'prompt')
+  const asleep = consoles.length === 0 ? state?.asleep : undefined
+  const wakes = asleep !== undefined && (!item.sessionId || item.sessionId === asleep.sessionId)
+  const result = (place: AnswerPlace['place'], why: AnswerPlace['why'], actions: string[] = []): AnswerPlace => ({ place, why, actions, console: own ?? null, wakes })
+  if (!own && !wakes) return result('console', 'closed')
+  if (own?.status === 'waiting') return result('console', 'prompt')
 
   const context = askingPart(item)
   const questions = questionsIn(context)

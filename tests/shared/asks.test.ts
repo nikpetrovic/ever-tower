@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { asksOf, placeOf } from '../../src/shared/asks.ts'
-import type { Status } from '../../src/shared/types.ts'
+import type { Asleep, PersonState, Status } from '../../src/shared/types.ts'
 import { closing, noteToYou } from '../items.ts'
 
 describe('asksOf', () => {
@@ -26,7 +26,7 @@ describe('asksOf', () => {
 })
 
 describe('placeOf', () => {
-  const state = (status: Status = 'idle', sessionId = 'news-worker-session') =>
+  const state = (status: Status = 'idle', sessionId = 'news-worker-session'): PersonState =>
     ({ personId: 'news-worker', status, sessions: ['Rain'], consoles: [{ name: 'Rain', status, attachId: null, sessionId }] })
   const place = (text: string, s = state()) => placeOf(closing('news-worker', text, { forYou: 'open' }), s)
 
@@ -52,6 +52,13 @@ describe('placeOf', () => {
     expect(ask('Should I merge it?')).toMatchObject({ place: 'here', actions: [] })
     expect(ask('Please confirm this in the console.')).toMatchObject({ place: 'console', why: 'elsewhere' })
     expect(ask('Should I merge it?', state('idle', 'another'))).toMatchObject({ place: 'console', why: 'closed' })
+  })
+  it('is here when an answer wakes the session that asked, except for approvals', () => {
+    const asleep: PersonState & { asleep: Asleep } = { ...state(), sessions: [], consoles: [], asleep: { sessionId: 'news-worker-session', name: 'Rain', lastUsed: '2026-01-02T10:00:00.000Z' } }
+    expect(place('Which colour?', asleep)).toMatchObject({ place: 'here', wakes: true })
+    expect(place('Should I merge it?', asleep)).toMatchObject({ place: 'console', why: 'approval', wakes: true })
+    expect(place('Which colour?', { ...asleep, asleep: { ...asleep.asleep, sessionId: 'another' } })).toMatchObject({ place: 'console', why: 'closed', wakes: false })
+    expect(placeOf({ ...noteToYou('news-worker', 'Which colour?'), forYou: 'open' }, asleep)).toMatchObject({ place: 'here', wakes: true })
   })
   it('works for notes too, which can be read by any session of their author', () => {
     const note = { ...noteToYou('news-worker', 'Which colour?'), forYou: 'open' as const }

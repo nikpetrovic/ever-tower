@@ -5,7 +5,7 @@ import { placeOf } from '../shared/asks.ts'
 import { findSecrets } from '../shared/mask.ts'
 import type { Item } from '../shared/types.ts'
 import { sendMessage } from './api.ts'
-import { EMPTY_DRAFT, hasContent, receiversOf, withAnswer } from './draft.ts'
+import { addressOf, EMPTY_DRAFT, hasContent, receiversOf, withAnswer } from './draft.ts'
 import type { Draft } from './draft.ts'
 import { DirectoryContext } from './people.tsx'
 
@@ -40,7 +40,7 @@ export function ReadyAnswers({ item, asksAreVisible, session, isAnswered, draft,
 
   const answer = async (text: string) => {
     const own = withAnswer({ ...EMPTY_DRAFT, text }, item, session)
-    const to = receiversOf(own, people, states).flatMap((r) => (r.session ? [{ personId: r.person.id, session: r.session }] : []))
+    const to = receiversOf(own, people, states).flatMap((r) => (r.session ? [addressOf(r)] : []))
     if (to.length !== 1 || findSecrets(own.text).length > 0) {
       // Something is left to decide, so it goes to the text box first.
       onDraft(withAnswer(hasContent(draft) ? draft : { ...draft, text }, item, session))

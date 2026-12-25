@@ -457,6 +457,24 @@ test('writes to everyone at once, as one message', async ({ page }) => {
   await expect(page.locator('.hop.mine')).toHaveCount(1)
 })
 
+test('wakes an offline agent that is tagged, and delivers the message', async ({ page }) => {
+  const sessionId = '11111111-2222-4333-8444-555555555555'
+  const listFile = join(root, 'bin/agents.json')
+  const before = JSON.parse(readFileSync(listFile, 'utf8'))
+  const transcript = join(root, '.claude/projects', repo('ever-news').replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`)
+  mkdirSync(repo('ever-news'), { recursive: true })
+  writeFileSync(listFile, JSON.stringify({ ...before, closed: [{ sessionId, name: 'Fix rain', cwd: repo('ever-news'), transcript }] }))
+  append('ever-news', sessionId, fx.agentName('Fix rain', sessionId), fx.closing('The rain is fixed.', { sessionId, cwd: repo('ever-news') }))
+  await page.goto(`http://localhost:${port}`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  await expect(panel.getByText('The rain is fixed.')).toBeVisible({ timeout: 6000 })
+  await panel.getByRole('combobox', { name: 'Message' }).fill('@Sam W News Now fix the snow.')
+  await expect(panel.getByText(/Sam W News is offline\. Sending wakes them up/)).toContainText('“Fix rain”', { timeout: 6000 })
+  await panel.getByRole('button', { name: 'Send' }).click()
+  await expect(panel.locator('.note', { hasText: 'Now fix the snow.' }).first()).toContainText('Read', { timeout: 8000 })
+  expect(readFileSync(transcript, 'utf8')).toContain('Now fix the snow.')
+})
+
 test('shows an agent that works in pi, and passes an answer on to it', async ({ page }) => {
   await stopTower()
   const dir = join(root, '.pi/agent/sessions', piFolderName(root))
