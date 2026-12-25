@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +10,8 @@ import { createOutbox } from '../../src/server/outbox.ts'
 import { openStore } from '../../src/server/store.ts'
 import type { Person, Role, TowerState } from '../../src/shared/types.ts'
 import { testConfig } from '../config.ts'
+
+const AUDITORS = ['security auditor', 'performance auditor', 'code quality auditor', 'test auditor', 'accessibility auditor']
 
 let config: Config, app: ReturnType<typeof buildServer>, root: string
 const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => app.inject({ method, url, payload, headers: { host: 'localhost:4317' } })
@@ -35,7 +38,7 @@ beforeEach(async () => {
 describe('roles', () => {
   it('are there from the start with a description, also those from the settings file', async () => {
     const all = await roles()
-    expect(all.map((r) => r.name)).toEqual(['worker', 'liaison', 'researcher', 'writer', 'reviewer'])
+    expect(all.map((r) => r.name)).toEqual(['worker', 'liaison', 'researcher', 'writer', 'reviewer', ...AUDITORS])
     expect(all.every((r) => r.description.length > 20)).toBe(true)
     config = { ...config, people: [...config.people, { ...config.people[0]!, id: 'x', role: 'tester', agent: 'tester' }] }
     await start()
@@ -49,7 +52,23 @@ describe('roles', () => {
     await start()
     expect((await roles()).at(-1)).toEqual({ id, name: 'editor', description: 'Corrects all texts.' })
     expect((await call('DELETE', `/api/roles/${id}`)).statusCode).toBe(204)
-    expect(await roles()).toHaveLength(5)
+    expect(await roles()).toHaveLength(10)
+  })
+  it('that are new in EverTower join an older list, without changing what the user did', async () => {
+    // A list from before the auditors: one role edited, one deleted, one of the user's own.
+    const db = new DatabaseSync(join(config.dataDir, 'tower.db'))
+    db.exec(`DROP TABLE offered_roles; DELETE FROM roles WHERE name LIKE '%auditor' OR id = 'writer';
+      UPDATE roles SET description = 'Mine.' WHERE id = 'worker'; INSERT INTO roles VALUES ('own', 'Security Auditor', 'My own.')`)
+    db.close()
+    await start()
+    const all = await roles()
+    expect(all.map((r) => r.name)).toEqual(['worker', 'liaison', 'researcher', 'reviewer', 'Security Auditor', ...AUDITORS.slice(1)])
+    expect([all[0]!.description, all[4]!.description]).toEqual(['Mine.', 'My own.'])
+  })
+  it('that were deleted stay deleted', async () => {
+    await call('DELETE', '/api/roles/test-auditor')
+    await start()
+    expect((await roles()).map((r) => r.id)).not.toContain('test-auditor')
   })
   it('need a name of their own', async () => {
     expect((await call('POST', '/api/roles', { name: 'Worker', description: '' })).statusCode).toBe(409)
