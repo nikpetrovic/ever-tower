@@ -39,6 +39,24 @@ export function taggedPeople(text: string, people: Person[]): Person[] {
   return people.filter((p) => tagged.includes(p))
 }
 
+export interface TagPiece { text: string; /** Set for a tag: the person, or everyone. */ tag?: Person | 'all' }
+
+/** Cuts a text at its tags. All pieces together are always exactly the original text. */
+export function splitTags(text: string, people: Person[]): TagPiece[] {
+  const pieces: TagPiece[] = []
+  let done = 0
+  for (const { index } of text.matchAll(TAG_MARK)) {
+    const rest = text.slice(index)
+    const person = taggedPeople(rest, people).filter((p) => rest.startsWith(p.name, 1)).toSorted((a, b) => b.name.length - a.name.length)[0]
+    const tag = person ?? (tagsEveryone(rest.slice(0, 5)) ? 'all' : null)
+    if (!tag || index < done) continue
+    const end = index + 1 + (tag === 'all' ? tag : tag.name).length
+    pieces.push({ text: text.slice(done, index) }, { text: text.slice(index, end), tag })
+    done = end
+  }
+  return [...pieces, { text: text.slice(done) }].filter((p) => p.text !== '')
+}
+
 const EVERYONE = /(?<![\p{L}\p{N}._-])@all(?![\p{L}\p{N}_-])/iu
 export const tagsEveryone = (text: string): boolean => EVERYONE.test(text)
 export const withoutEveryone = (text: string): string => text.replace(EVERYONE, '').trim()

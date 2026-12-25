@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import { STATUS_TEXT } from '../shared/profile.ts'
-import type { Party, Person, PersonState, Status } from '../shared/types.ts'
+import type { Item, Party, Person, PersonState, Status } from '../shared/types.ts'
 import { useStatusChanges } from './useStatusChanges.ts'
 
 export interface Directory { people: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void }
@@ -10,6 +10,15 @@ export function useParty(party: Party | null): { person: Person | undefined; nam
   const { people } = useContext(DirectoryContext)
   const person = party?.type === 'person' ? people.find((p) => p.id === party.personId) : undefined
   return { person, name: person?.name ?? (party?.type === 'outside' ? party.name : party?.type === 'you' ? 'You' : 'Unknown') }
+}
+
+const list = new Intl.ListFormat('en-GB')
+
+/** Who got a message: "everyone", or the names. */
+export function useRecipients({ to, copies, outgoing }: Item): string {
+  const { people } = useContext(DirectoryContext)
+  if (copies && outgoing?.audience) return 'everyone'
+  return list.format((copies ?? [{ to }]).map((c) => people.find((p) => c.to?.type === 'person' && p.id === c.to.personId)?.name ?? 'Unknown'))
 }
 
 /** What a person is doing and in which sessions, so that the user finds the right console. Work comes before everything else. */

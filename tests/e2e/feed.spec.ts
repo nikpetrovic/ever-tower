@@ -204,8 +204,8 @@ test('answers a note, and interrupts two agents only after confirming', async ({
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'u-dialog.png') })
   await dialog.getByRole('button', { name: 'Interrupt 2 agents' }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(mine('Stop the weather work')).toHaveCount(2)
-  for (const name of ['Nora L News', 'Robin L Admin']) await expect(mine('Stop the weather work').filter({ hasText: `to ${name}` })).toContainText('Read', { timeout: 6000 })
+  await expect(mine('Stop the weather work')).toHaveCount(1)
+  for (const text of ['Nora L News', 'Robin L Admin', 'Read by 2 of 2']) await expect(mine('Stop the weather work')).toContainText(text, { timeout: 6000 })
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'u-sent.png') })
 })
 

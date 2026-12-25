@@ -16,7 +16,7 @@ import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
 import { MessageText } from './MessageText.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
-import { DirectoryContext, PartyFace, useParty } from './people.tsx'
+import { DirectoryContext, PartyFace, useParty, useRecipients } from './people.tsx'
 import { ReadyAnswers } from './ReadyAnswers.tsx'
 import { RemoveMessage } from './RemoveMessage.tsx'
 import { ResizablePanel } from './ResizablePanel.tsx'
@@ -25,13 +25,13 @@ interface Props { items: Item[]; /** Everything in the feed. */ feed: Item[]; dr
 
 function Note({ item, actions, answers }: { item: Item; actions: ReactNode; answers: (asksAreVisible: boolean) => ReactNode }) {
   const from = useParty(item.from)
-  const to = useParty(item.to)
+  const recipients = useRecipients(item)
   const colour = item.forYou === 'open' ? ' for-you' : item.outgoing ? ' mine' : ''
   return (
     <div className={`note${colour}`}>
       <PartyFace party={item.from} size={32} />
       <div className="note-head">
-        <span><b>{from.name}</b>{item.to?.type === 'person' && ` to ${item.copies ? 'everyone' : to.name}`}</span>
+        <span><b>{from.name}</b>{item.to?.type === 'person' && ` to ${recipients}`}</span>
         {!item.dateOnly && <time dateTime={item.at}>{formatTime(item.at)}</time>}
       </div>
       {item.outgoing ? <OutgoingState item={item} outgoing={item.outgoing} /> : <div className="labels"><Labels item={item} /></div>}
@@ -45,16 +45,19 @@ const LAST_LENGTH = 120
 
 /** After an answer the list goes to the next question, so what was sent may be out of sight. */
 function LastSent({ item }: { item: Item }) {
-  const to = useParty(item.to)
-  return <div className="last-sent" role="status" aria-label="Your last message"><b>You</b> to {item.copies ? 'everyone' : to.name}: <MessageText text={shorten(ownWords(item.text), LAST_LENGTH)} /></div>
+  const recipients = useRecipients(item)
+  return <div className="last-sent" role="status" aria-label="Your last message"><b>You</b> to {recipients}: <MessageText text={shorten(ownWords(item.text), LAST_LENGTH)} /></div>
 }
+
+/** The feed keeps one message per tagged agent, because each has its own lane. */
+const firstCopy = (i: Item): Item => (i.outgoing?.audience ? i : i.copies?.[0] ?? i)
 
 const isFinishedNote = (i: Item) => i.via === 'note' && i.forYou === 'done'
 
 /** The conversation between the user and the agents, newest at the bottom. */
 export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Props) {
   const finished = useMemo(() => items.filter(isFinishedNote), [items])
-  const current = useMemo(() => gather(items).filter((i) => !isFinishedNote(i) && (i.forYou !== 'replaced' || i.kind === 'closing')), [items])
+  const current = useMemo(() => gather(items, { tagged: true }).filter((i) => !isFinishedNote(i) && (i.forYou !== 'replaced' || i.kind === 'closing')), [items])
   const [failed, setFailed] = useState(false)
   const last = current.findLast((i) => i.outgoing)
   /** What was sent before the panel was opened isn't news. */
@@ -67,6 +70,7 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
   /** Only for those who didn't get it. */
   const again = (i: Item): Item => {
     if (!i.copies) return i
+    if (!i.outgoing?.audience) return i.copies.find(isLost) ?? i
     const lost = i.copies.filter(isLost).flatMap((c) => people.filter((p) => c.to?.type === 'person' && c.to.personId === p.id))
     return { ...i, text: [...lost.map((p) => `@${p.name}`), withoutEveryone(i.text)].join(' ') }
   }
@@ -84,7 +88,7 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
       {i.forYou === 'open' && <button type="button" onClick={() => void setAside(i, true)}>Not needed</button>}
       {i.aside && <button type="button" onClick={() => void setAside(i, false)}>Still needed</button>}
       {isLost(i) && <button type="button" onClick={() => onDraft(withOldMessage(draft, again(i)))}>Write again</button>}
-      <button type="button" onClick={() => onShow(i.id)}>Show in list</button>
+      <button type="button" onClick={() => onShow(firstCopy(i).id)}>Show in list</button>
       <RemoveMessage item={i} />
     </>} />
   )
