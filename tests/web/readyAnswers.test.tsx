@@ -31,6 +31,16 @@ it('sends the answer with one click, and keeps what is being written', async () 
   expect(sent()).toMatchObject({ to: [{ personId: 'news-worker', session: 'Rain' }], text: '> Should the card stay?\n\nYes', urgent: false, answers: 'q', audience: null })
   expect(box().value).toBe('@Alex W Admin hello')
 })
+it('waits until the whole message is shown when a question is not visible', async () => {
+  const text = `${'Built it with care. '.repeat(12)}\n\nIs it red? Is it big? Is it new? Is it safe?`
+  show([{ ...question, text }])
+  expect(panel().queryByRole('button', { name: 'Yes to all' })).toBeNull()
+  expect(panel().getByText(/to answer with one click/)).toBeTruthy()
+  await userEvent.click(panel().getByRole('button', { name: 'Show all' }))
+  expect(panel().getByRole('button', { name: 'Yes to all' })).toBeTruthy()
+  await userEvent.click(panel().getByRole('button', { name: 'Show less' }))
+  expect(panel().queryByRole('button', { name: 'Yes to all' })).toBeNull()
+})
 it('takes a double click as one answer', async () => {
   show()
   await userEvent.dblClick(yes())

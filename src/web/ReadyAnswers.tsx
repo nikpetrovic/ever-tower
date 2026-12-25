@@ -14,6 +14,8 @@ const PAUSE_MS = 600
 
 interface Props {
   item: Item
+  /** Nothing can be answered with one click before the user can see all that is asked. */
+  asksAreVisible: boolean
   /** The open session that asks, when it is known. */
   session: string | undefined
   isAnswered: boolean
@@ -24,7 +26,7 @@ interface Props {
 }
 
 /** Buttons that send an answer at once. What the user is writing stays as it is. */
-export function ReadyAnswers({ item, session, isAnswered, draft, onDraft, lastClick }: Props) {
+export function ReadyAnswers({ item, asksAreVisible, session, isAnswered, draft, onDraft, lastClick }: Props) {
   const { people, states } = useContext(DirectoryContext)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -34,6 +36,7 @@ export function ReadyAnswers({ item, session, isAnswered, draft, onDraft, lastCl
   if (from.type !== 'person' || isAnswered) return null
   const answers = readyAnswers(item, placeOf(item, states.find((s) => s.personId === from.personId), people.find((p) => p.id === from.personId)?.tool))
   if (answers.length === 0) return null
+  if (!asksAreVisible) return <p className="role">Choose “Show all” to answer with one click.</p>
 
   const answer = async (text: string) => {
     const own = withAnswer({ ...EMPTY_DRAFT, text }, item, session)

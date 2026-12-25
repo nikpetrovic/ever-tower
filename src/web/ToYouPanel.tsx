@@ -20,7 +20,7 @@ import { ResizablePanel } from './ResizablePanel.tsx'
 
 interface Props { items: Item[]; /** Everything in the feed. */ feed: Item[]; draft: Draft; onDraft: (draft: Draft) => void; onClose: () => void; onShow: (id: string) => void }
 
-function Note({ item, actions, answers }: { item: Item; actions: ReactNode; answers?: ReactNode }) {
+function Note({ item, actions, answers }: { item: Item; actions: ReactNode; answers: (asksAreVisible: boolean) => ReactNode }) {
   const from = useParty(item.from)
   const to = useParty(item.to)
   const colour = item.forYou === 'open' ? ' for-you' : item.outgoing ? ' mine' : ''
@@ -32,8 +32,7 @@ function Note({ item, actions, answers }: { item: Item; actions: ReactNode; answ
         {!item.dateOnly && <time dateTime={item.at}>{formatTime(item.at)}</time>}
       </div>
       {item.outgoing ? <OutgoingState item={item} outgoing={item.outgoing} /> : <div className="labels"><Labels item={item} /></div>}
-      <MessageBody item={item} actions={actions} />
-      {answers}
+      <MessageBody item={item} actions={actions} answers={answers} />
       <AnswerPlaceHint item={item} />
     </div>
   )
@@ -62,7 +61,7 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
   const setAside = (i: Item, aside: boolean) =>
     send(aside ? 'PUT' : 'DELETE', `/api/items/${encodeURIComponent(i.id)}/aside`).then(() => setFailed(false), () => setFailed(true))
   const note = (i: Item) => (
-    <Note key={i.id} item={i} answers={<ReadyAnswers item={i} session={sessionOf(i)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
+    <Note key={i.id} item={i} answers={(visible) => <ReadyAnswers item={i} asksAreVisible={visible} session={sessionOf(i)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
       {i.from.type === 'person' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
       {i.forYou === 'open' && <button type="button" onClick={() => void setAside(i, true)}>Not needed</button>}
       {i.aside && <button type="button" onClick={() => void setAside(i, false)}>Still needed</button>}
