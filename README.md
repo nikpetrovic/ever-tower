@@ -76,6 +76,10 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 
 When an agent asks for an approval, a confirmation or an OK, its message in "To you" has the buttons **Yes** and **No**. A click sends the answer at once. Claude Code accepts an approval to merge, push or similar only in its console. Such a message has no answer buttons and says which console to go to.
 
+## Removing messages
+
+**Remove** takes a message out of the history for good. When you remove your own message, the agents who got it are told to ignore it, or to finish it if they have already started. A message from an agent is only hidden here, and nobody is told. Nothing changes in the agents' own sessions.
+
 ## Auditors
 
 An auditor examines one project beside this one and reports flaws. It never changes the project. In the ever-tower folder:

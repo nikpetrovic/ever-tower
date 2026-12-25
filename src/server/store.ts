@@ -19,7 +19,14 @@ export interface ClosingRow { recordId: string; sessionId: string; at: string; t
 export interface NoteRow { id: string; repo: string; section: InboxNote['section']; text: string; at: string; dateOnly: boolean; edited: boolean }
 export interface TouchRow { sessionId: string; at: string }
 /** A message the user wrote. "read" is never stored: it follows from the receipts. */
-export interface OutgoingRow extends Outgoing { id: string; at: string; /** Person id */ to: string; text: string; msgId: string | null }
+export interface OutgoingRow extends Outgoing { id: string; at: string; /** Person id */ to: string; text: string; msgId: string | null
+  /** Name of the session that got it. Missing in older rows. */
+  session?: string
+  /** When the user removed it. It is kept to recognise the copy its agent received. */
+  removedAt?: string
+  /** Set for a note to an agent about a removed message: the id of that message. */
+  removes?: string
+}
 export interface Facts {
   sessions: SessionRow[]; subagents: Set<string>; sends: SendRow[]; receipts: ReceiptRow[]
   recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]; closings: ClosingRow[]; /** When the user wrote in a console. */ typed: TouchRow[]; outgoing: OutgoingRow[]
@@ -36,7 +43,8 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS touches (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE TABLE IF NOT EXISTS closings (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS typed (session TEXT, at TEXT, PRIMARY KEY (session, at));
-  CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT);
+  CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT, session TEXT, removed_at TEXT, removes TEXT);
+  CREATE TABLE IF NOT EXISTS hidden (item TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS asides (item TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS positions (file TEXT PRIMARY KEY, offset INTEGER, inode INTEGER);
   CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
@@ -69,6 +77,12 @@ function preparePrivateFile(file: string): void {
 
 export type Store = ReturnType<typeof openStore>
 
+type StoredOutgoing = Omit<OutgoingRow, 'urgent' | 'audience' | 'session' | 'removedAt' | 'removes'>
+  & { urgent: number; audience: 'all' | 'affected' | null; session: string | null; removedAt: string | null; removes: string | null }
+const SELECT_OUTGOING = 'SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId, audience, session, removed_at AS removedAt, removes FROM outgoing'
+const outgoingFrom = ({ urgent, audience, session, removedAt, removes, ...o }: StoredOutgoing): OutgoingRow =>
+  ({ ...o, urgent: urgent === 1, ...(audience && { audience }), ...(session && { session }), ...(removedAt && { removedAt }), ...(removes && { removes }) })
+
 export function openStore(file: string, config: Config) {
   if (file !== ':memory:') preparePrivateFile(file)
   const db = new DatabaseSync(file, { timeout: BUSY_TIMEOUT_MS })
@@ -76,7 +90,9 @@ export function openStore(file: string, config: Config) {
   // An older version has skipped the closing replies: read all transcripts again. Facts that are already saved stay as they are.
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
-  if (!db.prepare('PRAGMA table_info(outgoing)').all().some((c) => c.name === 'audience')) db.exec('ALTER TABLE outgoing ADD COLUMN audience TEXT')
+  // Columns that older databases don't have yet.
+  const columns = db.prepare('PRAGMA table_info(outgoing)').all().map((c) => c.name)
+  for (const name of ['audience', 'session', 'removed_at', 'removes']) if (!columns.includes(name)) db.exec(`ALTER TABLE outgoing ADD COLUMN ${name} TEXT`)
   if (readAgain) db.exec('DELETE FROM positions')
 
   const statements = new Map<string, ReturnType<DatabaseSync['prepare']>>()
@@ -125,22 +141,29 @@ export function openStore(file: string, config: Config) {
         touches: all<TouchRow>('SELECT session AS sessionId, at FROM touches'),
         closings: all<ClosingRow>('SELECT id AS recordId, session AS sessionId, at, text FROM closings ORDER BY at'),
         typed: all<TouchRow>('SELECT session AS sessionId, at FROM typed'),
-        outgoing: all<Omit<OutgoingRow, 'urgent' | 'audience'> & { urgent: number; audience: 'all' | 'affected' | null }>('SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId, audience FROM outgoing ORDER BY at, rowid')
-          .map(({ audience, ...o }) => ({ ...o, urgent: o.urgent === 1, ...(audience && { audience }) })),
+        outgoing: all<StoredOutgoing>(`${SELECT_OUTGOING} ORDER BY at, rowid`).map(outgoingFrom),
       }
     },
 
     // The user's own messages
     /** False when a message with this id exists already. */
-    addOutgoing: (o: OutgoingRow) => run('INSERT OR IGNORE INTO outgoing VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId, o.audience ?? null),
+    addOutgoing: (o: OutgoingRow) => run(`INSERT OR IGNORE INTO outgoing (id, at, person, text, urgent, answers, state, reason, msg_id, audience, session, removes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId, o.audience ?? null, o.session ?? null, o.removes ?? null),
+    /** One message, or all copies of a message to several people, unless it is removed. */
+    outgoingOf: (id: string): OutgoingRow[] => all<StoredOutgoing>(`${SELECT_OUTGOING} WHERE (id = ? OR id LIKE ? ESCAPE '!') AND removed_at IS NULL ORDER BY rowid`, id, `${id.replace(/[!%_]/g, '!$&')}:%`).map(outgoingFrom),
+    removeOutgoing: (id: string, at: string) => run('UPDATE outgoing SET removed_at = ? WHERE id = ? AND removed_at IS NULL', at, id),
     hasOutgoing: (id: string) => get('SELECT 1 FROM outgoing WHERE id = ?', id) !== undefined,
     /** Messages to a person that may have been sent, but aren't in a session file yet. */
-    unreadOutgoing: (person: string) => all<Pick<OutgoingRow, 'id' | 'text' | 'answers'> & { urgent: number; audience: 'all' | 'affected' | null }>(`SELECT id, text, urgent, answers, audience FROM outgoing
+    unreadOutgoing: (person: string) => all<Pick<OutgoingRow, 'id' | 'text' | 'answers'> & { urgent: number; audience: 'all' | 'affected' | null; removes: string | null }>(`SELECT id, text, urgent, answers, audience, removes FROM outgoing
       WHERE person = ? AND state != 'failed' AND id NOT IN (SELECT msg_id FROM receipts WHERE msg_id IS NOT NULL) ORDER BY at, rowid`, person)
       .map(({ audience, ...o }) => ({ ...o, urgent: o.urgent === 1, ...(audience && { audience }) })),
     setOutgoing: (id: string, o: Pick<OutgoingRow, 'state' | 'reason' | 'msgId'>) => run('UPDATE outgoing SET state = ?, reason = ?, msg_id = ? WHERE id = ?', o.state, o.reason, o.msgId, id),
     /** For the start: whatever was being sent when EverTower stopped has an unknown end. */
     forgetSending: () => run("UPDATE outgoing SET state = 'unknown', reason = 'EverTower was stopped while sending. The message may or may not have been sent.' WHERE state = 'sending'"),
+
+    /** Messages from agents that the user doesn't want to see any more. */
+    hidden: () => new Set(all<{ item: string }>('SELECT item FROM hidden').map((h) => h.item)),
+    hideItem: (id: string) => run('INSERT OR IGNORE INTO hidden VALUES (?)', id),
 
     /** Messages the user has put aside without an answer. */
     asides: () => new Set(all<{ item: string }>('SELECT item FROM asides').map((a) => a.item)),

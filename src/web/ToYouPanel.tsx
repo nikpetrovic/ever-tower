@@ -16,6 +16,7 @@ import { MessageList } from './MessageList.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
 import { DirectoryContext, PartyFace, useParty } from './people.tsx'
 import { ReadyAnswers } from './ReadyAnswers.tsx'
+import { RemoveMessage } from './RemoveMessage.tsx'
 import { ResizablePanel } from './ResizablePanel.tsx'
 
 interface Props { items: Item[]; /** Everything in the feed. */ feed: Item[]; draft: Draft; onDraft: (draft: Draft) => void; onClose: () => void; onShow: (id: string) => void }
@@ -71,6 +72,7 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
       {i.aside && <button type="button" onClick={() => void setAside(i, false)}>Still needed</button>}
       {isLost(i) && <button type="button" onClick={() => onDraft(withOldMessage(draft, again(i)))}>Write again</button>}
       <button type="button" onClick={() => onShow(i.id)}>Show in list</button>
+      <RemoveMessage item={i} />
     </>} />
   )
   const header = finished.length > 0 && (

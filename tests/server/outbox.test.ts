@@ -84,3 +84,63 @@ describe('outbox', () => {
     expect(rows()).toEqual([])
   })
 })
+
+describe('removing a message', () => {
+  const shown = () => rows().filter((r) => !r.removedAt && !r.removes)
+  const notices = () => rows().filter((r) => r.removes)
+  const courier = vi.fn(async (_to: string, _text: string): Promise<SendOutcome> => ok)
+  beforeEach(() => courier.mockClear())
+
+  it('tells its receiver, in the same session, to ignore it or to finish what was started', async () => {
+    const outbox = outboxWith(courier)
+    await outbox.send(message({ text: '> Which colour?\n\nBlue' }))
+    await outbox.withdraw('a:news-liaison')
+    expect(shown()).toEqual([])
+    expect(courier).toHaveBeenCalledTimes(2)
+    const [to, text] = courier.mock.calls[1]!
+    expect(to).toBe('ever-news-liaison')
+    expect(text).toMatch(/removed[\s\S]*> > Which colour\?\n> \n> Blue[\s\S]*not started[\s\S]*ignore[\s\S]*already started[\s\S]*finish/)
+    expect(notices()).toMatchObject([{ to: 'news-liaison', removes: 'a:news-liaison', state: 'sent' }])
+  })
+  it('removes every copy of a message to everyone', async () => {
+    const outbox = outboxWith(courier)
+    await outbox.send(message({ to: [worker, liaison], audience: 'all' }))
+    await outbox.withdraw('a')
+    expect(shown()).toEqual([])
+    expect(courier.mock.calls.slice(2).map(([to]) => to)).toEqual(['Build widgets', 'ever-news-liaison'])
+  })
+  it('tells nobody about a message that was never sent, or a second time', async () => {
+    const outbox = outboxWith(courier)
+    store.addOutgoing({ id: 'f:news-liaison', at: '2026-01-02T10:00:00.000Z', to: 'news-liaison', text: 'x', urgent: false, answers: null, state: 'failed', reason: 'No', msgId: null })
+    await outbox.withdraw('f:news-liaison')
+    expect(shown()).toEqual([])
+    expect(courier).not.toHaveBeenCalled()
+    expect(() => outbox.withdraw('f:news-liaison')).toThrow(/no longer/)
+  })
+  it('waits until the message has been sent', () => {
+    const outbox = outboxWith(() => new Promise(() => {}))
+    void outbox.send(message())
+    expect(() => outbox.withdraw('a:news-liaison')).toThrow(/still being sent/)
+    expect(shown()).toHaveLength(1)
+  })
+  it('never tells another session, and keeps a note about it', async () => {
+    const outbox = outboxWith(courier)
+    await outbox.send(message({ to: [worker] }))
+    states[1] = running('news-worker', 'Another')
+    await outbox.withdraw('a:news-worker')
+    expect(courier).toHaveBeenCalledTimes(1)
+    expect(notices()).toMatchObject([{ state: 'failed', reason: expect.stringMatching(/session/) }])
+    // Removing that note tells nobody about it.
+    await outbox.withdraw(notices()[0]!.id)
+    expect(courier).toHaveBeenCalledTimes(1)
+    states[1] = running('news-worker', 'Build widgets', 'Same', 'Same')
+  })
+  it('works when the agent is not running', async () => {
+    const outbox = outboxWith(courier)
+    await outbox.send(message())
+    states[0] = running('news-liaison')
+    await outbox.withdraw('a:news-liaison')
+    expect([shown(), notices()]).toEqual([[], []])
+    states[0] = running('news-liaison', 'ever-news-liaison')
+  })
+})

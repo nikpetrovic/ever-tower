@@ -1,6 +1,6 @@
 import type { PersonState } from '../shared/types.ts'
 import type { Courier, SendOutcome } from './courier.ts'
-import { sentText } from '../shared/broadcast.ts'
+import { removalText, sentText } from '../shared/broadcast.ts'
 import type { Outgoing } from '../shared/types.ts'
 import type { PiLink } from './piLink.ts'
 import type { OutgoingRow, Store } from './store.ts'
@@ -16,7 +16,11 @@ const CHANGED = 'The helper changed something while sending. Check in the agentâ
 
 /** The user has to change something before the message can be sent. The server answers with this status. */
 class MessageRefused extends Error {
-  readonly statusCode = 409
+  readonly statusCode: number
+  constructor(message: string, statusCode = 409) {
+    super(message)
+    this.statusCode = statusCode
+  }
 }
 
 function resultOf(outcome: SendOutcome): Pick<OutgoingRow, 'state' | 'reason' | 'msgId'> {
@@ -47,12 +51,39 @@ export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
     store.setOutgoing(row.id, resultOf(outcome))
     onChange()
   }
+  /** Only the session that got the message can ignore it. Nothing for an agent that isn't running. */
+  const noteAbout = (row: OutgoingRow, at: string): OutgoingRow[] => {
+    const sessions = states().find((s) => s.personId === row.to)?.sessions ?? []
+    if (sessions.length === 0) return []
+    const own = sessions.filter((s) => row.session === undefined || s === row.session)
+    const note = { id: `removal-${row.id}`, at, to: row.to, text: removalText(row.text), urgent: false, answers: null, msgId: null, removes: row.id }
+    return [own.length === 1
+      ? { ...note, session: own[0]!, state: 'sending', reason: null }
+      : { ...note, state: 'failed', reason: 'The session that got the message is closed, or canâ€™t be told apart from another one.' }]
+  }
   return {
+    /**
+     * Takes a message out of the history and tells everyone who got it. Throws at once when that isn't possible.
+     * Otherwise ends when everyone has been told.
+     */
+    withdraw(id: string): Promise<void> {
+      const rows = store.outgoingOf(id)
+      if (rows.length === 0) throw new MessageRefused('This message no longer exists.', 404)
+      if (rows.some((r) => r.state === 'sending')) throw new MessageRefused('This message is still being sent. Try again in a moment.')
+      const at = new Date().toISOString()
+      const notes = rows.filter((r) => r.state !== 'failed' && !r.removes).flatMap((r) => noteAbout(r, at))
+      store.transaction(() => {
+        rows.forEach((r) => store.removeOutgoing(r.id, at))
+        notes.forEach((n) => store.addOutgoing(n))
+      })
+      onChange()
+      return Promise.all(notes.flatMap((n) => (n.session ? [deliver(n, n.session)] : []))).then(() => undefined)
+    },
     /** Throws at once when a receiver can't be reached; nothing is sent then. Otherwise ends when every result is known. */
     send({ id, to, text, urgent, answers, audience }: NewMessage): Promise<void> {
       const at = new Date().toISOString()
       const planned = to.map((receiver) => ({
-        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, text, urgent, answers, ...(audience && { audience }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
+        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
       }))
       const isNew = planned.filter(({ row }) => !store.hasOutgoing(row.id))
       isNew.forEach(({ receiver }) => checkReceiver(receiver))

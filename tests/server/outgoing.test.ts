@@ -163,3 +163,47 @@ describe('after a restart', () => {
     expect([store.addOutgoing(row()), store.addOutgoing(row({ text: 'Other' }))]).toEqual([true, false])
   })
 })
+
+describe('a removed message', () => {
+  const question = (min: number, text = 'Which colour?') => fx.closing(text, { sessionId: 'nl', cwd: '/x/ever-news', at: at(min) })
+  const remove = (min: number) => { store.removeOutgoing('r1', at(min)); joiner.outgoingChanged() }
+  const states = () => items().map((i) => [i.text, i.forYou])
+  const answer = () => {
+    feed(question(1))
+    add({ at: at(2), answers: null, text: 'Blue' })
+    set('r1', { state: 'sent', reason: null, msgId: 'm1' })
+    feed(arrives('Blue', { msgId: 'm1', min: 3 }))
+  }
+  it('is gone, also the copy its agent received, and its question is open again', () => {
+    answer()
+    expect(states()).toEqual([['Which colour?', 'done'], ['Blue', null]])
+    remove(4)
+    expect(states()).toEqual([['Which colour?', 'open']])
+  })
+  it('leaves its question answered when the agent had finished with it', () => {
+    answer()
+    feed(question(4, 'It is blue now.'))
+    remove(5)
+    expect(states()).toEqual([['Which colour?', 'done'], ['It is blue now.', null]])
+  })
+  it('has a hidden note to its agent, which answers nothing and appears only when it fails', () => {
+    answer()
+    remove(4)
+    add({ id: 'n1', at: at(4), text: 'Please ignore it', removes: 'r1' })
+    expect(states()).toEqual([['Which colour?', 'open']])
+    set('n1', { state: 'sent', reason: null, msgId: 'm2' })
+    feed(arrives('Please ignore it', { msgId: 'm2', min: 5 }))
+    expect(states()).toEqual([['Which colour?', 'open']])
+    add({ id: 'n2', at: at(6), text: 'Please ignore that', removes: 'r2', state: 'failed', reason: 'No' })
+    expect(states().at(-1)).toEqual(['Please ignore that', null])
+  })
+})
+
+it('hides a message from an agent for good', () => {
+  feed(fx.closing('All done.', { sessionId: 'nl', cwd: '/x/ever-news', at: at(1) }))
+  const [message] = items()
+  expect(store.hideItem(message!.id)).toBe(true)
+  joiner.outgoingChanged()
+  expect(joiner.flush().removed).toEqual([message!.id])
+  expect(items()).toEqual([])
+})

@@ -221,6 +221,11 @@ small.lane-row-text { display: -webkit-box; -webkit-box-orient: vertical; -webki
 .composer .answer-place { margin: 0 0 8px; }
 .note .body-actions { flex-wrap: wrap; gap: 2px 14px; }
 .note .body-actions button { white-space: nowrap; }
+.remove { flex-basis: 100%; margin: 4px 0; padding: 8px 10px; border-radius: 6px; background: var(--panel); }
+.remove p { margin: 0 0 6px; }
+.remove button + button { margin-left: 14px; }
+.body-actions .remove .danger { color: #a3261b; font-weight: 600; }
+.body-actions { flex-wrap: wrap; }
 .ready-answers { display: flex; flex-wrap: wrap; gap: 8px; margin: 7px 0 3px; }
 .ready-answers button { min-width: 64px; padding: 5px 16px; border: 1px solid var(--strong-line); border-radius: 6px; background: #fff; font-weight: 600; text-align: center; }
 .ready-answers .yes { border-color: #1c5e30; background: #ddf1e1; color: #1c5e30; }
