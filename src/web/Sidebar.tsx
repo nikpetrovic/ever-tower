@@ -6,7 +6,7 @@ import { describing, Face, useActivity } from './people.tsx'
 
 interface Props {
   conversations: Conversation[]; people: Person[]; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void
+  onChoose: (id: string) => void; onNew: () => void; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -15,7 +15,7 @@ function WorkingIn({ person }: { person: Person }) {
   return status === 'working' && <span className="working-in"><StatusTag status={status} changes={changes} />{describing(person, sessions).map((name, i) => <small key={i}>{name}</small>)}</span>
 }
 
-export function Sidebar({ conversations, people, running, current, onChoose, onNew, onPerson, onAgent }: Props) {
+export function Sidebar({ conversations, people, running, current, onChoose, onNew, onPerson, onAgent, onRoles }: Props) {
   return (
     <aside className="sidebar">
       <Logo />
@@ -33,6 +33,7 @@ export function Sidebar({ conversations, people, running, current, onChoose, onN
           <span>{p.name}<small>{p.repo} {p.role}</small><WorkingIn person={p} /></span>
         </button>
       ))}
+      <button type="button" className="entry" onClick={onRoles}>Roles</button>
       {running.length > 0 && <h2>Also running</h2>}
       {running.map((r) => (
         <button key={r.sessionId} type="button" className="entry" onClick={() => onAgent(r)}>

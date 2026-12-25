@@ -329,6 +329,22 @@ test('announces a new agent, and adds it with a name and a photo', async ({ page
   await expect(page.locator('.sidebar .entry', { hasText: 'Project goal' })).toBeVisible()
 })
 
+test('defines a role once and keeps it', async ({ page }) => {
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: 'Roles' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Roles' })
+  await expect(dialog.getByRole('listitem').first()).toContainText('Alex W Admin, Sam W News')
+  await dialog.getByRole('button', { name: '+ New role' }).click()
+  await dialog.getByLabel('Name').fill('editor')
+  await dialog.getByLabel('Description').fill('Corrects texts.')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByRole('listitem').last()).toContainText('Corrects texts.')
+  await page.reload()
+  await page.getByRole('button', { name: 'Roles' }).click()
+  await dialog.getByRole('button', { name: 'Delete editor' }).click()
+  await expect(dialog.getByRole('listitem')).toHaveCount(5)
+})
+
 test('writes to everyone at once, as one message', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   const panel = page.getByRole('complementary', { name: 'To you' })

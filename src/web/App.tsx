@@ -12,6 +12,7 @@ import { Message } from './Message.tsx'
 import { MessageList } from './MessageList.tsx'
 import { DirectoryContext } from './people.tsx'
 import { Profile } from './Profile.tsx'
+import { RoleDialog } from './RoleDialog.tsx'
 import { Sidebar } from './Sidebar.tsx'
 import { ToYouPanel } from './ToYouPanel.tsx'
 import { useNewAgents } from './useNewAgents.ts'
@@ -45,7 +46,9 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [target, setTarget] = useState<string | null>(null)
   const [profileId, setProfileId] = useState<string | null>(null)
 
-  const { people, states, yourPhoto, conversations, items, warnings, running } = state
+  const { people, states, yourPhoto, conversations, items, warnings, running, roles } = state
+  const [showsRoles, setShowsRoles] = useState(false)
+  const closeRoles = useCallback(() => setShowsRoles(false), [])
   // Kept as it was: the dialog stays open when the agent stops.
   const [agent, setAgent] = useState<RunningAgent | null>(null)
   const { unseen, markSeen } = useNewAgents(running)
@@ -89,7 +92,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={conversations} people={people} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onPerson={setProfileId} onAgent={openAgent} />}
+        {!inWindows && <Sidebar conversations={conversations} people={people} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}
@@ -113,9 +116,10 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} items={shown} people={people.filter((p) => conversation.members === 'all' || conversation.members.includes(p.id))} repos={repos} />}
         </main>
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
-        {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={people} onClose={closeAgent} onAdded={reload} />}
+        {showsRoles && <RoleDialog roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
+        {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} roles={roles} people={people} onClose={closeAgent} onAdded={reload} />}
         {toYou === 'open' && !profile && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
-        {profile && <Profile key={profile.id} person={profile} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} />}
+        {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} />}
       </div>
     </DirectoryContext>
   )

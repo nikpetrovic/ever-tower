@@ -270,10 +270,16 @@ blockquote { max-height: 30vh; margin: 14px 0; padding: 10px 14px; overflow: aut
 .dialog h1 { margin-bottom: 8px; font-size: 20px; }
 .dialog label { display: block; margin-top: 14px; }
 .dialog .check { display: flex; gap: 8px; align-items: center; }
-input[type="text"] { width: 100%; padding: 7px 10px; border: 1px solid var(--strong-line); border-radius: 6px; }
+input[type="text"], select, .dialog textarea { width: 100%; background: #fff; padding: 7px 10px; border: 1px solid var(--strong-line); border-radius: 6px; }
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-top: 10px; }
 .choices button { display: flex; align-items: center; gap: 10px; padding: 8px; border: 2px solid var(--line); border-radius: 8px; }
 .choices button[aria-pressed="true"] { border-color: var(--ink); background: var(--panel); }
+.dialog textarea { display: block; resize: vertical; }
+input:disabled { background: var(--panel); color: var(--soft); }
+.roles { list-style: none; margin: 14px 0 0; padding: 0; }
+.roles li { padding: 12px 0; border-top: 1px solid var(--line); }
+.roles li p { margin: 4px 0 6px; }
+.roles li > .quiet { margin-right: 14px; font-size: 14px; }
 .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 12px 0 18px; }
 .facts dt { color: var(--soft); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }

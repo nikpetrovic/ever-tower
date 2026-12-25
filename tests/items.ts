@@ -1,4 +1,5 @@
 import type { Item, Outgoing, Party, TowerState } from '../src/shared/types.ts'
+import { DEFAULT_ROLES } from '../src/shared/roles.ts'
 import { testConfig } from './config.ts'
 
 export const person = (personId: string): Party => ({ type: 'person', personId })
@@ -26,5 +27,5 @@ export const towerState = (o: Partial<TowerState> = {}): TowerState => ({
     { id: 'liaisons', name: 'Liaisons', members: ['admin-liaison', 'news-liaison'], updates: 'none' },
     { id: 'updates', name: 'Worker updates', members: ['admin-worker', 'news-worker'], updates: 'only' },
   ],
-  running: [], items: [], warnings: [], yourPhoto: null, ...o,
+  running: [], roles: DEFAULT_ROLES, items: [], warnings: [], yourPhoto: null, ...o,
 })

@@ -38,6 +38,24 @@ function projectName(config: Config, path: string): string {
   return known ?? (isTaken ? `${basename(dirname(path))}/${basename(path)}` : basename(path))
 }
 
+/** Puts someone into the first conversations made for their role, if the user still has them. */
+function joinGroup(store: Store, id: string, role: string): void {
+  const group = role === 'liaison' ? 'liaisons' : 'updates'
+  for (const c of store.conversations().filter((x) => x.id === 'liaisons' || x.id === 'updates')) {
+    const others = (c.members as string[]).filter((m) => m !== id)
+    store.saveConversation({ ...c, members: c.id === group ? [...others, id] : others })
+  }
+}
+
+/** False for people of the settings file. */
+export function changeRole(store: Store, id: string, role: string): boolean {
+  return store.transaction(() => {
+    if (!store.setRoleOf(id, role)) return false
+    joinGroup(store, id, role)
+    return true
+  })
+}
+
 /** Adds an agent for good. Someone who was removed before comes back with the same messages. */
 export function addPerson(store: Store, found: Found, { name, role, photo }: Pick<Person, 'name' | 'role' | 'photo'>): Person {
   const config = store.config()
@@ -47,11 +65,7 @@ export function addPerson(store: Store, found: Found, { name, role, photo }: Pic
   const row = { ...place, id: before?.id ?? randomUUID(), repo: before?.repo ?? repo?.name ?? projectName(config, place.path), role, name, photo }
   store.transaction(() => {
     store.saveAdded(row)
-    const group = role === 'liaison' ? 'liaisons' : 'updates'
-    const conversation = store.conversations().find((c) => c.id === group)
-    if (conversation && conversation.members !== 'all' && !conversation.members.includes(row.id)) {
-      store.saveConversation({ ...conversation, members: [...conversation.members, row.id] })
-    }
+    joinGroup(store, row.id, role)
   })
   return store.people().find((p) => p.id === row.id)!
 }

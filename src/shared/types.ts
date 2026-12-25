@@ -4,7 +4,7 @@ export type Status = 'working' | 'waiting' | 'standby' | 'idle' | 'offline'
 export interface Person {
   id: string
   repo: string
-  /** Any word. "liaison" also writes the notes in the project's inbox, and "worker" looks different. */
+  /** Name of a role. "liaison" also writes the notes in the project's inbox, and "worker" looks different. */
   role: string
   name: string
   photo: string
@@ -13,6 +13,8 @@ export interface Person {
   /** Added on the page, so it can be removed there. */
   added?: true
 }
+
+export interface Role { id: string; name: string; description: string }
 
 /** An open session of nobody in EverTower. Nothing of its messages is known. */
 export interface RunningAgent {
@@ -105,6 +107,7 @@ export interface TowerState {
   /** Address of the user's own picture. */
   yourPhoto: string | null
   running: RunningAgent[]
+  roles: Role[]
   conversations: Conversation[]
   items: Item[]
   warnings: string[]

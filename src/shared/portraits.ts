@@ -9,8 +9,6 @@ export const PORTRAITS: Portrait[] = [
   ...['Emma', 'Clara', 'Julia', 'Laura'].map((n) => portrait(n, false)),
 ]
 
-export const ROLES = ['worker', 'liaison', 'researcher', 'writer', 'reviewer']
-
 /** The user wants only men as workers. */
 export const fitsRole = ({ isMan }: Portrait, role: string): boolean => isMan || role.trim().toLowerCase() !== 'worker'
 

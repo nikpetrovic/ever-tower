@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { profileOf } from '../shared/profile.ts'
-import type { Item, Person, PersonState } from '../shared/types.ts'
+import { isSameRole } from '../shared/roles.ts'
+import type { Item, Person, PersonState, Role } from '../shared/types.ts'
 import { send, sendPhoto } from './api.ts'
 import { Consoles } from './Consoles.tsx'
 import { MessageText } from './MessageText.tsx'
@@ -10,11 +11,11 @@ import { Face } from './people.tsx'
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 
 interface Props {
-  person: Person; state: PersonState; items: Item[]
+  person: Person; roles: Role[]; state: PersonState; items: Item[]
   onClose: () => void; onSaved: () => Promise<void>; onOnlyFrom: (personId: string) => void
 }
 
-function EditPerson({ person, onSaved }: { person: Person; onSaved: () => Promise<void> }) {
+function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[]; onSaved: () => Promise<void> }) {
   const [name, setName] = useState(person.name)
   const [error, setError] = useState<string | null>(null)
   const run = async (work: () => Promise<void>) => {
@@ -43,12 +44,20 @@ function EditPerson({ person, onSaved }: { person: Person; onSaved: () => Promis
         if (file) void run(() => sendPhoto(person.id, file))
       }} />
       <small>JPEG, PNG or WebP, up to 2 MB</small>
+      {person.added && (
+        <>
+          <label htmlFor="person-role">Role</label>
+          <select id="person-role" value={person.role} onChange={(e) => void run(() => send('PATCH', `/api/people/${person.id}`, { role: e.target.value }))}>
+            {roles.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
+          </select>
+        </>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
     </form>
   )
 }
 
-export function Profile({ person, state, items, onClose, onSaved, onOnlyFrom }: Props) {
+export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyFrom }: Props) {
   const [editing, setEditing] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -57,6 +66,7 @@ export function Profile({ person, state, items, onClose, onSaved, onOnlyFrom }: 
   }, [onClose])
   const [error, setError] = useState<string | null>(null)
   const remove = () => send('DELETE', `/api/people/${person.id}`).then(() => { onClose(); return onSaved() }).catch((e: Error) => setError(e.message))
+  const description = roles.find((r) => isSameRole(r.name, person.role))?.description
   const { now, earlier } = profileOf(person.id, items, state)
   return (
     <aside className="profile" aria-label={`Profile of ${person.name}`}>
@@ -64,6 +74,7 @@ export function Profile({ person, state, items, onClose, onSaved, onOnlyFrom }: 
       <Face person={person} size={96} />
       <h1>{person.name}</h1>
       <p className="role">{person.repo} {person.role}</p>
+      {description && <p className="role hint">{description}</p>}
       <h2>Now</h2>
       <MessageText text={now} />
       {state.sessions.length > 0 && (
@@ -74,11 +85,11 @@ export function Profile({ person, state, items, onClose, onSaved, onOnlyFrom }: 
       )}
       <div className="profile-actions">
         <button type="button" className="button" onClick={() => onOnlyFrom(person.id)}>Show only messages from {person.name}</button>
-        <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Change name or photo</button>
+        <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>{person.added ? 'Change name, photo or role' : 'Change name or photo'}</button>
         {person.added && <button type="button" className="quiet" onClick={() => void remove()}>Remove from EverTower</button>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      {editing && <EditPerson person={person} onSaved={onSaved} />}
+      {editing && <EditPerson person={person} roles={roles} onSaved={onSaved} />}
       <h2>Earlier</h2>
       {earlier.length === 0 && <p className="role">Nothing yet.</p>}
       <ol className="earlier">
