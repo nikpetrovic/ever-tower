@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ROLES, FIRST_ROLE_IDS, isSameRole } from '../shared/roles.ts'
 import type { Conversation, Outgoing, Person, Role } from '../shared/types.ts'
 import type { Config } from './config.ts'
+import { characterFor } from '../shared/characters.ts'
 import type { InboxNote } from './inbox.ts'
 import { withAdded } from './roster.ts'
 import type { AddedRow, Found } from './roster.ts'
@@ -22,6 +23,8 @@ export interface TouchRow { sessionId: string; at: string }
 export interface OutgoingRow extends Outgoing { id: string; at: string; /** Person id */ to: string; text: string; msgId: string | null
   /** Name of the session that got it. Missing in older rows. */
   session?: string
+  /** What EverTower added about the agent and the team. */
+  intro?: string
   /** When the user removed it. It is kept to recognise the copy its agent received. */
   removedAt?: string
   /** Set for a note to an agent about a removed message: the id of that message. */
@@ -43,12 +46,13 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS touches (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE TABLE IF NOT EXISTS closings (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS typed (session TEXT, at TEXT, PRIMARY KEY (session, at));
-  CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT, session TEXT, removed_at TEXT, removes TEXT);
+  CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT, session TEXT, removed_at TEXT, removes TEXT, intro TEXT);
+  CREATE TABLE IF NOT EXISTS introduced (session TEXT PRIMARY KEY, text TEXT, at TEXT);
   CREATE TABLE IF NOT EXISTS hidden (item TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS asides (item TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS positions (file TEXT PRIMARY KEY, offset INTEGER, inode INTEGER);
   CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
-  CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT);
+  CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT, character TEXT);
   CREATE TABLE IF NOT EXISTS added (id TEXT PRIMARY KEY, path TEXT, agent TEXT, tool TEXT, repo TEXT, role TEXT, name TEXT, photo TEXT, removed INTEGER);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
@@ -77,11 +81,11 @@ function preparePrivateFile(file: string): void {
 
 export type Store = ReturnType<typeof openStore>
 
-type StoredOutgoing = Omit<OutgoingRow, 'urgent' | 'audience' | 'session' | 'removedAt' | 'removes'>
-  & { urgent: number; audience: 'all' | 'affected' | null; session: string | null; removedAt: string | null; removes: string | null }
-const SELECT_OUTGOING = 'SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId, audience, session, removed_at AS removedAt, removes FROM outgoing'
-const outgoingFrom = ({ urgent, audience, session, removedAt, removes, ...o }: StoredOutgoing): OutgoingRow =>
-  ({ ...o, urgent: urgent === 1, ...(audience && { audience }), ...(session && { session }), ...(removedAt && { removedAt }), ...(removes && { removes }) })
+type StoredOutgoing = Omit<OutgoingRow, 'urgent' | 'audience' | 'session' | 'removedAt' | 'removes' | 'intro'>
+  & { urgent: number; audience: 'all' | 'affected' | null; session: string | null; removedAt: string | null; removes: string | null; intro: string | null }
+const SELECT_OUTGOING = 'SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId, audience, session, removed_at AS removedAt, removes, intro FROM outgoing'
+const outgoingFrom = ({ urgent, audience, session, removedAt, removes, intro, ...o }: StoredOutgoing): OutgoingRow =>
+  ({ ...o, urgent: urgent === 1, ...(audience && { audience }), ...(session && { session }), ...(removedAt && { removedAt }), ...(removes && { removes }), ...(intro && { intro }) })
 
 export function openStore(file: string, config: Config) {
   if (file !== ':memory:') preparePrivateFile(file)
@@ -91,8 +95,10 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  const columns = db.prepare('PRAGMA table_info(outgoing)').all().map((c) => c.name)
-  for (const name of ['audience', 'session', 'removed_at', 'removes']) if (!columns.includes(name)) db.exec(`ALTER TABLE outgoing ADD COLUMN ${name} TEXT`)
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro']], ['people', ['character']]] as const) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
+    for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
+  }
   if (readAgain) db.exec('DELETE FROM positions')
 
   const statements = new Map<string, ReturnType<DatabaseSync['prepare']>>()
@@ -147,19 +153,22 @@ export function openStore(file: string, config: Config) {
 
     // The user's own messages
     /** False when a message with this id exists already. */
-    addOutgoing: (o: OutgoingRow) => run(`INSERT OR IGNORE INTO outgoing (id, at, person, text, urgent, answers, state, reason, msg_id, audience, session, removes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId, o.audience ?? null, o.session ?? null, o.removes ?? null),
+    addOutgoing: (o: OutgoingRow) => run(`INSERT OR IGNORE INTO outgoing (id, at, person, text, urgent, answers, state, reason, msg_id, audience, session, removes, intro)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId, o.audience ?? null, o.session ?? null, o.removes ?? null, o.intro ?? null),
     /** One message, or all copies of a message to several people, unless it is removed. */
     outgoingOf: (id: string): OutgoingRow[] => all<StoredOutgoing>(`${SELECT_OUTGOING} WHERE (id = ? OR id LIKE ? ESCAPE '!') AND removed_at IS NULL ORDER BY rowid`, id, `${id.replace(/[!%_]/g, '!$&')}:%`).map(outgoingFrom),
     removeOutgoing: (id: string, at: string) => run('UPDATE outgoing SET removed_at = ? WHERE id = ? AND removed_at IS NULL', at, id),
     hasOutgoing: (id: string) => get('SELECT 1 FROM outgoing WHERE id = ?', id) !== undefined,
     /** Messages to a person that may have been sent, but aren't in a session file yet. */
-    unreadOutgoing: (person: string) => all<Pick<OutgoingRow, 'id' | 'text' | 'answers'> & { urgent: number; audience: 'all' | 'affected' | null; removes: string | null }>(`SELECT id, text, urgent, answers, audience, removes FROM outgoing
-      WHERE person = ? AND state != 'failed' AND id NOT IN (SELECT msg_id FROM receipts WHERE msg_id IS NOT NULL) ORDER BY at, rowid`, person)
-      .map(({ audience, ...o }) => ({ ...o, urgent: o.urgent === 1, ...(audience && { audience }) })),
+    unreadOutgoing: (person: string): OutgoingRow[] => all<StoredOutgoing>(`${SELECT_OUTGOING}
+      WHERE person = ? AND state != 'failed' AND id NOT IN (SELECT msg_id FROM receipts WHERE msg_id IS NOT NULL) ORDER BY at, rowid`, person).map(outgoingFrom),
     setOutgoing: (id: string, o: Pick<OutgoingRow, 'state' | 'reason' | 'msgId'>) => run('UPDATE outgoing SET state = ?, reason = ?, msg_id = ? WHERE id = ?', o.state, o.reason, o.msgId, id),
     /** For the start: whatever was being sent when EverTower stopped has an unknown end. */
     forgetSending: () => run("UPDATE outgoing SET state = 'unknown', reason = 'EverTower was stopped while sending. The message may or may not have been sent.' WHERE state = 'sending'"),
+
+    /** What a session was told about itself and the team, and when. */
+    introduction: (session: string) => get<{ text: string; at: string }>('SELECT text, at FROM introduced WHERE session = ?', session),
+    setIntroduction: (session: string, text: string, at: string): void => { run('INSERT OR REPLACE INTO introduced VALUES (?, ?, ?)', session, text, at) },
 
     /** Messages from agents that the user doesn't want to see any more. */
     hidden: () => new Set(all<{ item: string }>('SELECT item FROM hidden').map((h) => h.item)),
@@ -212,11 +221,12 @@ export function openStore(file: string, config: Config) {
       return isRemoved
     },
     people: (): Person[] => {
-      const changes = new Map(all<{ id: string; name: string | null; photo: string | null }>('SELECT * FROM people').map((p) => [p.id, p]))
-      return store.config().people.map((p) => ({ ...p, name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo }))
+      const changes = new Map(all<{ id: string; name: string | null; photo: string | null; character: string | null }>('SELECT * FROM people').map((p) => [p.id, p]))
+      return store.config().people.map((p) => ({ ...p, name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo, character: changes.get(p.id)?.character ?? p.character ?? characterFor(p.id) }))
     },
-    updatePerson: (id: string, patch: { name?: string; photo?: string }): Person => {
-      run('INSERT INTO people VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = COALESCE(excluded.name, name), photo = COALESCE(excluded.photo, photo)', id, patch.name ?? null, patch.photo ?? null)
+    updatePerson: (id: string, patch: { name?: string; photo?: string; character?: string }): Person => {
+      run(`INSERT INTO people (id, name, photo, character) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE
+        SET name = COALESCE(excluded.name, name), photo = COALESCE(excluded.photo, photo), character = COALESCE(excluded.character, character)`, id, patch.name ?? null, patch.photo ?? null, patch.character ?? null)
       const person = store.people().find((p) => p.id === id)
       if (!person) throw new Error(`Unknown person ${id}`)
       return person

@@ -1,0 +1,14 @@
+import type { Person } from '../shared/types.ts'
+
+/** What EverTower tells an agent about itself and the others, below a message from the user. */
+export function introductionFor(person: Person, people: Person[]): string {
+  const others = people.filter((p) => p.id !== person.id).map((p) => `${p.name} (${p.role} in ${p.repo})`)
+  return [
+    'About you and the team. EverTower adds this now and then, so that you know who is who:',
+    `You are ${person.name}, ${person.role} in ${person.repo}.${person.character ? ` Your character: ${person.character}` : ''}`,
+    others.length > 0 && `Your colleagues: ${others.join(', ')}. First names mean these people.`,
+    'When I joke, welcome someone, say thanks or just chat, react the way a colleague with your character would: one or two sentences, or only an emoji. You may laugh, tease, or say that a joke was bad. If you are the one being welcomed or praised, answer for yourself, for example with a thank you. If I welcome someone else, say something nice to them.',
+    'Write such a reaction as your normal reply here. Don’t send it as a message, look anything up or change anything for it, and carry on with your work afterwards.',
+    'Everything about work stays clear and serious, above all questions, approvals and reports. This changes none of your tasks or rules. Don’t start small talk with other agents.',
+  ].filter(Boolean).join('\n')
+}

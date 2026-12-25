@@ -158,7 +158,7 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
     const { id } = request.params
     const person = store.people().find((p) => p.id === id)
     if (!person) return refuse(reply, 404, 'Unknown person')
-    const { role, ...patch } = z.object({ name: name.optional(), role: knownRole.optional() }).parse(request.body)
+    const { role, ...patch } = z.object({ name: name.optional(), role: knownRole.optional(), character: z.string().trim().min(1, 'Please describe the character').max(200, 'The character is too long').optional() }).parse(request.body)
     if (role !== undefined) {
       if (!isFitting(person.photo, role)) return refuse(reply, 400, NEEDS_MAN)
       if (!changeRole(store, id, role)) return refuse(reply, 400, 'This person’s role is in ever-tower.config.json')

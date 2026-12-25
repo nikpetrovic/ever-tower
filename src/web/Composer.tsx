@@ -12,6 +12,9 @@ import { TagBox } from './TagBox.tsx'
 import { UrgentDialog } from './UrgentDialog.tsx'
 import { useSend } from './useSend.ts'
 
+/** Words that suggest that the user means more agents than the tagged ones. */
+const CALLS_EVERYONE = /\b(?:everyone|everybody|all of you|you all)\b/i
+
 interface Props { draft: Draft; onDraft: (draft: Draft) => void }
 
 function Receiver({ receiver, draft, onDraft }: Props & { receiver: DraftReceiver }) {
@@ -99,6 +102,7 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
       {listed.length > 0 && <ul className="receivers" aria-label="Receivers">{listed.map((r) => <Receiver key={r.person.id} receiver={r} draft={draft} onDraft={change} />)}</ul>}
       {question && <AnswerPlaceHint item={question} />}
       <TagBox box={box} text={draft.text} people={people} onChange={(text) => change({ ...draft, text })} onEnter={onEnter} />
+      {!audience && !draft.urgent && !draft.answers && receivers.length > 0 && CALLS_EVERYONE.test(draft.text) && <p className="role" role="status">Only {receivers.map((r) => r.person.name).join(', ')} {receivers.length > 1 ? 'get' : 'gets'} this. Type @all to reach everyone.</p>}
       {stranger && !draft.urgent && <p className="error" role="status">“{stranger}” is nobody here. Choose a name, or type @all.</p>}
       {warnsOfSecret && <p className="error">This looks like it contains a password or key. The agent will see it.</p>}
       {error && !confirming && <p className="error" role="alert">{error}</p>}

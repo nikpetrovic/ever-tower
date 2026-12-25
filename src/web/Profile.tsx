@@ -17,6 +17,7 @@ interface Props {
 
 function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[]; onSaved: () => Promise<void> }) {
   const [name, setName] = useState(person.name)
+  const [character, setCharacter] = useState(person.character ?? '')
   const [error, setError] = useState<string | null>(null)
   const run = async (work: () => Promise<void>) => {
     try {
@@ -38,6 +39,10 @@ function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[];
         <input id="person-name" type="text" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
         <button type="submit" className="button" disabled={name.trim() === ''}>Save name</button>
       </div>
+      <label htmlFor="person-character">Character</label>
+      <textarea id="person-character" rows={3} value={character} maxLength={200} onChange={(e) => setCharacter(e.target.value)} />
+      <button type="button" className="button" disabled={character.trim() === ''} onClick={() => void run(() => send('PATCH', `/api/people/${person.id}`, { character: character.trim() }))}>Save character</button>
+      <small>How {person.name} talks when it isn’t about work</small>
       <label htmlFor="person-photo">Photo</label>
       <input id="person-photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => {
         const file = e.target.files?.[0]
@@ -75,6 +80,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
       <h1>{person.name}</h1>
       <p className="role">{person.repo} {person.role}</p>
       {description && <p className="role hint">{description}</p>}
+      {person.character && <p className="role hint"><b>Character:</b> {person.character}</p>}
       <h2>Now</h2>
       <MessageText text={now} />
       {state.sessions.length > 0 && (
@@ -85,7 +91,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
       )}
       <div className="profile-actions">
         <button type="button" className="button" onClick={() => onOnlyFrom(person.id)}>Show only messages from {person.name}</button>
-        <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>{person.added ? 'Change name, photo or role' : 'Change name or photo'}</button>
+        <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Edit profile</button>
         {person.added && <button type="button" className="quiet" onClick={() => void remove()}>Remove from EverTower</button>}
       </div>
       {error && <p className="error" role="alert">{error}</p>}

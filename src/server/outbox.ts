@@ -1,5 +1,6 @@
 import type { PersonState } from '../shared/types.ts'
 import type { Courier, SendOutcome } from './courier.ts'
+import { introductionFor } from './introduction.ts'
 import { removalText, sentText } from '../shared/broadcast.ts'
 import type { Outgoing } from '../shared/types.ts'
 import type { PiLink } from './piLink.ts'
@@ -11,6 +12,9 @@ export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: 
 
 interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; states: () => PersonState[]; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
+
+/** Long sessions forget what they were told. */
+const REPEAT_AFTER_MS = 24 * 60 * 60 * 1000
 
 const CHANGED = 'The helper changed something while sending. Check in the agent’s terminal what arrived.'
 
@@ -39,6 +43,17 @@ export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
     if (count === 0) throw new MessageRefused(`${name} is not running.`)
     if (count > 1) throw new MessageRefused(`Two sessions of ${name} share the name “${session}”. Rename one with /rename and send again.`)
   }
+  const sessionKey = (personId: string, session: string) =>
+    states().find((s) => s.personId === personId)?.consoles?.find((c) => c.name === session)?.sessionId ?? `${personId} ${session}`
+  /** Who the agent is and who else is there, unless its session knows already. An urgent message carries nothing else. */
+  const introFor = ({ personId, session }: Receiver, urgent: boolean, at: string): string | undefined => {
+    const people = store.people()
+    const person = people.find((p) => p.id === personId)
+    if (urgent || !person) return undefined
+    const text = introductionFor(person, people)
+    const known = store.introduction(sessionKey(personId, session))
+    return known?.text === text && Date.parse(at) - Date.parse(known.at) < REPEAT_AFTER_MS ? undefined : text
+  }
   const pass = async (row: OutgoingRow, session: string): Promise<SendOutcome> => {
     const text = sentText(row)
     if (store.people().find((p) => p.id === row.to)?.tool !== 'pi') return courier(session, text)
@@ -49,6 +64,7 @@ export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
   const deliver = async (row: OutgoingRow, session: string) => {
     const outcome = await pass(row, session).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: true }))
     store.setOutgoing(row.id, resultOf(outcome))
+    if (outcome.ok && row.intro) store.setIntroduction(sessionKey(row.to, session), row.intro, row.at)
     onChange()
   }
   /** Only the session that got the message can ignore it. Nothing for an agent that isn't running. */
@@ -82,8 +98,8 @@ export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
     /** Throws at once when a receiver can't be reached; nothing is sent then. Otherwise ends when every result is known. */
     send({ id, to, text, urgent, answers, audience }: NewMessage): Promise<void> {
       const at = new Date().toISOString()
-      const planned = to.map((receiver) => ({
-        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
+      const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at) })).map(({ receiver, intro }) => ({
+        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
       }))
       const isNew = planned.filter(({ row }) => !store.hasOutgoing(row.id))
       isNew.forEach(({ receiver }) => checkReceiver(receiver))
