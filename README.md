@@ -27,7 +27,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Follow:** the list moves with new messages until you scroll up. The button starts it again.
 - **Conversations:** choose two or more people and see only what they say to each other. They are saved.
 - **Types:** turn messages between repos, messages within a repo, and updates on or off.
-- **Who is working:** a green "Working" label in the people list, with the name of the session. Click the person to see how to open its console.
+- **Who is working:** a green "Working" label in the people list and at the top of the lanes, with the name of the session. Click the person to see how to open its console.
 - **People:** click a photo to see current and earlier work, show only that person's messages, or change the name and photo.
 - **Your own picture:** save it as `you.png`, `you.jpg` or `you.webp` in `data/photos/` and reload the page.
 
