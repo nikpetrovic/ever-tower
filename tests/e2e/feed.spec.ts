@@ -261,7 +261,14 @@ test('the panel waits at a question until it is answered, then goes to the next 
   const panel = page.getByRole('complementary', { name: 'To you' })
   const note = (text: string) => panel.locator('.note:not(.mine)', { hasText: text })
   await expect(note('Which colour?')).toBeInViewport({ ratio: 0.95 })
-  await expect(panel.getByRole('button', { name: /^↓ \d+ more below$/ })).toBeVisible()
+  const marker = panel.getByRole('button', { name: /^↓ \d+ more below$/ })
+  await expect(marker).toBeVisible()
+  const [box, around] = [(await marker.boundingBox())!, (await panel.getByRole('log').boundingBox())!]
+  expect(box.width).toBeLessThan(60)
+  expect(box.height).toBeLessThan(26)
+  expect(around.x + around.width - (box.x + box.width)).toBeLessThan(20)
+  // Mostly below the messages, so that it doesn't cover the last one.
+  expect(around.y + around.height - box.y).toBeLessThan(12)
   await expect(note('Info 29.')).not.toBeInViewport()
 
   news('Info 30.', 30)
