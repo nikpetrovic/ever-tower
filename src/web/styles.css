@@ -166,6 +166,10 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .only-heard { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lane:has(.remove-lane) b { margin-right: 28px; }
 /* Lights up for a moment when the status changes. */
+.lane.openable { cursor: pointer; }
+.lane.openable:hover::before { content: ""; position: absolute; z-index: -2; inset: 4px 2px 2px; border-radius: 8px; background: var(--panel); }
+.lane.openable:hover .open-lane { text-decoration: underline; text-underline-offset: 3px; }
+.open-lane { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; }
 .lane-flash { position: absolute; inset: 4px 2px 2px; z-index: -1; border-radius: 8px; background: var(--glow); opacity: 0; pointer-events: none; }
 .lane-text { flex: 1; min-width: 0; display: grid; grid-template-rows: 23px 22px 36px; }
 .lane-row-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

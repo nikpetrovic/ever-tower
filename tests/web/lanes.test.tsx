@@ -143,6 +143,24 @@ describe('the lanes on the page', () => {
     expect(heads()).toEqual(['Nora L News', 'Others (3)'])
     expect(screen.getByRole('button', { name: 'Choose lanes (1 of 4 + Others)' })).toBeTruthy()
   })
+  it('opens the same choice from the top of "Others", but not from a photo or × there', async () => {
+    show()
+    await click('Remove Alex W Admin from the lanes')
+    const choice = () => screen.queryByRole('dialog', { name: 'Choose lanes' })
+    await click('Others (1)')
+    expect(choice()).toBeTruthy()
+    await click('Done')
+    expect(choice()).toBeNull()
+    const head = screen.getByRole('button', { name: 'Others (1)' }).closest<HTMLElement>('.lane')!
+    // Anywhere on it, not only on the name.
+    await userEvent.click(head.querySelector('small')!)
+    expect(choice()).toBeTruthy()
+    await click('Done')
+    await userEvent.click(within(head).getByRole('button', { name: /Alex W Admin/ }))
+    expect(choice()).toBeNull()
+    await userEvent.click(within(head).getByRole('button', { name: 'Remove Others from the lanes' }))
+    expect(choice()).toBeNull()
+  })
   it('says how many messages are hidden without "Others", and brings them back', async () => {
     show({ items: [between, update('admin-worker', 'Built'), item()] })
     await click('Remove Alex W Admin from the lanes')

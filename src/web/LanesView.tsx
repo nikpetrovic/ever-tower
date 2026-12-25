@@ -32,6 +32,11 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
   const [choosing, setChoosing] = useState(false)
   const [moved, setMoved] = useState('')
   const chooseButton = useRef<HTMLButtonElement>(null)
+  const openDialog = () => {
+    // Gets the focus back afterwards. "Others" may be gone by then.
+    chooseButton.current?.focus()
+    setChoosing(true)
+  }
   const closeDialog = useCallback(() => setChoosing(false), [])
 
   const choice = useMemo(() => parseChoice(stored), [stored])
@@ -64,13 +69,13 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
     <div className="lane-heads">
       {shown.map((p, i) => <LaneHead key={p.id} person={p} box={boxFor(p.id, i)} onStep={shown.length > 1 ? (by) => move(p.id, i + by) : undefined}
         onRemove={shown.length > 1 ? () => remove(toggleLane(people, choice, p.id)) : undefined} />)}
-      {others && <OthersHead people={rest} onRemove={() => remove(toggleOthers(people, choice))} />}
+      {others && <OthersHead people={rest} onChoose={openDialog} onRemove={() => remove(toggleOthers(people, choice))} />}
     </div>
   )
   return (
     <div className="lanes" style={{ '--lanes': shown.length + Number(others) } as React.CSSProperties}>
       <div className="lane-bar">
-        <button ref={chooseButton} type="button" className="quiet" onClick={() => setChoosing(true)}>Choose lanes ({shown.length} of {people.length}{others && ' + Others'})</button>
+        <button ref={chooseButton} type="button" className="quiet" onClick={openDialog}>Choose lanes ({shown.length} of {people.length}{others && ' + Others'})</button>
         {hidden > 0 && <p role="status">{hidden} {hidden === 1 ? 'message is' : 'messages are'} hidden. <button type="button" className="quiet" onClick={() => remove(toggleOthers(people, choice))}>Show Others</button></p>}
         <p role="status" className="only-heard">{moved}</p>
       </div>

@@ -201,6 +201,12 @@ test('makes room by moving agents to "Others", and remembers it', async ({ page 
   await expect(heads.last()).toBeInViewport()
   await page.reload()
   await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Others (2)'])
+
+  // The top of "Others" opens the choice, also beside its name.
+  await page.locator('.lane').last().locator('small').click()
+  await page.getByRole('dialog', { name: 'Choose lanes' }).getByRole('checkbox', { name: /^Sam/ }).check()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Sam W News', 'Others (1)'])
 })
 
 test('changes the order of the lanes by dragging', async ({ page }) => {
