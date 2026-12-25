@@ -4,7 +4,7 @@ import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { TowerState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
-import { hasLane, laneSpan, moveLane, parseChoice, planLanes, toggleLane, toggleOthers } from '../../src/web/lanes.ts'
+import { hasLane, laneSpan, moveLane, parseChoice, planLanes, toggleLane, toggleOthers, toOthers } from '../../src/web/lanes.ts'
 import { testConfig } from '../config.ts'
 import { item, noteToYou, person, reply, towerState, update } from '../items.ts'
 
@@ -60,6 +60,20 @@ describe('choosing lanes', () => {
     expect(names(planLanes(everyone, one))).toEqual([['admin-liaison', 'news-liaison', 'news-worker'], ['admin-worker'], true])
     const off = toggleOthers(everyone, one)
     expect(planLanes(everyone, toggleLane(everyone, off, 'news-worker')).others).toBe(false)
+  })
+  it('moves an agent into "Others", and turns it on for that', () => {
+    const off = { lanes: ['admin-worker', 'admin-liaison', 'news-liaison'], others: false }
+    expect(names(planLanes(everyone, toOthers(everyone, off, 'admin-liaison')))).toEqual([['admin-worker', 'news-liaison'], ['admin-liaison', 'news-worker'], true])
+    // Someone without a lane while "Others" is off.
+    expect(planLanes(everyone, toOthers(everyone, off, 'news-worker')).others).toBe(true)
+    const last = { lanes: ['news-liaison'], others: true }
+    expect(toOthers(everyone, last, 'news-liaison')).toEqual(last)
+  })
+  it('opens "Others" with the offline agents, and leaves at least one lane', () => {
+    expect(names(planLanes(everyone, toggleOthers(everyone, null, ['news-liaison'])))[1]).toEqual(['news-liaison'])
+    expect(planLanes(everyone, toggleOthers(everyone, null, everyone.map((p) => p.id))).shown).toHaveLength(1)
+    // Not when someone is there already.
+    expect(names(planLanes(everyone, toggleOthers(everyone, { lanes: ['admin-worker', 'news-liaison'], others: false }, ['news-liaison'])))[0]).toEqual(['admin-worker', 'news-liaison'])
   })
   it('goes back to the start when everyone has a lane again', () => {
     expect(toggleLane(everyone, toggleLane(everyone, null, 'admin-worker'), 'admin-worker')).toBeNull()
@@ -132,13 +146,19 @@ describe('the lanes on the page', () => {
     show()
     expect(screen.getByRole('button', { name: 'Choose lanes (4 of 4)' })).toBeTruthy()
     await click(/^Choose lanes/)
-    const box = (name: RegExp) => within(screen.getByRole('dialog', { name: 'Choose lanes' })).getByRole<HTMLInputElement>('checkbox', { name })
-    expect(box(/^Others/).checked).toBe(false)
-    await userEvent.click(box(/^Alex/))
-    expect(box(/^Others/).checked).toBe(true)
-    await userEvent.click(box(/^Robin/))
-    await userEvent.click(box(/^Sam/))
-    expect(box(/^Nora/).disabled).toBe(true)
+    const dialog = () => within(screen.getByRole('dialog', { name: 'Choose lanes' }))
+    const place = (name: string, where: 'Own lane' | 'Others') => within(dialog().getByRole('group', { name })).getByRole<HTMLButtonElement>('button', { name: where })
+    const others = () => dialog().getByRole<HTMLInputElement>('checkbox', { name: /Others/ })
+    expect(others().checked).toBe(false)
+    await userEvent.click(place('Alex W Admin', 'Others'))
+    expect(others().checked).toBe(true)
+    expect(place('Alex W Admin', 'Others').getAttribute('aria-pressed')).toBe('true')
+    expect(place('Alex W Admin', 'Own lane').getAttribute('aria-pressed')).toBe('false')
+    await userEvent.click(place('Robin L Admin', 'Others'))
+    await userEvent.click(place('Sam W News', 'Own lane'))
+    expect(place('Sam W News', 'Own lane').getAttribute('aria-pressed')).toBe('true')
+    await userEvent.click(place('Sam W News', 'Others'))
+    expect(place('Nora L News', 'Others').disabled).toBe(true)
     await click('Done')
     expect(heads()).toEqual(['Nora L News', 'Others (3)'])
     expect(screen.getByRole('button', { name: 'Choose lanes (1 of 4 + Others)' })).toBeTruthy()
@@ -160,6 +180,29 @@ describe('the lanes on the page', () => {
     expect(choice()).toBeNull()
     await userEvent.click(within(head).getByRole('button', { name: 'Remove Others from the lanes' }))
     expect(choice()).toBeNull()
+  })
+  it('puts offline agents into "Others" when it is opened and nobody is there', async () => {
+    const offline = (personId: string) => ({ personId, status: 'offline' as const, sessions: [] })
+    show({ states: [offline('admin-liaison'), offline('news-liaison'), { personId: 'admin-worker', status: 'idle', sessions: ['A'] }, { personId: 'news-worker', status: 'idle', sessions: ['S'] }] })
+    await click(/^Choose lanes/)
+    await userEvent.click(screen.getByRole('checkbox', { name: /Others/ }))
+    await click('Done')
+    expect(heads()).toEqual(['Alex W Admin', 'Sam W News', 'Others (2)'])
+    expect(rows('Others (2)')).toEqual(['Others (2)', 'Offline', 'Robin L Admin, Nora L News'])
+  })
+  it('says how to add someone when nobody is in "Others"', async () => {
+    show()
+    await click(/^Choose lanes/)
+    await userEvent.click(screen.getByRole('checkbox', { name: /Others/ }))
+    await click('Done')
+    expect(rows('Others (0)')[2]).toBe('Nobody yet. Click to add agents.')
+  })
+  it('jumps to the latest message of "Others"', async () => {
+    const at = (n: number) => new Date(Date.UTC(2026, 0, 2, 10, n)).toISOString()
+    show({ items: [{ ...update('news-worker', 'Old one of Sam'), id: 'old', at: at(1) }, { ...update('admin-worker', 'New'), id: 'new', at: at(2) }] })
+    await click('Remove Sam W News from the lanes')
+    await click(/^Latest in Others/)
+    expect(document.querySelector('main .target')?.textContent).toContain('Old one of Sam')
   })
   it('says how many messages are hidden without "Others", and brings them back', async () => {
     show({ items: [between, update('admin-worker', 'Built'), item()] })
@@ -190,7 +233,7 @@ describe('the lanes on the page', () => {
     expect(rows('Others (1)')).toEqual(['Others (1)', 'Working', 'Alex W Admin'])
     await click('Remove Sam W News from the lanes')
     await click('Remove Robin L Admin from the lanes')
-    expect(rows('Others (3)')).toEqual(['Others (3)', 'Working', 'Alex W Admin'])
+    expect(rows('Others (3)')).toEqual(['Others (3)', 'Working', 'Alex W Admin, Sam W News, Robin L Admin'])
     expect(screen.queryByRole('button', { name: 'Remove Nora L News from the lanes' })).toBeNull()
   })
   it('moves a lane with the arrow keys, says where it is, and remembers it', async () => {

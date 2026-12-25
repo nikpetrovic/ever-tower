@@ -47,9 +47,19 @@ export function toggleLane(people: Person[], choice: LaneChoice | null, id: stri
   return choose(people, lanes, others && lanes.length < people.length)
 }
 
-export function toggleOthers(people: Person[], choice: LaneChoice | null): LaneChoice | null {
-  const { shown, others } = planLanes(people, choice)
-  return choose(people, shown.map((p) => p.id), !others)
+/** Takes the lane away, and shows "Others" in any case. The last lane stays. */
+export function toOthers(people: Person[], choice: LaneChoice | null, id: string): LaneChoice | null {
+  const lanes = planLanes(people, choice).shown.map((p) => p.id).filter((i) => i !== id)
+  return lanes.length === 0 ? choice : choose(people, lanes, true)
+}
+
+/** With a lane for everyone, "Others" would open empty, so the offline agents go there. */
+export function toggleOthers(people: Person[], choice: LaneChoice | null, offline: string[] = []): LaneChoice | null {
+  const { shown, rest, others } = planLanes(people, choice)
+  const ids = shown.map((p) => p.id)
+  if (others || rest.length > 0) return choose(people, ids, !others)
+  const online = ids.filter((id) => !offline.includes(id))
+  return choose(people, online.length > 0 ? online : ids.slice(0, 1), true)
 }
 
 /** Moves a lane to another place among the lanes; "Others" always stays last. */

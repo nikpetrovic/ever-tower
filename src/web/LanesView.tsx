@@ -1,15 +1,24 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { formatTime } from '../shared/profile.ts'
 import type { Item, Person } from '../shared/types.ts'
 import { LaneDialog } from './LaneDialog.tsx'
 import { LaneHead, OthersHead } from './LaneHeads.tsx'
-import { hasLane, laneSpan, parseChoice, moveLane, planLanes, toggleLane, toggleOthers } from './lanes.ts'
+import { hasLane, laneSpan, parseChoice, moveLane, planLanes, toggleLane, toggleOthers, toOthers } from './lanes.ts'
 import type { LaneChoice, LaneOrder } from './lanes.ts'
 import { Time, useItemClass, Who } from './Message.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
+import { activityOf, DirectoryContext } from './people.tsx'
 import { RemoveMessage } from './RemoveMessage.tsx'
 import { useLaneDrag } from './useLaneDrag.ts'
 import { useStored } from './useStored.ts'
+
+const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+/** The time, and the day when it isn't today. */
+const when = ({ at, dateOnly }: Item) => [day.format(new Date(at)) !== day.format(new Date()) || dateOnly ? day.format(new Date(at)) : '', dateOnly ? '' : formatTime(at)].filter(Boolean).join(', ')
+
+/** The latest message to, from or among those without a lane. */
+const latestInOthers = (items: Item[], order: LaneOrder) => items.findLast((i) => hasLane(i, order) && laneSpan(i, order).to === order.ids.length)
 
 function Hop({ item, order, repos }: { item: Item; order: LaneOrder; repos: string[] }) {
   const { from, to, arrow } = laneSpan(item, order)
@@ -28,6 +37,7 @@ function Hop({ item, order, repos }: { item: Item; order: LaneOrder; repos: stri
 
 /** One lane per chosen person, and "Others" for the rest; a message stretches from its sender to its recipient. */
 export function LanesView({ conversationId, items, people, repos }: { conversationId: string; items: Item[]; people: Person[]; repos: string[] }) {
+  const { states } = useContext(DirectoryContext)
   const [stored, setStored] = useStored(`lanes:${conversationId}`, '')
   const [choosing, setChoosing] = useState(false)
   const [moved, setMoved] = useState('')
@@ -45,15 +55,15 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
   const order = useMemo(() => ({ ids: shown.map((p) => p.id), others }), [shown, others])
   const visible = useMemo(() => items.filter((i) => hasLane(i, order)), [items, order])
   const hidden = items.length - visible.length
+  const latest = useMemo(() => (others ? latestInOthers(items, order) : undefined), [items, order, others])
 
   /** Its messages may be far above the end, and the lane would look empty. */
   const [target, setTarget] = useState<string | null>(null)
   const clearTarget = useCallback(() => setTarget(null), [])
   const switchOthers = () => {
-    const next = toggleOthers(people, choice)
+    const next = toggleOthers(people, choice, people.map((p) => p.id).filter((id) => activityOf(id, states).status === 'offline'))
     const wanted = planLanes(people, next)
-    const wantedOrder = { ids: wanted.shown.map((p) => p.id), others: wanted.others }
-    const latest = wanted.others ? items.findLast((i) => hasLane(i, wantedOrder) && laneSpan(i, wantedOrder).to === wanted.shown.length) : undefined
+    const latest = wanted.others ? latestInOthers(items, { ids: wanted.shown.map((p) => p.id), others: true }) : undefined
     // The last message of all is in sight anyway.
     if (latest && latest !== items.at(-1)) setTarget(latest.id)
     return next
@@ -89,12 +99,13 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
     <div className="lanes" style={{ '--lanes': shown.length + Number(others) } as React.CSSProperties}>
       <div className="lane-bar">
         <button ref={chooseButton} type="button" className="quiet" onClick={openDialog}>Choose lanes ({shown.length} of {people.length}{others && ' + Others'})</button>
+        {latest && <button type="button" className="quiet" title="Go to this message" onClick={() => setTarget(latest.id)}>Latest in Others: {when(latest)}</button>}
         {hidden > 0 && <p role="status">{hidden} {hidden === 1 ? 'message is' : 'messages are'} hidden. <button type="button" className="quiet" onClick={() => remove(switchOthers())}>Show Others</button></p>}
         <p role="status" className="only-heard">{moved}</p>
       </div>
       {/* Hiding messages starts the list again, so that old ones don't count as new when they come back. */}
       <MessageList key={others || rest.length === 0 ? 'all' : order.ids.toSorted().join()} items={visible} header={heads} target={target} onTargetShown={clearTarget} render={(item) => <Hop item={item} order={order} repos={repos} />} />
-      {choosing && <LaneDialog people={people} plan={plan} onToggle={(id) => save(toggleLane(people, choice, id))} onToggleOthers={() => save(switchOthers())} onClose={closeDialog} />}
+      {choosing && <LaneDialog people={people} plan={plan} onOwnLane={(id) => save(toggleLane(people, choice, id))} onOthers={(id) => save(toOthers(people, choice, id))} onToggleOthers={() => save(switchOthers())} onClose={closeDialog} />}
     </div>
   )
 }
