@@ -36,6 +36,20 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 
 Text that looks like a password or key is covered until you click it.
 
+## Agents in pi
+
+EverTower can also show pi sessions that you start yourself: their closing replies, their status, and a place to answer them. In `ever-tower.config.json`, `pi.people` says which folder belongs to which person. Only sessions started in exactly that folder count.
+
+Closing replies appear without any setup. For the status and for sending messages, pi needs a small add-on:
+
+```bash
+cp pi/ever-tower.ts ~/.pi/agent/extensions/
+```
+
+Then type `/reload` in each open pi session. New sessions load it by themselves. It listens on a file in `~/.ever-tower/pi/` that only you can open, never on the network. Copy it again after an update of EverTower that changes it. To remove it, delete the copy.
+
+A message from EverTower arrives in pi as if you had typed it there, so an approval counts too. Delivering it uses no tokens. A question on pi's own screen still needs the console, and pi counts as working until you answer it.
+
 ## Add a repo
 
 Edit `ever-tower.config.json` and restart. Add the repo to `repos` (a path relative to this folder, and the name of its liaison agent), and its worker and liaison to `people` (with a photo in `src/web/public/faces/`, then run `npm run build`). Default conversations are created only once, so add new ones on the page.
@@ -49,4 +63,4 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 ## More
 
 - Rules for agents working here: [`AGENTS.md`](AGENTS.md)
-- Designs: [message feed](docs/dev/features/complete/002-agent-message-feed.md), [replies and urgent messages](docs/dev/features/complete/003-replies-and-urgent-messages.md)
+- Designs: [message feed](docs/dev/features/complete/002-agent-message-feed.md), [replies and urgent messages](docs/dev/features/complete/003-replies-and-urgent-messages.md), [pi agents](docs/dev/features/complete/020-pi-agents.md)

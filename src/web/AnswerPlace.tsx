@@ -21,9 +21,10 @@ const Command = ({ text }: { text: string }) => <><br /><code>{text}</code> <Cop
 
 /** Says whether an answer from EverTower is enough, and otherwise how to get to the right console. */
 export function AnswerPlaceHint({ item }: { item: Item }) {
-  const { states } = useContext(DirectoryContext)
+  const { people, states } = useContext(DirectoryContext)
   const { from, sessionId } = item
-  const found = from.type === 'person' ? placeOf(item, states.find((s) => s.personId === from.personId)) : null
+  const tool = from.type === 'person' ? people.find((p) => p.id === from.personId)?.tool : undefined
+  const found = from.type === 'person' ? placeOf(item, states.find((s) => s.personId === from.personId), tool) : null
   if (!found) return null
   const { place, why, console } = found
   const canResume = why === 'closed' && sessionId !== undefined && /^[0-9a-f-]+$/.test(sessionId)
@@ -33,7 +34,7 @@ export function AnswerPlaceHint({ item }: { item: Item }) {
       {place !== 'here' && (
         <p>
           {reason(found)}
-          {canResume && <Command text={`claude --resume ${sessionId}`} />}
+          {canResume && <Command text={tool === 'pi' ? `pi --session ${sessionId}` : `claude --resume ${sessionId}`} />}
           {console && why !== 'elsewhere' && (console.attachId ? <Command text={`claude attach ${console.attachId}`} /> : ` It’s in the terminal window “${console.name}”.`)}
         </p>
       )}

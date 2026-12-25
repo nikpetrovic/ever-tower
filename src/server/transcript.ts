@@ -8,6 +8,8 @@ export type RawEvent =
   | { type: 'recap'; sessionId: string; recordId: string; at: string; text: string }
   | { type: 'closing'; sessionId: string; recordId: string; at: string; text: string }
   | { type: 'typed'; sessionId: string; at: string }
+  /** In pi, a message from EverTower looks the same as one the user typed there. */
+  | { type: 'piPrompt'; sessionId: string; recordId: string; personId: string; at: string; text: string }
   | { type: 'inboxTouch'; sessionId: string; at: string; /** What was written, with the command around it. */ written?: string }
 
 export interface ParseResult {

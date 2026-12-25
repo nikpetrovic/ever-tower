@@ -1,13 +1,14 @@
 import type { PersonState } from '../shared/types.ts'
 import type { Courier, SendOutcome } from './courier.ts'
 import { sentText } from './join.ts'
+import type { PiLink } from './piLink.ts'
 import type { OutgoingRow, Store } from './store.ts'
 
 export interface Receiver { personId: string; /** Name of the session that gets the message. */ session: string }
 /** `id` is made by the page, so that a repeated request can't send the message again. */
 export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null }
 
-interface Deps { store: Store; courier: Courier; states: () => PersonState[]; onChange: () => void }
+interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; states: () => PersonState[]; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
 
 const CHANGED = 'The helper changed something while sending. Check in the agent’s terminal what arrived.'
@@ -23,7 +24,7 @@ function resultOf(outcome: SendOutcome): Pick<OutgoingRow, 'state' | 'reason' | 
 }
 
 /** Sends the user's messages, one helper per receiver. */
-export function createOutbox({ store, courier, states, onChange }: Deps) {
+export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
   store.forgetSending()
 
   const checkReceiver = ({ personId, session }: Receiver) => {
@@ -33,8 +34,15 @@ export function createOutbox({ store, courier, states, onChange }: Deps) {
     if (count === 0) throw new MessageRefused(`${name} is not running.`)
     if (count > 1) throw new MessageRefused(`Two sessions of ${name} share the name “${session}”. Rename one with /rename and send again.`)
   }
+  const pass = async (row: OutgoingRow, session: string): Promise<SendOutcome> => {
+    const text = sentText(row)
+    if (store.people().find((p) => p.id === row.to)?.tool !== 'pi') return courier(session, text)
+    const sessionId = states().find((s) => s.personId === row.to)?.consoles?.find((c) => c.name === session)?.sessionId
+    if (!pi || !sessionId) return { ok: false, reason: 'This pi session is no longer open.', unknown: false }
+    return pi.send(sessionId, { id: row.id, text, urgent: row.urgent })
+  }
   const deliver = async (row: OutgoingRow, session: string) => {
-    const outcome = await courier(session, sentText(row)).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: true }))
+    const outcome = await pass(row, session).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: true }))
     store.setOutgoing(row.id, resultOf(outcome))
     onChange()
   }

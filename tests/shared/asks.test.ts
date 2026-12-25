@@ -47,6 +47,12 @@ describe('placeOf', () => {
     expect(place('Which colour?', state('idle', 'another'))).toMatchObject({ place: 'console', why: 'closed' })
     expect(placeOf(noteToYou('news-liaison', 'Which colour?'), undefined)).toBeNull()
   })
+  it('is here for approvals too when the agent takes a message as typed by the user', () => {
+    const ask = (text: string, s = state()) => placeOf(closing('news-worker', text, { forYou: 'open' }), s, 'pi')
+    expect(ask('Should I merge it?')).toMatchObject({ place: 'here', actions: [] })
+    expect(ask('Please confirm this in the console.')).toMatchObject({ place: 'console', why: 'elsewhere' })
+    expect(ask('Should I merge it?', state('idle', 'another'))).toMatchObject({ place: 'console', why: 'closed' })
+  })
   it('works for notes too, which can be read by any session of their author', () => {
     const note = { ...noteToYou('news-worker', 'Which colour?'), forYou: 'open' as const }
     expect(placeOf(note, state())).toMatchObject({ place: 'here' })

@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Console, Item, PersonState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
+import { piConfig } from '../config.ts'
 import { closing, item, towerState } from '../items.ts'
 
 const open = (text: string, o = {}) => closing('news-worker', text, { forYou: 'open', ...o })
@@ -56,5 +57,21 @@ describe('closing replies in the panel', () => {
     const form = within(screen.getByRole('form', { name: 'Write to the agents' }))
     expect(form.getByText('Answer in the console')).toBeTruthy()
     expect(form.getByRole<HTMLSelectElement>('combobox', { name: 'Session of Sam W News' }).value).toBe('Rain')
+  })
+})
+
+describe('closing replies from pi', () => {
+  afterEach(cleanup)
+  const showPi = (consoles: Console[]) => {
+    const states = [{ personId: 'max', status: 'idle' as const, sessions: consoles.map((c) => c.name), consoles }]
+    render(<Tower state={towerState({ people: piConfig.people, states, items: [closing('max', 'Should I merge it?', { forYou: 'open', sessionId: '01a2-b3' })] })} connected reload={async () => {}} />)
+  }
+  it('can be approved here', () => {
+    showPi([{ name: 'Logo', status: 'idle', attachId: null, sessionId: '01a2-b3' }])
+    expect(panel().getByText('You can answer here')).toBeTruthy()
+  })
+  it('show how to open a closed session again', () => {
+    showPi([])
+    expect(panel().getByText('pi --session 01a2-b3')).toBeTruthy()
   })
 })

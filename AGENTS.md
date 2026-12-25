@@ -13,12 +13,13 @@ A local live dashboard of AI agent sessions and the messages between them. The u
 - **Branches:** work on `feat/EVRTWR-NNN-short-name` (or `fix/…`, `docs/…`, `chore/…`), with the ID of the issue in the name, never on `develop` or `main` directly. Every branch starts from an up-to-date `develop`, and only after the previous branch is merged.
 - **Going ahead:** once the user has approved a plan, commit, push, open the pull request and merge into `develop` without asking again, unless the user says otherwise. Merge only when all checks pass. `main` still needs the user's go-ahead.
 - **Privacy and secrets:** agent transcripts contain code, file contents, tokens and personal data. ever-tower runs on this machine only, binds to `127.0.0.1`, never sends transcript content to any outside service, and redacts obvious secrets in the view. Never commit sample transcripts without scrubbing them.
-- **Read-only towards agents:** never write into another tool's data folders (`~/.claude`, `~/.pi`, sockets) unless a spec says so and the user approved it. The one thing ever-tower does towards agents is send the user's own messages (spec 003), and only after they press Enter or a button. Never send to the user's agents while testing: use throwaway sessions or the stand-in in `tests/e2e/fakeClaude.mjs`.
+- **Read-only towards agents:** never write into another tool's data folders (`~/.claude`, `~/.pi`, sockets) unless a spec says so and the user approved it. The one thing ever-tower does towards agents is send the user's own messages (specs 003 and 020), and only after they press Enter or a button. Never send to the user's agents while testing: use throwaway sessions or the stand-ins `tests/e2e/fakeClaude.mjs` and `fakePi.ts`.
 - **Tests first** (TDD), 80%+ coverage for the event parsing and merging code.
 
 ## Layout
 
 - `src/server/`: `tail` (new lines of a file) → `transcript` and `inbox` (parse) → `store` (SQLite, raw facts) → `join` (one item per message) → `collector` (polls files and status) → `http` (page, API, live events). `outbox` saves and sends the user's messages, and `courier` runs the helper session that delivers them. `main` starts it.
+- `pi/ever-tower.ts`: the add-on that runs inside pi. The user copies it to `~/.pi/agent/extensions/`, so it needs nothing from this repo. `piLink` talks to it, and `pi` reads pi's session files.
 - `src/shared/`: types, and pure logic used by the page (`select`, `mask`, `profile`, `short`, `tags`, `labels`).
 - `src/web/`: the React page. Photos are in `src/web/public/faces/`.
 - Claude Code's transcript format is internal and can change. Everything that knows it is in `transcript.ts`, `status.ts` and `courier.ts`. Unknown records are skipped; broken ones become a warning on the page.

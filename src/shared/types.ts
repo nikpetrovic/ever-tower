@@ -8,6 +8,8 @@ export interface Person {
   role: Role
   name: string
   photo: string
+  /** Missing for Claude Code. */
+  tool?: 'pi'
 }
 
 export type Party =

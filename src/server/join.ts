@@ -7,6 +7,7 @@ import type { Config } from './config.ts'
 import { asksOf, needsApproval } from '../shared/asks.ts'
 import { isDone } from '../shared/labels.ts'
 import { parseInbox, start } from './inbox.ts'
+import { PI_AGENT } from './pi.ts'
 import type { InboxNote } from './inbox.ts'
 import type { ClosingRow, Facts, NoteRow, OutgoingRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
 import { shortUpdate } from './transcript.ts'
@@ -27,8 +28,9 @@ function createDirectory(config: Config, facts: Facts) {
   const byName = new Map(facts.sessions.flatMap((s) => s.names.map((n) => [n, s] as const)))
   const byAddress = new Map<string, Party>()
 
-  const personIn = (repo: string, role: 'worker' | 'liaison') => config.people.find((p) => p.repo === repo && p.role === role)?.id ?? null
+  const personIn = (repo: string, role: 'worker' | 'liaison') => config.people.find((p) => p.tool !== 'pi' && p.repo === repo && p.role === role)?.id ?? null
   const personFor = (s: SessionRow | undefined): string | null => {
+    if (s?.agent === PI_AGENT) return config.pi?.people.find((p) => p.path === s.cwd)?.person ?? null
     const repo = s?.cwd ? repoForPath(config, s.cwd) : null
     return repo && s ? personIn(repo.name, s.agent === repo.liaisonAgent ? 'liaison' : 'worker') : null
   }
@@ -90,7 +92,7 @@ function pairReplies({ outgoing, receipts }: Facts, d: Directory): Map<ReceiptRo
   const pairs = new Map<ReceiptRow, OutgoingRow>()
   const taken = new Set<OutgoingRow>()
   const isSame = (o: OutgoingRow, r: ReceiptRow) => {
-    if (o.msgId) return o.msgId === r.msgId
+    if (o.msgId || r.msgId === o.id) return (o.msgId ?? o.id) === r.msgId
     // The copy can arrive before the helper has told us the id.
     return (o.state === 'sending' || o.state === 'unknown') && d.personForSession(r.sessionId) === o.to
       && sentText(o).trim() === r.text.trim() && Math.abs(time(r.at) - time(o.at)) <= SAME_MESSAGE_MS
@@ -258,6 +260,12 @@ export function createJoiner(store: Store, config: Config) {
     const text = simplify(start(note.text)).trim()
     return text === '' ? undefined : written.filter((w) => w.text.includes(text)).map((w) => w.at).toSorted()[0]
   }
+  /** Copies in pi have no sender or id. The text tells which of the user's messages it is; everything else was typed in pi. */
+  const savePiPrompt = ({ sessionId, recordId, personId, at, text }: Extract<RawEvent, { type: 'piPrompt' }>): boolean => {
+    const message = store.unreadOutgoing(personId).find((o) => sentText(o).trim() === text.trim())
+    const isRead = message !== undefined && store.addReceipt({ key: recordId, sessionId, at, msgId: message.id, fromAddress: PI_AGENT, fromName: HELPER_NAME, text })
+    return store.addTyped({ sessionId, at }) || isRead
+  }
   const save = (e: RawEvent): boolean => {
     switch (e.type) {
       case 'session': return store.addSession(e.sessionId, e)
@@ -268,6 +276,7 @@ export function createJoiner(store: Store, config: Config) {
       case 'recap': return store.addRecap(e)
       case 'closing': return store.addClosing(e)
       case 'typed': return store.addTyped(e)
+      case 'piPrompt': return savePiPrompt(e)
       case 'inboxTouch':
         if (e.written) written = [...written, { at: e.at, text: simplify(e.written) }]
         return store.addTouch(e)
