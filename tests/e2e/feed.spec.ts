@@ -241,6 +241,47 @@ test('shows what an agent asks in its console, and where to answer', async ({ pa
   await expect(note).not.toContainText('Answer in the console')
 })
 
+test('the panel waits at a question until it is answered, then goes to the next one and to the end', async ({ page }) => {
+  inbox('# Inbox\n')
+  const at = (n: number) => new Date(Date.UTC(2026, 0, 3, 10, n)).toISOString()
+  const news = (text: string, n: number) => append('ever-news', 'nl', fx.closing(text, { sessionId: 'nl', cwd: repo('ever-news'), at: at(n) }))
+  const admin = (text: string, n: number) => append('ever-admin', 'al', fx.closing(text, { sessionId: 'al', cwd: repo('ever-admin'), at: at(n) }))
+  for (let n = 0; n < 10; n++) admin(`Early info ${n}.`, n)
+  news('Which colour?', 10)
+  for (let n = 11; n < 20; n++) news(`Info ${n}.`, n)
+  admin('Which size?', 20)
+  for (let n = 21; n < 30; n++) admin(`Info ${n}.`, n)
+  // Ready before the page opens: messages read, and sessions known.
+  const isReady = async () => {
+    const { items, states } = await (await page.request.get(`http://localhost:${port}/api/state`)).json()
+    return items.some((i: { text: string }) => i.text === 'Info 29.') && states.filter((s: { sessions: string[] }) => s.sessions.length > 0).length === 2
+  }
+  await expect.poll(isReady, { timeout: 7000 }).toBe(true)
+  await page.goto(`http://localhost:${port}`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  const note = (text: string) => panel.locator('.note:not(.mine)', { hasText: text })
+  await expect(note('Which colour?')).toBeInViewport({ ratio: 0.95 })
+  await expect(panel.getByRole('button', { name: /^↓ \d+ more below$/ })).toBeVisible()
+  await expect(note('Info 29.')).not.toBeInViewport()
+
+  news('Info 30.', 30)
+  await expect(note('Info 30.')).toHaveCount(1, LIVE)
+  await page.waitForTimeout(500)
+  await expect(note('Which colour?')).toBeInViewport({ ratio: 0.95 })
+
+  const answer = async (question: string) => {
+    await note(question).getByRole('button', { name: 'Answer' }).click()
+    await expect(note(question)).toBeInViewport({ ratio: 0.95 })
+    await page.keyboard.type('This one')
+    await page.keyboard.press('Enter')
+  }
+  await answer('Which colour?')
+  await expect(note('Which size?')).toBeInViewport({ ratio: 0.95, timeout: 4000 })
+  await answer('Which size?')
+  await expect(panel.locator('.note.mine').last()).toBeInViewport({ timeout: 4000 })
+  await expect(panel.getByRole('button', { name: /below/ })).toHaveCount(0)
+})
+
 test('writes to everyone at once, as one message', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   const panel = page.getByRole('complementary', { name: 'To you' })

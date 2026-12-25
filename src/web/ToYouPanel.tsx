@@ -1,5 +1,6 @@
 import { useContext, useMemo } from 'react'
 import type { ReactNode } from 'react'
+import { placeOf } from '../shared/asks.ts'
 import { gather } from '../shared/broadcast.ts'
 import { formatTime } from '../shared/profile.ts'
 import { withoutEveryone } from '../shared/tags.ts'
@@ -50,6 +51,8 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
     const lost = i.copies.filter(isLost).flatMap((c) => people.filter((p) => c.to?.type === 'person' && c.to.personId === p.id))
     return { ...i, text: [...lost.map((p) => `@${p.name}`), withoutEveryone(i.text)].join(' ') }
   }
+  /** A question of a closed session can't be answered here, so nothing waits for it. */
+  const waitsForYou = (i: Item) => i.from.type === 'person' && i.forYou === 'open' && placeOf(i, states.find((s) => i.from.type === 'person' && s.personId === i.from.personId))?.why !== 'closed'
   const note = (i: Item) => (
     <Note key={i.id} item={i} actions={<>
       {i.from.type === 'person' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
@@ -67,7 +70,7 @@ export function ToYouPanel({ items, feed, draft, onDraft, onClose, onShow }: Pro
     <ResizablePanel className="to-you" label="To you" storageKey="toYouWidth">
       <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
       <h1>To you</h1>
-      <MessageList items={current} label="Messages for you" empty="Nothing is waiting for you." header={header} render={note} />
+      <MessageList items={current} label="Messages for you" empty="Nothing is waiting for you." header={header} render={note} waitsFor={waitsForYou} />
       <Composer feed={feed} draft={draft} onDraft={onDraft} />
     </ResizablePanel>
   )
