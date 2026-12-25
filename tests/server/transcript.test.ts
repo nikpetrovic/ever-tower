@@ -53,7 +53,7 @@ describe('parseLine', () => {
     expect(only(fx.sent('x', `see ${p}`), 'inboxTouch')).toEqual([])
   })
   it('gives nothing for user turns and other tools except session facts', () => {
-    expect(events(fx.userTurn('secret plan')).map((e) => e.type)).toEqual(['session'])
+    expect(events(fx.userTurn('secret plan')).map((e) => e.type)).toEqual(['session', 'typed'])
     expect(events(fx.toolUse('Bash', { command: 'ls' })).map((e) => e.type)).toEqual(['session'])
   })
   it('copes with broken and unknown lines', () => {

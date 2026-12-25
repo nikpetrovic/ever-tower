@@ -1,0 +1,92 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createJoiner } from '../../src/server/join.ts'
+import { openStore } from '../../src/server/store.ts'
+import type { Store } from '../../src/server/store.ts'
+import { parseLine } from '../../src/server/transcript.ts'
+import { testConfig } from '../config.ts'
+import * as fx from '../fixtures.ts'
+
+const at = (minute: number) => new Date(Date.UTC(2026, 0, 2, 10, minute)).toISOString()
+const worker = (min: number, sessionId = 'nw') => ({ sessionId, cwd: '/x/ever-news', at: at(min) })
+let store: Store
+let joiner: ReturnType<typeof createJoiner>
+const feed = (...lines: string[]) => lines.flatMap((l) => parseLine(l).events).forEach((e) => joiner.apply(e))
+const states = () => { joiner.flush(); return joiner.items().filter((i) => i.kind === 'closing').map((i) => i.forYou) }
+
+beforeEach(() => {
+  store = openStore(':memory:', testConfig)
+  joiner = createJoiner(store, testConfig)
+})
+
+describe('closing replies', () => {
+  it('are messages to you, word for word', () => {
+    feed(fx.closing('All **done**.\n\nTests pass.', { ...worker(0), id: 'c1' }))
+    joiner.flush()
+    expect(joiner.items()).toMatchObject([{ id: 'c1', kind: 'closing', via: 'closing', at: at(0), from: { type: 'person', personId: 'news-worker' }, to: { type: 'you' }, text: 'All **done**.\n\nTests pass.', forYou: null, sessionId: 'nw' }])
+  })
+  it('leave out work in progress, subagents, errors and other projects', () => {
+    feed(fx.closing('Reading…', { ...worker(0), stop: 'tool_use' }), fx.closing('Sub', { ...worker(1), sidechain: true }), fx.closing('Limit reached', { ...worker(2), apiError: true }),
+      fx.closing('Elsewhere', { sessionId: 'z', cwd: '/other', at: at(3) }))
+    expect(states()).toEqual([])
+  })
+  it('stay open with a question until you type in that console', () => {
+    feed(fx.closing('Which colour?', worker(0)), fx.userTurn('Hi', { ...worker(1, 'other') }))
+    expect(states()).toEqual(['open'])
+    feed(fx.userTurn('Blue', worker(2)))
+    expect(states()).toEqual(['done'])
+  })
+  it('are answered by what you type while the agent is busy', () => {
+    feed(fx.closing('Which colour?', worker(0)), fx.typedWhileBusy('Blue', worker(1)))
+    expect(states()).toEqual(['done'])
+  })
+  it('are replaced by a newer question of the same session only', () => {
+    feed(fx.closing('Which colour?', worker(0)), fx.closing('Which size?', worker(1, 'other')), fx.closing('Noted.', worker(2)))
+    expect(states()).toEqual(['open', 'open', null])
+    feed(fx.closing('Still: which colour?', worker(3)))
+    expect(states()).toEqual(['replaced', 'open', null, 'open'])
+  })
+  it('are answered from EverTower', () => {
+    feed(fx.closing('Which colour?', { ...worker(0), id: 'c1' }))
+    store.addOutgoing({ id: 'r1', at: at(1), to: 'news-worker', text: 'Blue', urgent: false, answers: 'c1', state: 'failed', reason: null, msgId: null })
+    joiner.outgoingChanged()
+    expect(states()).toEqual(['open'])
+    store.setOutgoing('r1', { state: 'sent', reason: null, msgId: 'm1' })
+    joiner.outgoingChanged()
+    expect(states()).toEqual(['done'])
+  })
+  it('stay open after an answer from EverTower while an approval is missing, until you type there or the agent replies', () => {
+    const ask = () => {
+      feed(fx.closing('Keep the colour?\n\nShould I merge it?', { ...worker(0), id: 'c1' }))
+      store.addOutgoing({ id: 'r1', at: at(1), to: 'news-worker', text: 'Yes', urgent: false, answers: 'c1', state: 'sent', reason: null, msgId: 'm1' })
+      feed(fx.received('Yes', { ...worker(1), msgId: 'm1', name: 'EverTower', from: 'uds:/tmp/cc-socks/9.sock' }))
+    }
+    ask()
+    expect(states()).toEqual(['open'])
+    feed(fx.closing('The colour stays.', worker(2)))
+    expect(states()).toEqual(['done', null])
+    store = openStore(':memory:', testConfig)
+    joiner = createJoiner(store, testConfig)
+    ask()
+    feed(fx.userTurn('Merge it', worker(3)))
+    expect(states()).toEqual(['done'])
+  })
+  it('are found in transcripts that an older version has already read', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'tower-')), 'tower.db')
+    const first = openStore(file, testConfig)
+    first.setPosition('/f', { offset: 5, inode: 9 })
+    first.close()
+    const again = openStore(file, testConfig)
+    expect(again.position('/f')).toEqual({ offset: 5, inode: 9 })
+    again.close()
+    const old = new DatabaseSync(file)
+    old.exec('DROP TABLE closings')
+    old.close()
+    const updated = openStore(file, testConfig)
+    expect(updated.position('/f')).toBeNull()
+    updated.close()
+  })
+})

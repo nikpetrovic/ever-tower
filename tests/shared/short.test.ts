@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { findSecrets } from '../../src/shared/mask.ts'
 import { shorten, shortText } from '../../src/shared/short.ts'
-import { item, noteToYou, update } from '../items.ts'
+import { closing, item, noteToYou, update } from '../items.ts'
 
 const long = `${'word '.repeat(60)}end.`
 
@@ -40,5 +40,16 @@ describe('shortText', () => {
     const visible = findSecrets(short).toReversed().reduce((t, r) => t.slice(0, r.start) + t.slice(r.end), short)
     expect(findSecrets(text).length).toBeGreaterThan(0)
     expect(visible).not.toContain(part)
+  })
+})
+
+describe('the short form of a closing reply', () => {
+  const long = 'Some more words about the work that was done today. '.repeat(5)
+  it('is what it is about and what it asks', () => {
+    expect(shortText(closing('news-worker', `**The map is built.** ${long}\n\n- Keep the border? I would.\n\nShould I merge it?`))).toBe('**The map is built.**\n\nKeep the border?\n\nShould I merge it?')
+  })
+  it('never shows a part of a password', () => {
+    const short = shortText(closing('news-worker', `Built it. ${long}\n\nIs password="abc? defghi12345" right?`))!
+    expect(short).not.toContain('abc?')
   })
 })

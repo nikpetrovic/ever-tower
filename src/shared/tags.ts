@@ -1,3 +1,4 @@
+import { asksOf } from './asks.ts'
 import { shorten, shortText } from './short.ts'
 import type { Item, Person } from './types.ts'
 
@@ -41,6 +42,7 @@ export function taggedPeople(text: string, people: Person[]): Person[] {
 
 /** The beginning of a message, so that its author knows which one is answered. Its tags are taken out: only the user decides who gets a message. */
 export function quoteOf(item: Item): string {
-  const line = shorten(shortText(item) ?? item.text, QUOTE_LENGTH).replace(/\s+/g, ' ').trim()
+  const question = item.kind === 'closing' ? asksOf(item.text).at(-1) : undefined
+  const line = shorten(question ?? shortText(item) ?? item.text, QUOTE_LENGTH).replace(/\s+/g, ' ').trim()
   return `> ${line.replace(TAG_MARK, '')}\n\n`
 }

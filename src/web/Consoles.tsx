@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { STATUS_TEXT } from '../shared/profile.ts'
 import type { Console, Status } from '../shared/types.ts'
 
-function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text }: { text: string }) {
   const [label, setLabel] = useState('Copy')
   const copy = () => navigator.clipboard.writeText(text).then(() => setLabel('Copied'), () => setLabel('Select the text to copy it'))
   return <button type="button" className="quiet" onClick={() => void copy()}>{label}</button>

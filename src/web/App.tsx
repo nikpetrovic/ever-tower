@@ -19,8 +19,10 @@ import { WindowsView } from './WindowsView.tsx'
 const VIEWS = ['List', 'Windows', 'Lanes']
 const EVERYTHING = 'everything'
 const KINDS: { kind: Item['kind']; label: string }[] = [
-  { kind: 'cross', label: 'Between repos' }, { kind: 'within', label: 'Within a repo' }, { kind: 'update', label: 'Updates' },
+  { kind: 'cross', label: 'Between repos' }, { kind: 'within', label: 'Within a repo' }, { kind: 'update', label: 'Updates' }, { kind: 'closing', label: 'Closing replies' },
 ]
+/** Closing replies are written to the user, so they are in the "To you" panel. The main window has them only after "Show in list". */
+const AT_FIRST = KINDS.map((k) => k.kind).filter((k) => k !== 'closing')
 
 export function App() {
   const { state, connected, reload } = useTower()
@@ -31,7 +33,7 @@ export function App() {
 export function Tower({ state, connected, reload }: { state: TowerState; connected: boolean; reload: () => Promise<void> }) {
   const [storedView, setView] = useStored('view', 'List')
   const [currentId, setCurrentId] = useStored('conversation', EVERYTHING)
-  const [kinds, setKinds] = useState<Filters['kinds']>(new Set(KINDS.map((k) => k.kind)))
+  const [kinds, setKinds] = useState<Filters['kinds']>(new Set(AT_FIRST))
   const [onlyFrom, setOnlyFrom] = useState<string | null>(null)
   const [dialog, setDialog] = useState<{ editing: Conversation | null } | null>(null)
   const [toYou, setToYou] = useStored('toYou', 'open')
@@ -49,7 +51,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const filterKey = `${[...kinds].join()} ${onlyFrom}`
   const shown = useMemo(() => selectItems(items, conversation, filters), [items, conversation, filters])
   const closeDialog = useCallback(() => setDialog(null), [])
-  const forYou = useMemo(() => items.filter((i) => i.forYou !== null || i.outgoing).toSorted((a, b) => a.at.localeCompare(b.at)), [items])
+  const forYou = useMemo(() => items.filter((i) => i.kind === 'closing' || i.forYou !== null || i.outgoing).toSorted((a, b) => a.at.localeCompare(b.at)), [items])
   const openCount = forYou.filter((i) => i.forYou === 'open').length
   const clearTarget = useCallback(() => setTarget(null), [])
   const closeProfile = useCallback(() => setProfileId(null), [])
@@ -64,7 +66,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const showInList = (id: string) => {
     setView('List')
     setCurrentId(EVERYTHING)
-    setKinds(new Set(KINDS.map((k) => k.kind)))
+    setKinds(new Set(items.find((i) => i.id === id)?.kind === 'closing' ? [...AT_FIRST, 'closing'] : AT_FIRST))
     setOnlyFrom(null)
     setTarget(id)
   }
@@ -88,7 +90,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
             {!inWindows && conversation.members !== 'all' && <button type="button" className="quiet" aria-label="Edit conversation" onClick={() => setDialog({ editing: conversation })}>Edit</button>}
             <div className="chips">
               {onlyFrom && <button type="button" aria-pressed="true" onClick={() => setOnlyFrom(null)}>Only from {people.find((p) => p.id === onlyFrom)?.name} ×</button>}
-              {KINDS.map(({ kind, label }) => <button key={kind} type="button" aria-pressed={kinds.has(kind)} onClick={() => toggleKind(kind)}>{label}</button>)}
+              {KINDS.filter(({ kind }) => kind !== 'closing' || kinds.has(kind)).map(({ kind, label }) => <button key={kind} type="button" aria-pressed={kinds.has(kind)} onClick={() => toggleKind(kind)}>{label}</button>)}
             </div>
             <div className="views" role="group" aria-label="View">
               {VIEWS.map((v) => <button key={v} type="button" aria-pressed={v === view} onClick={() => setView(v)}>{v}</button>)}

@@ -27,8 +27,11 @@ export interface Outgoing {
 
 export interface Item {
   id: string
-  kind: 'cross' | 'within' | 'update'
-  via: 'message' | 'note' | 'recap' | 'reply'
+  /** "closing" is the last text of an agent's turn, written in its console. */
+  kind: 'cross' | 'within' | 'update' | 'closing'
+  via: 'message' | 'note' | 'recap' | 'reply' | 'closing'
+  /** Only for closing replies: the session that wrote it. */
+  sessionId?: string
   /** ISO time */
   at: string
   /** True for inbox bullets that existed on the first run: only their date is known. */
@@ -43,7 +46,7 @@ export interface Item {
   edited: boolean
   /** True for notes that are only for information. */
   isInfo?: boolean
-  /** For notes and answers to the user: still waiting, finished, or replaced by a newer version. Null for everything else. */
+  /** For notes, answers and questions to the user: still waiting, finished, or replaced by a newer version. Null for everything else. */
   forYou: 'open' | 'done' | 'replaced' | null
   /** Null unless the user wrote it in EverTower. */
   outgoing: Outgoing | null
@@ -62,6 +65,7 @@ export interface Console {
   status: Status
   /** For `claude attach`. Null for sessions in their own terminal window. */
   attachId: string | null
+  sessionId?: string
 }
 
 export interface PersonState {

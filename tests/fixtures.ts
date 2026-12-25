@@ -35,3 +35,8 @@ export const receivedWhileBusy = (body: string, o: Peer = {}) =>
 export const recap = (content: string, o: Base = {}) => line({ ...base(o), type: 'system', subtype: 'away_summary', content })
 export const userTurn = (content: string, o: Base = {}) =>
   line({ ...base(o), type: 'user', origin: { kind: 'human' }, message: { role: 'user', content } })
+/** The last text of a turn: what the agent leaves in its console. */
+export const closing = (text: string, o: Base & { id?: string; stop?: string; sidechain?: boolean; apiError?: boolean } = {}) =>
+  line({ ...base(o), ...(o.id && { uuid: o.id }), type: 'assistant', isSidechain: o.sidechain ?? false, ...(o.apiError && { isApiErrorMessage: true }), message: { role: 'assistant', stop_reason: o.stop ?? 'end_turn', content: [{ type: 'text', text }] } })
+export const typedWhileBusy = (prompt: string, o: Base = {}) =>
+  line({ ...base(o), type: 'attachment', attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' } } })

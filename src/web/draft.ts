@@ -20,10 +20,13 @@ const ownText = ({ text, answers }: Draft) => (answers && text.startsWith(answer
 
 export const hasContent = (draft: Draft): boolean => ownText(draft).trim() !== ''
 
-export function withAnswer(draft: Draft, item: Item): Draft {
+/** The answer goes to the session that asked, when it is known. */
+export function withAnswer(draft: Draft, item: Item, session?: string): Draft {
   if (item.from.type !== 'person') return draft
   const quote = quoteOf(item)
-  return { ...draft, text: quote + ownText(draft), answers: { itemId: item.id, personId: item.from.personId, quote } }
+  const { personId } = item.from
+  const sessions = session ? { ...draft.sessions, [personId]: session } : draft.sessions
+  return { ...draft, text: quote + ownText(draft), answers: { itemId: item.id, personId, quote }, sessions }
 }
 
 export const withoutAnswer = (draft: Draft): Draft => ({ ...draft, text: ownText(draft), answers: null })
