@@ -26,7 +26,17 @@ const append = (name: string, session: string, ...lines: string[]) => {
   mkdirSync(dir, { recursive: true })
   appendFileSync(join(dir, `${session}.jsonl`), lines.map((l) => `${l}\n`).join(''))
 }
-const inbox = (text: string) => writeFileSync(join(repo('ever-news'), '.claude/liaison/inbox.md'), text)
+const agentNamed = (name: string, sessionId: string, sessionName: string, status: string) =>
+  ({ sessionId, name: sessionName, pid: 1, status, cwd: repo(name), transcript: join(root, '.claude/projects', repo(name).replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`) })
+const setAgents = (...agents: ReturnType<typeof agentNamed>[]) => writeFileSync(join(root, 'bin/agents.json'), JSON.stringify({ agents }))
+const [nora, robin] = [() => agentNamed('ever-news', 'nl', 'ever-news-liaison', 'busy'), () => agentNamed('ever-admin', 'al', 'ever-admin-liaison', 'idle')]
+const [sam, alex] = [() => agentNamed('ever-news', 'nw', 'News work', 'idle'), () => agentNamed('ever-admin', 'aw', 'Admin work', 'idle')]
+
+/** Written by the worker, whose notes are for the user. */
+const inbox = (text: string, at = new Date().toISOString()) => {
+  append('ever-news', 'nw', fx.toolUse('Bash', { command: "cat >> .claude/liaison/inbox.md <<'X'" }, { sessionId: 'nw', cwd: repo('ever-news'), at }))
+  writeFileSync(join(repo('ever-news'), '.claude/liaison/inbox.md'), text)
+}
 const startTower = () => new Promise<void>((done, fail) => {
   tower = spawn(process.execPath, ['src/server/main.ts', join(root, 'config.json')], { env: { ...process.env, PATH: `${join(root, 'bin')}${delimiter}${process.env.PATH}` } })
   let output = ''
@@ -42,9 +52,7 @@ test.beforeEach(async () => {
   port = await freePort()
   mkdirSync(join(root, 'bin'))
   mkdirSync(join(repo('ever-news'), '.claude/liaison'), { recursive: true })
-  const agent = (name: string, sessionId: string, status: string) =>
-    ({ sessionId, name: `${name}-liaison`, pid: 1, status, cwd: repo(name), transcript: join(root, '.claude/projects', repo(name).replace(/[^a-zA-Z0-9]/g, '-'), `${sessionId}.jsonl`) })
-  writeFileSync(join(root, 'bin/agents.json'), JSON.stringify({ agents: [agent('ever-news', 'nl', 'busy'), agent('ever-admin', 'al', 'idle')] }))
+  setAgents(nora(), robin())
   copyFileSync(join(import.meta.dirname, 'fakeClaude.mjs'), join(root, 'bin/claude'))
   chmodSync(join(root, 'bin/claude'), 0o755)
   writeFileSync(join(root, 'config.json'), JSON.stringify({
@@ -52,7 +60,7 @@ test.beforeEach(async () => {
   }))
   append('ever-news', 'nl', fx.agentSetting('ever-news-liaison', 'nl'), fx.userTurn('start', { sessionId: 'nl', cwd: repo('ever-news') }))
   append('ever-admin', 'al', fx.agentSetting('ever-admin-liaison', 'al'), fx.agentName('ever-admin-liaison', 'al'), fx.userTurn('start', { sessionId: 'al', cwd: repo('ever-admin') }))
-  inbox('# Inbox\n\n## Needs the user\n\n- 2026-01-01 First question\n')
+  inbox('# Inbox\n\n## Needs the user\n\n- 2026-01-01 First question\n', new Date('2026-01-01T00:00:00').toISOString())
   await startTower()
 })
 test.afterEach(async () => {
@@ -80,7 +88,7 @@ test('shows messages live, joins both copies, and offers all views', async ({ pa
   expect(await message.locator('.text').textContent()).toBe(text)
 
   inbox('# Inbox\n\n## Needs the user\n\n- 2026-01-01 First question\n- 2026-01-02 Second question\n')
-  await expect(messages.filter({ hasText: 'Second question' })).toContainText('Nora L News to you For you', LIVE)
+  await expect(messages.filter({ hasText: 'Second question' })).toContainText('Sam W News to you For you', LIVE)
   await expect(page.getByRole('button', { name: 'To you (2)' })).toBeVisible()
   inbox('# Inbox\n\n## Needs the user\n\n- [done] 2026-01-01 First question\n- 2026-01-02 Second question\n')
   await expect(page.getByRole('button', { name: 'To you (1)' })).toBeVisible(LIVE)
@@ -94,12 +102,13 @@ test('shows messages live, joins both copies, and offers all views', async ({ pa
   await page.getByLabel('Name').fill('My two')
   await page.getByRole('button', { name: 'Create conversation' }).click()
   await expect(page.getByRole('heading', { name: 'My two' })).toBeVisible()
-  await expect(messages).toHaveCount(4)
+  // Without the notes, which are Sam's.
+  await expect(messages).toHaveCount(1)
   await page.getByRole('button', { name: 'Lanes' }).click()
   await expect(page.locator('.lane')).toHaveCount(2)
   await expect(message.locator('.arrow.right')).toHaveCount(1)
   await page.getByRole('button', { name: 'Windows' }).click()
-  await expect(page.getByRole('region', { name: 'My two' }).getByRole('article')).toHaveCount(4)
+  await expect(page.getByRole('region', { name: 'My two' }).getByRole('article')).toHaveCount(1)
   expect(foreign).toEqual([])
 })
 
@@ -182,6 +191,7 @@ test('follows new messages until scrolled up, and again after "Follow"', async (
 })
 
 test('answers a note, and interrupts two agents only after confirming', async ({ page }) => {
+  setAgents(nora(), robin(), sam())
   await page.goto(`http://localhost:${port}`)
   const panel = page.getByRole('complementary', { name: 'To you' })
   const mine = (text: string) => panel.locator('.note.mine').filter({ hasText: text })
@@ -291,13 +301,12 @@ test('shows what an agent asks in its console, and where to answer', async ({ pa
 })
 
 test('the panel waits at a question until it is answered, then goes to the next one and to the end', async ({ page }) => {
+  // Workers ask the user; liaisons only answer.
+  setAgents(sam(), alex())
   inbox('# Inbox\n')
   const at = (n: number) => new Date(Date.UTC(2026, 0, 3, 10, n)).toISOString()
-  const news = (text: string, n: number) => append('ever-news', 'nl', fx.closing(text, { sessionId: 'nl', cwd: repo('ever-news'), at: at(n) }))
-  const admin = (text: string, n: number) => append('ever-admin', 'al', fx.closing(text, { sessionId: 'al', cwd: repo('ever-admin'), at: at(n) }))
-  // Liaisons only answer, so the user writes to both first.
-  append('ever-news', 'nl', fx.userTurn('Go on', { sessionId: 'nl', cwd: repo('ever-news'), at: at(0) }))
-  append('ever-admin', 'al', fx.userTurn('Go on', { sessionId: 'al', cwd: repo('ever-admin'), at: at(0) }))
+  const news = (text: string, n: number) => append('ever-news', 'nw', fx.closing(text, { sessionId: 'nw', cwd: repo('ever-news'), at: at(n) }))
+  const admin = (text: string, n: number) => append('ever-admin', 'aw', fx.closing(text, { sessionId: 'aw', cwd: repo('ever-admin'), at: at(n) }))
   for (let n = 0; n < 10; n++) admin(`Early info ${n}.`, n)
   news('Which colour?', 10)
   for (let n = 11; n < 20; n++) news(`Info ${n}.`, n)
@@ -306,7 +315,7 @@ test('the panel waits at a question until it is answered, then goes to the next 
   // Ready before the page opens: messages read, and sessions known.
   const isReady = async () => {
     const { items, states } = await (await page.request.get(`http://localhost:${port}/api/state`)).json()
-    return items.some((i: { text: string }) => i.text === 'Info 29.') && states.filter((s: { sessions: string[] }) => s.sessions.length > 0).length === 2
+    return items.some((i: { text: string }) => i.text === 'Info 29.') && states.filter((s: { personId: string; sessions: string[] }) => s.personId.endsWith('-worker') && s.sessions.length > 0).length === 2
   }
   await expect.poll(isReady, { timeout: 7000 }).toBe(true)
   await page.goto(`http://localhost:${port}`)
@@ -374,7 +383,7 @@ test('the panel waits at a question until it is answered, then goes to the next 
   // After the answers above have been read, because they have the real time.
   await expect(panel.locator('.note.mine').last()).toContainText('Read', { timeout: 6000 })
   await page.waitForTimeout(20)
-  append('ever-admin', 'al', fx.closing('Should it be blue?', { sessionId: 'al', cwd: repo('ever-admin'), at: new Date().toISOString() }))
+  append('ever-admin', 'aw', fx.closing('Should it be blue?', { sessionId: 'aw', cwd: repo('ever-admin'), at: new Date().toISOString() }))
   await note('Should it be blue?').getByRole('button', { name: 'Yes' }).click({ timeout: 4000 })
   await expect(panel.locator('.note.mine').last()).toContainText('Yes', { timeout: 4000 })
   await expect(note('Should it be blue?').getByRole('button', { name: 'Yes' })).toHaveCount(0)
@@ -386,7 +395,7 @@ test('the panel waits at a question until it is answered, then goes to the next 
   await mine.getByRole('button', { name: 'Remove it' }).click()
   await expect(mine).toHaveCount(0, { timeout: 4000 })
   await expect(note('Should it be blue?').getByRole('button', { name: 'Yes' })).toBeVisible()
-  await expect.poll(() => readFileSync(join(root, '.claude/projects', repo('ever-admin').replace(/[^a-zA-Z0-9]/g, '-'), 'al.jsonl'), 'utf8'), { timeout: 6000 }).toContain('I have removed this message')
+  await expect.poll(() => readFileSync(join(root, '.claude/projects', repo('ever-admin').replace(/[^a-zA-Z0-9]/g, '-'), 'aw.jsonl'), 'utf8'), { timeout: 6000 }).toContain('I have removed this message')
   await expect(panel.getByText('I have removed this message')).toHaveCount(0)
 })
 

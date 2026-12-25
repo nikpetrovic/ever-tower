@@ -30,6 +30,12 @@ describe('the introduction', () => {
     expect(text).toContain('Nora L News (liaison in ever-news)')
     expect(text.match(/Max W Eversoft/g)).toHaveLength(1)
   })
+  it('tells only a liaison to leave the user alone', () => {
+    const { people } = testConfig
+    const about = (id: string) => introductionFor(people.find((p) => p.id === id)!, people)
+    expect(about('news-liaison')).toContain('Never contact me on your own')
+    expect(about('news-worker')).not.toContain('Never contact me')
+  })
   it('follows the first message to a session, and is not repeated', async () => {
     expect(await send()).toMatch(/^Hi\n\n---\n[\s\S]*You are Nora L News/)
     expect(await send()).toBe('Hi')

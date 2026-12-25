@@ -18,9 +18,11 @@ const feed = (...lines: string[]) => lines.flatMap((l) => parseLine(l).events).f
 const items = () => { joiner.flush(); return joiner.items() }
 const add = (o: Partial<OutgoingRow> = {}) => { store.addOutgoing(row(o)); joiner.outgoingChanged() }
 const set = (...args: Parameters<Store['setOutgoing']>) => { store.setOutgoing(...args); joiner.outgoingChanged() }
-const arrives = (text: string, o: { msgId?: string; min?: number; from?: string; name?: string } = {}) =>
-  fx.received(text, { sessionId: 'nl', cwd: '/x/ever-news', at: at(o.min ?? 1), msgId: o.msgId, from: o.from ?? HELPER, name: o.name ?? 'EverTower' })
+const arrives = (text: string, o: { msgId?: string; min?: number; from?: string; name?: string; session?: string } = {}) =>
+  fx.received(text, { sessionId: o.session ?? 'nl', cwd: '/x/ever-news', at: at(o.min ?? 1), msgId: o.msgId, from: o.from ?? HELPER, name: o.name ?? 'EverTower' })
 const agentWrites = (to: string, text: string, min: number, id = `t${min}`) => fx.sent(to, text, { id, sessionId: 'nl', cwd: '/x/ever-news', at: at(min) })
+/** Only a worker's notes are for the user. */
+const byWorker = () => { feed(fx.userTurn('x', { sessionId: 'nw', cwd: '/x/ever-news' })); joiner.apply({ type: 'inboxTouch', sessionId: 'nw', at: at(0) }) }
 
 beforeEach(() => {
   store = openStore(':memory:', testConfig)
@@ -124,9 +126,10 @@ describe("an agent's direct answer", () => {
 describe('a note you answered', () => {
   const note = { section: 'user' as const, text: 'Pick a colour', date: null, edited: false }
   it.each([['sending', 'done'], ['sent', 'done'], ['failed', 'open'], ['unknown', 'open']] as const)('with a message that is %s is %s', (state, forYou) => {
+    byWorker()
     joiner.applyNote('ever-news', note, at(0), false)
     const [{ id } = { id: '' }] = items()
-    add({ answers: id, at: at(1), state })
+    add({ to: 'news-worker', answers: id, at: at(1), state })
     expect(items().find((i) => i.id === id)).toMatchObject({ forYou })
   })
 })
@@ -134,9 +137,10 @@ describe('a note you answered', () => {
 describe('an answer that went to several people', () => {
   const note = { section: 'user' as const, text: 'Pick a colour', date: null, edited: false }
   const answered = (o: Partial<OutgoingRow>) => {
+    byWorker()
     joiner.applyNote('ever-news', note, at(0), false)
     const { id } = items()[0]!
-    add({ answers: id, at: at(1), ...o })
+    add({ to: 'news-worker', answers: id, at: at(1), ...o })
     return () => items().find((i) => i.id === id)!.forYou
   }
   it('settles the note only when its author gets it', () => {
@@ -145,7 +149,7 @@ describe('an answer that went to several people', () => {
   it('settles the note when it turns out to be read after all', () => {
     const state = answered({ state: 'unknown' })
     expect(state()).toBe('open')
-    feed(arrives('Yes, do it', { msgId: 'm1' }))
+    feed(arrives('Yes, do it', { msgId: 'm1', session: 'nw' }))
     expect(state()).toBe('done')
   })
 })
@@ -213,8 +217,8 @@ describe('an answer of only emoji', () => {
   const joke = () => { add({ text: 'A joke' }); set('r1', { state: 'sent', reason: null, msgId: 'm1' }); feed(arrives('A joke', { msgId: 'm1', min: 1 })) }
   it('is a reaction to the message its session has read last, however it was sent', () => {
     joke()
-    feed(closing('😂', 2), agentWrites(HELPER, '👏', 3))
-    expect(items().slice(1).map((i) => [i.text, i.reactsTo, i.forYou])).toEqual([['😂', 'r1', null], ['👏', 'r1', null]])
+    feed(agentWrites(HELPER, '👏', 2), closing('😂', 3))
+    expect(items().slice(1).map((i) => [i.text, i.reactsTo, i.forYou])).toEqual([['👏', 'r1', null], ['😂', 'r1', null]])
   })
   it('belongs to nothing before the message was read, or after it was removed', () => {
     feed(closing('😂', 0))
