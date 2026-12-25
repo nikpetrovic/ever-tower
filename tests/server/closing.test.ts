@@ -102,3 +102,32 @@ describe('closing replies', () => {
     updated.close()
   })
 })
+
+describe('closing replies of a liaison', () => {
+  const liaison = (min: number) => ({ sessionId: 'nl', cwd: '/x/ever-news', at: at(min) })
+  const replies = () => { joiner.flush(); return joiner.items().filter((i) => i.kind === 'closing').map((i) => [i.to?.type ?? null, i.forYou]) }
+  const fromAgent = (min: number) => fx.received('Is the key free?', { ...liaison(min), msgId: `a${min}`, name: 'ever-admin-liaison' })
+  beforeEach(() => feed(fx.agentSetting('ever-news-liaison', 'nl')))
+
+  it('are not messages to you when another agent wrote first', () => {
+    feed(fromAgent(0), fx.closing('Answered ever-admin.', liaison(1)), fromAgent(2), fx.closing('Which colour?', liaison(3)))
+    expect(replies()).toEqual([[null, null], [null, null]])
+  })
+  it('are messages to you after you wrote, in the console or here', () => {
+    feed(fx.userTurn('Which keys are free?', liaison(0)), fx.closing('Two. Which one?', liaison(1)))
+    expect(replies()).toEqual([['you', 'open']])
+    store = openStore(':memory:', testConfig)
+    joiner = createJoiner(store)
+    store.addOutgoing({ id: 'r1', at: at(0), to: 'news-liaison', text: 'Hi', urgent: false, answers: null, state: 'sent', reason: null, msgId: 'm1' })
+    feed(fx.agentSetting('ever-news-liaison', 'nl'), fx.received('Hi', { ...liaison(0), msgId: 'm1', name: 'EverTower' }), fx.closing('Hello!', liaison(1)))
+    expect(replies()).toEqual([['you', null]])
+  })
+  it('still answer you after asking another agent, but not forever', () => {
+    feed(fx.userTurn('Which keys are free?', liaison(0)), fx.closing('I am asking ever-admin.', liaison(1)), fromAgent(5), fx.closing('Two keys are free.', liaison(6)), fromAgent(90), fx.closing('Answered ever-admin.', liaison(91)))
+    expect(replies()).toEqual([['you', null], ['you', null], [null, null]])
+  })
+  it('do not replace a question you were asked', () => {
+    feed(fx.userTurn('Check the keys', liaison(0)), fx.closing('Which one?', liaison(1)), fromAgent(90), fx.closing('Is that right?', liaison(91)))
+    expect(replies()).toEqual([['you', 'open'], [null, null]])
+  })
+})

@@ -14,7 +14,7 @@ function belongs(item: Item, { members, updates }: Conversation): boolean {
   if (updates === 'only') return false
   if (item.from.type === 'you') return isMember(item.to)
   // Notes for the user always go with their author, so they are never hidden by accident.
-  return isMember(item.from) && (item.to?.type === 'you' || isMember(item.to))
+  return isMember(item.from) && (item.to === null || item.to.type === 'you' || isMember(item.to))
 }
 
 /** The user's own messages have no button of their own, so they are always there. */

@@ -39,7 +39,9 @@ function useIsInSight(items: Item[]) {
 
 function Latest({ item, time, onShow }: { item: Item; time: string; onShow: (id: string) => void }) {
   const from = useParty(item.from)
-  const text = findSecrets(item.text).length > 0 ? 'Click to read it.' : shorten(shortText(item) ?? noteText(item), LENGTH)
+  const shown = shortText(item) ?? noteText(item)
+  // Checked before shortening, which could cut a password so that it is no longer recognised.
+  const text = [item.text, shown].some((t) => findSecrets(t).length > 0) ? 'Click to read it.' : shorten(shown, LENGTH)
   return (
     <button type="button" className="lane-latest" title="Go to this message" onClick={() => onShow(item.id)}>
       <small>Latest here, {time}</small>

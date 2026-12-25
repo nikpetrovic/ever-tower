@@ -63,6 +63,13 @@ describe('closing replies in the panel', () => {
     show([open('Which colour?', { sessionId: 'ab-12' })])
     expect(panel().getByText('claude --resume ab-12')).toBeTruthy()
   })
+  it('stay out of the panel when they are for nobody, but not out of the feed', async () => {
+    show([{ ...open('Answered ever-admin.'), forYou: null, to: null, from: { type: 'person', personId: 'news-liaison' } }])
+    expect(panel().queryByText('Answered ever-admin.')).toBeNull()
+    expect(within(screen.getByRole('main')).getByText('Answered ever-admin.')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Liaisons' }))
+    expect(within(screen.getByRole('main')).getByText('Answered ever-admin.')).toBeTruthy()
+  })
   it('say that an answer wakes the agent', () => {
     const asleep = { sessionId: 'ab-12', name: 'Rain', lastUsed: '2026-01-02T10:00:00.000Z' }
     render(<Tower state={towerState({ items: [open('Which colour?', { sessionId: 'ab-12' })], states: [{ personId: 'news-worker', status: 'offline', sessions: [], consoles: [], asleep }] })} connected reload={async () => {}} />)
