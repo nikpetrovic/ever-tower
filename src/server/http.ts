@@ -87,7 +87,7 @@ function addConversations(app: FastifyInstance, { store }: Deps): void {
   })
 }
 
-const NEEDS_MAN = 'A worker needs a man’s photo'
+const NEEDS_MAN = 'A technical role needs a man’s photo'
 const isFitting = (photo: string, role: string) => PORTRAITS.every((p) => p.photo !== photo || fitsRole(p, role))
 
 function addRoles(app: FastifyInstance, { store }: Deps): void {
