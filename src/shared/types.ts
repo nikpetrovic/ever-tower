@@ -25,6 +25,10 @@ export interface Outgoing {
   urgent: boolean
   /** The item it answers. */
   answers: string | null
+  /** For a message to everyone: who has to reply. */
+  audience?: 'all' | 'affected'
+  /** Only when everyone has to reply. */
+  replied?: boolean
 }
 
 export interface Item {
@@ -52,6 +56,8 @@ export interface Item {
   forYou: 'open' | 'done' | 'replaced' | null
   /** Null unless the user wrote it in EverTower. */
   outgoing: Outgoing | null
+  /** Only on the page: a message to everyone stands for the copies its receivers got. */
+  copies?: Item[]
 }
 
 export interface Conversation {

@@ -20,7 +20,7 @@ const panel = () => within(screen.getByRole('complementary', { name: 'To you' })
 const box = () => panel().getByRole<HTMLTextAreaElement>('combobox', { name: 'Message' })
 const sendButton = () => panel().getByRole<HTMLButtonElement>('button', { name: 'Send' })
 const click = (name: string | RegExp) => userEvent.click(panel().getByRole('button', { name }))
-const options = () => panel().queryAllByRole('option').map((o) => o.getAttribute('aria-label'))
+const options = () => [...panel().queryByRole('listbox', { name: 'People' })?.querySelectorAll('[role="option"]') ?? []].map((o) => o.getAttribute('aria-label'))
 const fetched = vi.fn<typeof fetch>()
 const body = (n = 0) => JSON.parse(String(fetched.mock.calls[n]![1]!.body))
 
@@ -31,7 +31,7 @@ describe('tagging', () => {
   it('offers everyone after "@", with keyboard and mouse', async () => {
     show()
     await userEvent.type(box(), '@')
-    expect(options()).toEqual(testConfig.people.map((p) => p.name))
+    expect(options()).toEqual([...testConfig.people.map((p) => p.name), 'all'])
     await userEvent.keyboard('l')
     expect(options()).toEqual(['Robin L Admin', 'Nora L News'])
     await userEvent.keyboard('{ArrowDown}{Enter}')
@@ -83,15 +83,6 @@ describe('the Enter key', () => {
     fireEvent.keyDown(box(), { key: 'Enter', keyCode: 229 })
     expect(fetched).not.toHaveBeenCalled()
   })
-  it('says what is missing when nobody is chosen', async () => {
-    show()
-    await userEvent.type(box(), 'hello{Enter}')
-    expect(fetched).not.toHaveBeenCalled()
-    expect(box().value).toBe('hello')
-    expect(panel().getByText('Type @ to choose who gets it.')).toBeTruthy()
-    await userEvent.type(box(), ' @nora{Enter}')
-    expect(panel().queryByText('Type @ to choose who gets it.')).toBeNull()
-  })
   it('never confirms sending a password; only the button does', async () => {
     show()
     await userEvent.type(box(), '@nora{Enter}password: abc12345678{Enter}{Enter}')
@@ -106,12 +97,11 @@ describe('sending', () => {
     show()
     expect(sendButton().disabled).toBe(true)
     await userEvent.type(box(), 'Hello')
-    expect(sendButton().disabled).toBe(true)
     await userEvent.type(box(), ' @nora{Enter} and @robin{Enter}')
     await click('Send')
     expect(fetched.mock.calls[0]![0]).toBe('/api/messages')
     expect(body()).toEqual({
-      id: expect.stringMatching(/^[0-9a-f-]{36}$/), text: 'Hello @Nora L News  and @Robin L Admin ', urgent: false, answers: null,
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/), text: 'Hello @Nora L News  and @Robin L Admin ', urgent: false, answers: null, audience: null,
       to: [{ personId: 'admin-liaison', session: 'ever-admin-liaison' }, { personId: 'news-liaison', session: 'ever-news-liaison' }],
     })
     expect(box().value).toBe('')
@@ -141,7 +131,8 @@ describe('sending', () => {
     await click('Answer')
     expect(box().value).toBe('> Pick a colour.\n\nBlue')
     await click('Don’t answer Nora L News')
-    expect(sendButton().disabled).toBe(true)
+    expect(box().value).toBe('Blue')
+    expect(panel().getByText(/^To everyone/)).toBeTruthy()
   })
   it('does not send to someone who is not running, and says so', async () => {
     show()
@@ -239,6 +230,53 @@ describe('sending', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'Open profile of Nora L News' })[0]!)
     await userEvent.click(within(screen.getByRole('complementary', { name: 'Profile of Nora L News' })).getByRole('button', { name: 'Close' }))
     expect(box().value).toBe('half')
+  })
+})
+
+describe('writing to everyone', () => {
+  const everyone = [{ personId: 'admin-liaison', session: 'ever-admin-liaison' }, { personId: 'news-liaison', session: 'ever-news-liaison' }, { personId: 'news-worker', session: 'Fix rain' }]
+  const now = states.map((s) => (s.personId === 'news-worker' ? { ...s, consoles: [{ name: 'Build widgets', status: 'idle' as const, attachId: null }, { name: 'Fix rain', status: 'working' as const, attachId: null }] } : s))
+  it('happens without a tag: only those affected reply', async () => {
+    render(tower([], now))
+    await userEvent.type(box(), 'The API moves.')
+    expect(panel().getByText('To everyone running (3). Only agents affected by it reply.')).toBeTruthy()
+    expect(panel().getByText('Not running: Alex W Admin')).toBeTruthy()
+    await userEvent.keyboard('{Enter}')
+    expect(body()).toMatchObject({ text: 'The API moves.', audience: 'affected', to: everyone })
+  })
+  it('with @all asks everyone for a reply', async () => {
+    render(tower([], now))
+    await userEvent.type(box(), '@all what are you doing?')
+    expect(panel().getByText('To everyone running (3). Everyone has to reply.')).toBeTruthy()
+    await userEvent.keyboard('{Enter}')
+    expect(body()).toMatchObject({ text: '@all what are you doing?', audience: 'all', to: everyone })
+  })
+  it('never happens because of a mistyped name', async () => {
+    show()
+    await userEvent.type(box(), '@n')
+    expect(panel().queryByText(/nobody here|To everyone/)).toBeNull()
+    await userEvent.type(box(), 'roa stop{Enter}')
+    expect(fetched).not.toHaveBeenCalled()
+    expect(panel().getByText('“@nroa” is nobody here. Choose a name, or type @all.')).toBeTruthy()
+    expect(sendButton().disabled).toBe(true)
+  })
+  it('says when nobody is running', async () => {
+    render(tower([], states.map((s) => ({ ...s, sessions: [] }))))
+    await userEvent.type(box(), 'hello{Enter}')
+    expect(fetched).not.toHaveBeenCalled()
+    expect(panel().getByText('No agent is running.')).toBeTruthy()
+  })
+  it('is one message, which says who has read it and whose reply is missing', async () => {
+    const copy = (to: string, o = {}) => ({ ...reply(to, '@all Hello', { audience: 'all', state: 'read', ...o }), id: `a:${to}`, at: new Date().toISOString() })
+    show(copy('admin-liaison', { replied: true }), copy('news-liaison', { replied: false }), copy('news-worker', { state: 'failed', reason: 'It is closed.' }))
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    const note = panel().getByRole('log').textContent
+    expect(note).toContain('You to everyone')
+    expect(note).toContain('Read by 2 of 3')
+    expect(note).toContain('No reply yet: Nora L News')
+    expect(note).toContain('Not sent to Sam W News. It is closed.')
+    await click('Write again')
+    expect(box().value).toBe('@Sam W News Hello')
   })
 })
 

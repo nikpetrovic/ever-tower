@@ -32,7 +32,7 @@ export function Who({ item }: { item: Item }) {
     <div className="who">
       <b className="from">{from.name}</b>
       {item.kind === 'update' && <span className="to"> about their work</span>}
-      {item.to && <span className="to">{` to ${item.to.type === 'you' ? 'you' : to.name}`}</span>}{' '}
+      {item.to && <span className="to">{` to ${item.copies ? 'everyone' : item.to.type === 'you' ? 'you' : to.name}`}</span>}{' '}
       <Labels item={item} /> <DeliveryTag item={item} />
     </div>
   )

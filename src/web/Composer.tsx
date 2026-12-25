@@ -1,8 +1,9 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { findSecrets } from '../shared/mask.ts'
-import type { Item } from '../shared/types.ts'
-import { EMPTY_DRAFT, hasContent, receiversOf, withoutAnswer } from './draft.ts'
+import { findTag, matchPeople } from '../shared/tags.ts'
+import type { Item, Person } from '../shared/types.ts'
+import { audienceOf, EMPTY_DRAFT, hasContent, receiversOf, strangerIn, withoutAnswer } from './draft.ts'
 import type { Draft, DraftReceiver } from './draft.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { DirectoryContext } from './people.tsx'
@@ -25,16 +26,27 @@ function Receiver({ receiver, draft, onDraft }: Props & { receiver: DraftReceive
   )
 }
 
+/** Says that a message goes to everyone, and what that means. */
+function Everyone({ audience, receivers, people }: { audience: 'all' | 'affected'; receivers: DraftReceiver[]; people: Person[] }) {
+  const absent = people.filter((p) => !receivers.some((r) => r.person.id === p.id))
+  if (receivers.length === 0) return <p className="error" role="status">No agent is running.</p>
+  return (
+    <div className="everyone" role="status">
+      <p>{`To everyone running (${receivers.length}). ${audience === 'all' ? 'Everyone has to reply.' : 'Only agents affected by it reply.'}`}</p>
+      {absent.length > 0 && <p className="role">Not running: {absent.map((p) => p.name).join(', ')}</p>}
+    </div>
+  )
+}
+
 /** Where the user writes to the agents. Nothing is sent before Enter or the button is pressed. */
 export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
   const { people, states } = useContext(DirectoryContext)
   const box = useRef<HTMLTextAreaElement>(null)
   const answered = useRef(draft.answers)
-  const { busy, error, send, clearError } = useSend(draft, onDraft)
+  const { busy, error, send, clearError } = useSend(draft, people, onDraft)
   const latest = useRef(draft)
   latest.current = draft
   const [warnsOfSecret, setWarnsOfSecret] = useState(false)
-  const [needsReceiver, setNeedsReceiver] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
   useLayoutEffect(() => {
@@ -47,11 +59,16 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
 
   const question = draft.answers && feed.find((i) => i.id === draft.answers?.itemId)
   const receivers = receiversOf(draft, people, states)
+  const audience = audienceOf(draft, people)
+  // Not while a name is still being typed.
+  const typed = findTag(draft.text, draft.text.length)
+  const stranger = typed && matchPeople(people, typed.query).length > 0 ? null : strangerIn(draft, people)
+  // For everyone, only those with something to choose are listed.
+  const listed = audience ? receivers.filter((r) => r.sessions.length > 1 || r.closed) : receivers
   // Who gets an urgent message is decided in its own dialog.
   const isReady = hasContent(draft) && !busy && (draft.urgent || (receivers.length > 0 && receivers.every((r) => r.session !== null)))
   const change = (next: Draft) => {
     setWarnsOfSecret(false)
-    setNeedsReceiver(false)
     onDraft(next)
   }
   const sendTo = async (chosen: DraftReceiver[]) => {
@@ -72,17 +89,17 @@ export function Composer({ draft, onDraft, feed }: Props & { feed: Item[] }) {
     if (e.detail <= 1) submit()
   }
   const onEnter = () => {
-    if (hasContent(draft) && !draft.urgent && receivers.length === 0) setNeedsReceiver(true)
     // Only the button answers the question about a password, so that pressing Enter twice doesn't.
-    else if (isReady && !warnsOfSecret) submit()
+    if (isReady && !warnsOfSecret) submit()
   }
   const label = draft.urgent ? 'Send…' : busy ? 'Sending…' : warnsOfSecret ? 'Send anyway' : 'Send'
   return (
     <form className="composer" aria-label="Write to the agents" onSubmit={(e) => e.preventDefault()}>
-      {receivers.length > 0 && <ul className="receivers" aria-label="Receivers">{receivers.map((r) => <Receiver key={r.person.id} receiver={r} draft={draft} onDraft={change} />)}</ul>}
+      {audience && <Everyone audience={audience} receivers={receivers} people={people} />}
+      {listed.length > 0 && <ul className="receivers" aria-label="Receivers">{listed.map((r) => <Receiver key={r.person.id} receiver={r} draft={draft} onDraft={change} />)}</ul>}
       {question && <AnswerPlaceHint item={question} />}
       <TagBox box={box} text={draft.text} people={people} onChange={(text) => change({ ...draft, text })} onEnter={onEnter} />
-      {needsReceiver && <p className="error" role="status">Type @ to choose who gets it.</p>}
+      {stranger && !draft.urgent && <p className="error" role="status">“{stranger}” is nobody here. Choose a name, or type @all.</p>}
       {warnsOfSecret && <p className="error">This looks like it contains a password or key. The agent will see it.</p>}
       {error && !confirming && <p className="error" role="alert">{error}</p>}
       <div className="actions">

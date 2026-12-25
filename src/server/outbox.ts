@@ -1,12 +1,13 @@
 import type { PersonState } from '../shared/types.ts'
 import type { Courier, SendOutcome } from './courier.ts'
-import { sentText } from './join.ts'
+import { sentText } from '../shared/broadcast.ts'
+import type { Outgoing } from '../shared/types.ts'
 import type { PiLink } from './piLink.ts'
 import type { OutgoingRow, Store } from './store.ts'
 
 export interface Receiver { personId: string; /** Name of the session that gets the message. */ session: string }
 /** `id` is made by the page, so that a repeated request can't send the message again. */
-export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null }
+export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null }
 
 interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; states: () => PersonState[]; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
@@ -48,10 +49,10 @@ export function createOutbox({ store, courier, pi, states, onChange }: Deps) {
   }
   return {
     /** Throws at once when a receiver can't be reached; nothing is sent then. Otherwise ends when every result is known. */
-    send({ id, to, text, urgent, answers }: NewMessage): Promise<void> {
+    send({ id, to, text, urgent, answers, audience }: NewMessage): Promise<void> {
       const at = new Date().toISOString()
       const planned = to.map((receiver) => ({
-        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, text, urgent, answers, state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
+        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, text, urgent, answers, ...(audience && { audience }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
       }))
       const isNew = planned.filter(({ row }) => !store.hasOutgoing(row.id))
       isNew.forEach(({ receiver }) => checkReceiver(receiver))

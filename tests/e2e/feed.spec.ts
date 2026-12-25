@@ -241,6 +241,24 @@ test('shows what an agent asks in its console, and where to answer', async ({ pa
   await expect(note).not.toContainText('Answer in the console')
 })
 
+test('writes to everyone at once, as one message', async ({ page }) => {
+  await page.goto(`http://localhost:${port}`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  await expect(page.locator('.sidebar .dot.working')).toHaveCount(1, { timeout: 7000 })
+  await panel.getByRole('combobox', { name: 'Message' }).fill('@all what are you doing?')
+  await expect(panel).toContainText('To everyone running (2). Everyone has to reply.')
+  await page.keyboard.press('Enter')
+  const mine = panel.locator('.note.mine')
+  await expect(mine).toContainText('Read by 2 of 2', { timeout: 6000 })
+  await expect(mine).toContainText('No reply yet: Robin L Admin, Nora L News')
+  await expect(mine).toHaveCount(1)
+  append('ever-news', 'nl', fx.closing('Working on the map.', { sessionId: 'nl', cwd: repo('ever-news'), at: new Date(Date.now() + 1000).toISOString() }))
+  await expect(mine).toContainText('No reply yet: Robin L Admin', LIVE)
+  await expect(mine).not.toContainText('Nora L News')
+  await page.getByRole('button', { name: 'Lanes' }).click()
+  await expect(page.locator('.hop.mine')).toHaveCount(1)
+})
+
 test('shows an agent that works in pi, and passes an answer on to it', async ({ page }) => {
   await stopTower()
   const dir = join(root, '.pi/agent/sessions', piFolderName(root))

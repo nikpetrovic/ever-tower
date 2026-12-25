@@ -1,4 +1,4 @@
-import type { Conversation, TowerState } from '../shared/types.ts'
+import type { Conversation, Outgoing, TowerState } from '../shared/types.ts'
 
 async function check(response: Response): Promise<Response> {
   if (response.ok) return response
@@ -21,7 +21,7 @@ export async function sendPhoto(personId: string, file: File): Promise<void> {
   await check(await fetch(`/api/people/${personId}/photo`, { method: 'PUT', headers: { 'content-type': file.type }, body: file }))
 }
 
-export interface OutgoingMessage { id: string; to: { personId: string; session: string }[]; text: string; urgent: boolean; answers: string | null }
+export interface OutgoingMessage { id: string; to: { personId: string; session: string }[]; text: string; urgent: boolean; answers: string | null; audience: Outgoing['audience'] | null }
 
 export async function sendMessage(message: OutgoingMessage): Promise<void> {
   const response = await fetch('/api/messages', json('POST', message)).catch(() => {

@@ -13,6 +13,11 @@ const everyone = testConfig.people
 const names = (p: { shown: { id: string }[]; rest: { id: string }[]; others: boolean }) => [p.shown.map((x) => x.id), p.rest.map((x) => x.id), p.others]
 
 describe('laneSpan', () => {
+  it('covers everyone who got a message to everyone', () => {
+    const copies = ['admin-liaison', 'news-worker', 'max'].map((to) => item({ from: { type: 'you' }, to }))
+    expect(laneSpan({ ...copies[0]!, copies }, all)).toEqual({ from: 1, to: 3, arrow: null })
+    expect(hasLane({ ...copies[2]!, copies: [copies[2]!] }, all)).toBe(false)
+  })
   const all = { ids: everyone.map((p) => p.id), others: false }
   const two = { ids: ['admin-liaison', 'news-liaison'], others: true }
   it('covers the lanes between sender and recipient', () => {

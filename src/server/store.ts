@@ -32,7 +32,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS touches (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE TABLE IF NOT EXISTS closings (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS typed (session TEXT, at TEXT, PRIMARY KEY (session, at));
-  CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT);
+  CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT);
   CREATE TABLE IF NOT EXISTS positions (file TEXT PRIMARY KEY, offset INTEGER, inode INTEGER);
   CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
   CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT);
@@ -68,6 +68,7 @@ export function openStore(file: string, config: Config) {
   // An older version has skipped the closing replies: read all transcripts again. Facts that are already saved stay as they are.
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
+  if (!db.prepare('PRAGMA table_info(outgoing)').all().some((c) => c.name === 'audience')) db.exec('ALTER TABLE outgoing ADD COLUMN audience TEXT')
   if (readAgain) db.exec('DELETE FROM positions')
 
   const statements = new Map<string, ReturnType<DatabaseSync['prepare']>>()
@@ -113,19 +114,19 @@ export function openStore(file: string, config: Config) {
         touches: all<TouchRow>('SELECT session AS sessionId, at FROM touches'),
         closings: all<ClosingRow>('SELECT id AS recordId, session AS sessionId, at, text FROM closings ORDER BY at'),
         typed: all<TouchRow>('SELECT session AS sessionId, at FROM typed'),
-        outgoing: all<Omit<OutgoingRow, 'urgent'> & { urgent: number }>('SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId FROM outgoing ORDER BY at, rowid')
-          .map((o) => ({ ...o, urgent: o.urgent === 1 })),
+        outgoing: all<Omit<OutgoingRow, 'urgent' | 'audience'> & { urgent: number; audience: 'all' | 'affected' | null }>('SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId, audience FROM outgoing ORDER BY at, rowid')
+          .map(({ audience, ...o }) => ({ ...o, urgent: o.urgent === 1, ...(audience && { audience }) })),
       }
     },
 
     // The user's own messages
     /** False when a message with this id exists already. */
-    addOutgoing: (o: OutgoingRow) => run('INSERT OR IGNORE INTO outgoing VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId),
+    addOutgoing: (o: OutgoingRow) => run('INSERT OR IGNORE INTO outgoing VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId, o.audience ?? null),
     hasOutgoing: (id: string) => get('SELECT 1 FROM outgoing WHERE id = ?', id) !== undefined,
     /** Messages to a person that may have been sent, but aren't in a session file yet. */
-    unreadOutgoing: (person: string) => all<Pick<OutgoingRow, 'id' | 'text'> & { urgent: number }>(`SELECT id, text, urgent FROM outgoing
+    unreadOutgoing: (person: string) => all<Pick<OutgoingRow, 'id' | 'text' | 'answers'> & { urgent: number; audience: 'all' | 'affected' | null }>(`SELECT id, text, urgent, answers, audience FROM outgoing
       WHERE person = ? AND state != 'failed' AND id NOT IN (SELECT msg_id FROM receipts WHERE msg_id IS NOT NULL) ORDER BY at, rowid`, person)
-      .map((o) => ({ ...o, urgent: o.urgent === 1 })),
+      .map(({ audience, ...o }) => ({ ...o, urgent: o.urgent === 1, ...(audience && { audience }) })),
     setOutgoing: (id: string, o: Pick<OutgoingRow, 'state' | 'reason' | 'msgId'>) => run('UPDATE outgoing SET state = ?, reason = ?, msg_id = ? WHERE id = ?', o.state, o.reason, o.msgId, id),
     /** For the start: whatever was being sent when EverTower stopped has an unknown end. */
     forgetSending: () => run("UPDATE outgoing SET state = 'unknown', reason = 'EverTower was stopped while sending. The message may or may not have been sent.' WHERE state = 'sending'"),

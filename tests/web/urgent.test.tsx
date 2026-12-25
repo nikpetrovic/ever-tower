@@ -68,6 +68,14 @@ describe('urgent messages', () => {
     await userEvent.click(agent('Nora'))
     expect(interrupt().disabled).toBe(false)
   })
+  it('tick everyone running with @all', async () => {
+    show()
+    await write('@all stop')
+    expect([agent('Alex').checked, agent('Nora').checked, agent('Sam').checked]).toEqual([true, true, true])
+    await userEvent.selectOptions(dialog().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
+    await userEvent.click(interrupt())
+    expect(JSON.parse(String(fetched.mock.calls[0]![1]!.body))).toMatchObject({ urgent: true, audience: 'all' })
+  })
   it('ask which session when a person has two', async () => {
     show()
     await write('stop')

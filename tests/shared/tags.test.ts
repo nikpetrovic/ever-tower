@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findTag, insertTag, matchPeople, quoteOf, taggedPeople } from '../../src/shared/tags.ts'
+import { findTag, insertTag, matchPeople, quoteOf, tagsEveryone, taggedPeople, unknownTag } from '../../src/shared/tags.ts'
 import { testConfig } from '../config.ts'
 import { noteToYou } from '../items.ts'
 
@@ -34,6 +34,14 @@ describe('tags', () => {
   it('knows who is tagged, and forgets a tag that was changed', () => {
     expect(ids(taggedPeople('@Nora L News, ask @Sam W News.', people))).toEqual(['news-liaison', 'news-worker'])
     expect(taggedPeople('@Nora L Newsroom, @Sam W, me@Nora L News', people)).toEqual([])
+  })
+  it('knows when everyone is tagged', () => {
+    expect(['@all hi', 'hi @All.', '(@all)'].map(tagsEveryone)).toEqual([true, true, true])
+    expect(['@allen', 'a@all', 'all'].map(tagsEveryone)).toEqual([false, false, false])
+  })
+  it('finds a tag that is nobody', () => {
+    expect(unknownTag('Hi @nroa, look', people)).toBe('@nroa')
+    expect(unknownTag('Hi @Nora L News and @all, me@example.com', people)).toBeNull()
   })
   it('prefers the longer of two names that begin alike', () => {
     const alike = [{ ...people[0]!, name: 'Sam' }, { ...people[1]!, name: 'Sam W News' }]

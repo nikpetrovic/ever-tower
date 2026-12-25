@@ -1,3 +1,4 @@
+import { gather } from '../shared/broadcast.ts'
 import { selectItems } from '../shared/select.ts'
 import type { Filters } from '../shared/select.ts'
 import type { Conversation, Item, Person } from '../shared/types.ts'
@@ -19,7 +20,7 @@ export function WindowsView({ conversations, people, items, filters, filterKey, 
             <h2>{c.name}</h2>
             {people.filter((p) => c.members.includes(p.id)).map((p) => <PersonButton key={p.id} person={p} size={28} />)}
           </header>
-          <MessageList key={filterKey} items={selectItems(items, c, filters)} render={(item) => <Message item={item} repos={repos} />} />
+          <MessageList key={filterKey} items={gather(selectItems(items, c, filters))} render={(item) => <Message item={item} repos={repos} />} />
         </section>
       ))}
     </div>
