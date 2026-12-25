@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Item } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
-import { item, noteToYou, reply, towerState } from '../items.ts'
+import { closing, item, noteToYou, reply, towerState } from '../items.ts'
 
 const long = `Which colour? ${'word '.repeat(60)}`
 const note = (text: string, forYou: Item['forYou'], from = 'news-liaison'): Item => ({ ...noteToYou(from, text), forYou })
@@ -146,5 +146,78 @@ describe('to you', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Everything' })).toBeTruthy()
     expect(document.querySelector('.target')!.textContent).toContain('Open one')
     expect(screen.getByRole('button', { name: /^Follow/ })).toBeTruthy()
+  })
+})
+
+describe('a panel with open questions', () => {
+  const states = [{ personId: 'news-liaison', status: 'idle' as const, sessions: ['L'], consoles: [{ name: 'L', status: 'idle' as const, attachId: null }] }]
+  const at = (minute: number) => new Date(Date.UTC(2026, 0, 2, 10, minute)).toISOString()
+  const question = (n: number, forYou: Item['forYou'] = 'open'): Item => ({ ...noteToYou('news-liaison', `Question ${n}`), id: `q${n}`, at: at(n), forYou })
+  const info = (n: number): Item => ({ ...closing('news-worker', `Info ${n}`), id: `n${n}`, at: at(n) })
+  const answer = (to: string, n: number): Item => ({ ...reply('news-liaison', 'Yes', { answers: to }), id: `r${n}`, at: at(n) })
+  const tower = (items: Item[]) => <Tower state={towerState({ items, states })} connected reload={async () => {}} />
+  const log = () => panel().getByRole('log', { name: 'Messages for you' })
+  /** Every message is 100 high, and 200 fit in the panel. */
+  const fake = (name: string, get: (this: HTMLElement) => number) => vi.spyOn(HTMLElement.prototype, name as 'offsetTop', 'get').mockImplementation(get)
+  const all = (e: HTMLElement) => [...e.closest('[role="log"]')?.querySelectorAll('[data-id]') ?? []]
+  beforeEach(() => {
+    fake('offsetTop', function () { return all(this).indexOf(this) * 100 })
+    for (const [name, get] of [['clientHeight', () => 200], ['scrollHeight', function (this: HTMLElement) { return all(this).length * 100 }]] as const) {
+      vi.spyOn(Element.prototype, name, 'get').mockImplementation(get as () => number)
+    }
+  })
+  afterEach(() => { vi.restoreAllMocks() })
+  const position = () => log().scrollTop
+
+  it('opens at the first one, and says how many messages are below', () => {
+    render(tower([info(0), info(1), question(2), info(3), info(4), info(5)]))
+    expect(position()).toBe(200)
+    expect(panel().getByRole('button', { name: '↓ 2 more below' })).toBeTruthy()
+  })
+  it('stays there when messages arrive, also after looking at the end', async () => {
+    const items = [info(0), question(1), info(2), info(3)]
+    const { rerender } = render(tower(items))
+    rerender(tower([...items, info(4), question(5)]))
+    expect(position()).toBe(100)
+    await userEvent.click(panel().getByRole('button', { name: '↓ 3 more below' }))
+    expect(position()).toBe(600)
+    log().scrollTop = 400
+    fireEvent.scroll(log())
+    expect(panel().queryByRole('button', { name: /below/ })).toBeNull()
+    rerender(tower([...items, info(4), question(5), info(6)]))
+    expect(position()).toBe(400)
+    expect(panel().getByRole('button', { name: '↓ 1 more below' })).toBeTruthy()
+  })
+  it('goes to the next one after an answer, and to the end after the last', () => {
+    const { rerender } = render(tower([question(0), info(1), question(2), info(3), info(4)]))
+    expect(position()).toBe(0)
+    // Finished notes move to the top of the panel, out of the list.
+    rerender(tower([question(0, 'done'), info(1), question(2), info(3), info(4), answer('q0', 5)]))
+    expect(position()).toBe(100)
+    rerender(tower([question(0, 'done'), info(1), question(2, 'done'), info(3), info(4), answer('q0', 5), answer('q2', 6)]))
+    expect(position()).toBe(500)
+    rerender(tower([info(1), info(3), info(4), info(7), info(8), info(9), info(10)]))
+    expect(position()).toBe(700)
+  })
+  it('moves on when an answer still needs the console, and goes back to earlier ones', () => {
+    const items = [question(0), info(1), question(2), info(3)]
+    const { rerender } = render(tower(items))
+    rerender(tower([...items, answer('q2', 4)]))
+    expect(position()).toBe(0)
+    rerender(tower([...items, answer('q2', 4), answer('q0', 5)]))
+    expect(position()).toBe(200)
+  })
+  it('stops at a question that arrives while following', () => {
+    const items = [info(0), info(1), info(2)]
+    const { rerender } = render(tower(items))
+    expect(position()).toBe(300)
+    rerender(tower([...items, question(3), info(4), info(5), info(6)]))
+    expect(position()).toBe(300)
+  })
+  it('is not held by a question whose session is closed', () => {
+    const { rerender } = render(tower([{ ...question(0), from: { type: 'person', personId: 'admin-liaison' } }, info(1), info(2)]))
+    expect(position()).toBe(300)
+    rerender(tower([{ ...question(0), from: { type: 'person', personId: 'admin-liaison' } }, info(1), info(2), info(3)]))
+    expect(position()).toBe(400)
   })
 })
