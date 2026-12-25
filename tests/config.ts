@@ -13,3 +13,10 @@ export const testConfig: Config = {
     { id: 'news-worker', repo: 'ever-news', role: 'worker', name: 'Sam W News', photo: '/faces/sam.jpg' },
   ],
 }
+
+/** With an agent that works in pi, in the folder above the repos. */
+export const piConfig: Config = {
+  ...testConfig,
+  pi: { dir: '/x/.pi', linkDir: '/x/link', people: [{ path: '/x', person: 'max' }] },
+  people: [...testConfig.people, { id: 'max', repo: 'eversoft', role: 'worker', name: 'Max W Eversoft', photo: '/faces/max.jpg', tool: 'pi' }],
+}

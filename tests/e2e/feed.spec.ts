@@ -6,8 +6,10 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { testConfig } from '../config.ts'
+import { piConfig, testConfig } from '../config.ts'
 import * as fx from '../fixtures.ts'
+import { answer, header } from '../piFixtures.ts'
+import { piFolderName } from '../../src/server/pi.ts'
 
 const LIVE = { timeout: 2000 }
 let root: string, port: number, tower: ChildProcess
@@ -237,4 +239,39 @@ test('shows what an agent asks in its console, and where to answer', async ({ pa
   append('ever-news', 'nl', fx.userTurn('Yes', { ...news, at: '2026-01-02T10:05:00.000Z' }))
   await expect(note).toContainText('Answered', LIVE)
   await expect(note).not.toContainText('Answer in the console')
+})
+
+test('shows an agent that works in pi, and passes an answer on to it', async ({ page }) => {
+  await stopTower()
+  const dir = join(root, '.pi/agent/sessions', piFolderName(root))
+  const file = join(dir, '2026-01-02T10-00-00-000Z_p1.jsonl')
+  const linkDir = join(root, 'link')
+  mkdirSync(dir, { recursive: true })
+  appendFileSync(file, `${header('p1', { cwd: root })}\n${answer('The logo is ready.\n\nShould I merge it?')}\n`)
+  writeFileSync(join(root, 'config.json'), JSON.stringify({
+    ...piConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: piConfig.repos.map((r) => ({ ...r, path: repo(r.name) })),
+    pi: { dir: join(root, '.pi'), linkDir, people: [{ path: root, person: 'max' }] },
+  }))
+  await startTower()
+  await page.goto(`http://localhost:${port}`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  const note = panel.locator('.note', { hasText: 'Should I merge it?' }).first()
+  await expect(note).toContainText('Its session is closed.')
+
+  const pi = spawn(process.execPath, ['tests/e2e/fakePi.ts', file, root, 'p1'], { env: { ...process.env, EVER_TOWER_PI_DIR: linkDir }, stdio: 'inherit' })
+  try {
+    await expect(note).toContainText('You can answer here', { timeout: 6000 })
+    await page.getByRole('button', { name: 'Lanes' }).click()
+    const lane = page.locator('.lane', { hasText: 'Max W Eversoft' })
+    await expect(lane).toContainText('Idle')
+    await expect(lane).toContainText('Fix the logo')
+    await note.getByRole('button', { name: 'Answer' }).click()
+    await page.keyboard.type('Yes')
+    await page.keyboard.press('Enter')
+    await expect(note).toContainText('Answered', { timeout: 4000 })
+    await expect(lane).toContainText('Working', { timeout: 4000 })
+    await expect(panel).toContainText('Merged. Anything else?', { timeout: 6000 })
+  } finally {
+    pi.kill()
+  }
 })

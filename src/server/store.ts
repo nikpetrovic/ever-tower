@@ -122,6 +122,10 @@ export function openStore(file: string, config: Config) {
     /** False when a message with this id exists already. */
     addOutgoing: (o: OutgoingRow) => run('INSERT OR IGNORE INTO outgoing VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId),
     hasOutgoing: (id: string) => get('SELECT 1 FROM outgoing WHERE id = ?', id) !== undefined,
+    /** Messages to a person that may have been sent, but aren't in a session file yet. */
+    unreadOutgoing: (person: string) => all<Pick<OutgoingRow, 'id' | 'text'> & { urgent: number }>(`SELECT id, text, urgent FROM outgoing
+      WHERE person = ? AND state != 'failed' AND id NOT IN (SELECT msg_id FROM receipts WHERE msg_id IS NOT NULL) ORDER BY at, rowid`, person)
+      .map((o) => ({ ...o, urgent: o.urgent === 1 })),
     setOutgoing: (id: string, o: Pick<OutgoingRow, 'state' | 'reason' | 'msgId'>) => run('UPDATE outgoing SET state = ?, reason = ?, msg_id = ? WHERE id = ?', o.state, o.reason, o.msgId, id),
     /** For the start: whatever was being sent when EverTower stopped has an unknown end. */
     forgetSending: () => run("UPDATE outgoing SET state = 'unknown', reason = 'EverTower was stopped while sending. The message may or may not have been sent.' WHERE state = 'sending'"),

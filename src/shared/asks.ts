@@ -1,4 +1,4 @@
-import type { Console, Item, PersonState } from './types.ts'
+import type { Console, Item, Person, PersonState } from './types.ts'
 
 const segmenter = new Intl.Segmenter('en', { granularity: 'sentence' })
 
@@ -58,8 +58,8 @@ function approvalsIn(ask: string, context: string): string[] {
 /** Whether a closing reply asks for something that only an answer in the console can approve. */
 export const needsApproval = (text: string): boolean => asksOf(text).some((a) => approvalsIn(a, lastPart(text)).length > 0)
 
-/** Where the user can answer an open message. Null when nothing is open. */
-export function placeOf(item: Item, state: PersonState | undefined): AnswerPlace | null {
+/** Where the user can answer an open message. Null when nothing is open. pi takes a message from EverTower as typed by the user, so it can approve too. */
+export function placeOf(item: Item, state: PersonState | undefined, tool?: Person['tool']): AnswerPlace | null {
   if (item.forYou !== 'open') return null
   const consoles = state?.consoles ?? []
   // Any session of its author can read the answer to a note.
@@ -71,7 +71,7 @@ export function placeOf(item: Item, state: PersonState | undefined): AnswerPlace
   const context = item.kind === 'closing' ? lastPart(item.text) : item.text
   const questions = questionsIn(context)
   const asks = questions.length > 0 ? questions : [item.text]
-  const approvals = asks.map((a) => approvalsIn(a, context))
+  const approvals = asks.map((a) => (tool === 'pi' ? [] : approvalsIn(a, context)))
   const actions = [...new Set(approvals.flat())]
   const needsConsole = asks.map((a, i) => approvals[i]!.length > 0 || ELSEWHERE.test(a))
   if (!needsConsole.includes(true)) return result('here', null)

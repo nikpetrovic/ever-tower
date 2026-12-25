@@ -36,6 +36,15 @@ describe('config', () => {
   it('needs a worker and a liaison for every repo', () => {
     expect(() => loadConfig(configFile({ ...valid, people: [people[0]] }))).toThrow(/ever-admin.*liaison/)
   })
+  it('knows people who work in pi, without a repo of their own', () => {
+    const max = { id: 'max', repo: 'eversoft', role: 'worker', name: 'M', photo: '/m.jpg' }
+    const pi = { dir: '~/.pi', linkDir: '~/.ever-tower/pi', people: [{ path: '..', person: 'max' }] }
+    const file = configFile({ ...valid, people: [...people, max], pi })
+    const c = loadConfig(file)
+    expect(c.pi).toEqual({ dir: join(homedir(), '.pi'), linkDir: join(homedir(), '.ever-tower/pi'), people: [{ path: join(file, '../..'), person: 'max' }] })
+    expect(c.people.map((p) => p.tool)).toEqual([undefined, undefined, 'pi'])
+    expect(() => loadConfig(configFile({ ...valid, pi }))).toThrow(/max/)
+  })
   it('maps folders to repos without mixing up similar names', () => {
     const c = { ...loadConfig(configFile(valid)), repos: [{ name: 'ever-admin', path: '/x/ever-admin', liaisonAgent: 'l' }] }
     expect(repoForPath(c, '/x/ever-admin')?.name).toBe('ever-admin')

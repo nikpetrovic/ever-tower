@@ -1,11 +1,13 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { PersonState, TowerEvent } from '../shared/types.ts'
+import type { Console, Person, PersonState, TowerEvent } from '../shared/types.ts'
 import { repoForPath } from './config.ts'
 import type { Config, RepoConfig } from './config.ts'
 import { compareInbox } from './inbox.ts'
 import { createJoiner } from './join.ts'
+import { parsePiLines, piFolderName, sessionIdOf } from './pi.ts'
+import type { PiSession } from './piLink.ts'
 import { combineStatus, parseAgents } from './status.ts'
 import type { Store } from './store.ts'
 import { readNewLines } from './tail.ts'
@@ -14,7 +16,7 @@ import { parseLine } from './transcript.ts'
 const FILES_EVERY_MS = 1000
 const STATUS_EVERY_MS = 2000
 
-interface Deps { config: Config; store: Store; listAgents: () => Promise<string> }
+interface Deps { config: Config; store: Store; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]> }
 export type Collector = ReturnType<typeof createCollector>
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
@@ -22,7 +24,7 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 /** Claude Code names a project's folder after its path. */
 const folderName = (path: string) => path.replace(/[^a-zA-Z0-9]/g, '-')
 
-export function createCollector({ config, store, listAgents }: Deps) {
+export function createCollector({ config, store, listAgents, listPi = async () => [] }: Deps) {
   const joiner = createJoiner(store, config)
   const listeners = new Set<(e: TowerEvent) => void>()
   const projectsDir = join(config.claudeDir, 'projects')
@@ -89,6 +91,39 @@ export function createCollector({ config, store, listAgents }: Deps) {
     unreadable += problems
   }
 
+  const readPiFile = (file: string, personId: string) => {
+    const sessionId = sessionIdOf(file)
+    const from = store.position(file)
+    const { size, ino } = statSync(file)
+    if (!sessionId || (from && from.offset === size && from.inode === ino)) return
+    const { lines, position } = readNewLines(file, from)
+    const { events, problems } = parsePiLines(lines, sessionId, personId)
+    store.transaction(() => {
+      events.forEach(joiner.apply)
+      store.setPosition(file, position)
+    })
+    unreadable += problems
+  }
+
+  const readPi = () => {
+    for (const { path, person } of config.pi?.people ?? []) {
+      const dir = join(config.pi!.dir, 'agent/sessions', piFolderName(path))
+      // The folder appears with the first session.
+      if (!statSync(dir, { throwIfNoEntry: false })) continue
+      for (const name of readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) guarded(join(dir, name), `Can't read ${name}`, () => readPiFile(join(dir, name), person))
+    }
+  }
+
+  /** Sessions are chosen by name, so every open one needs its own. */
+  const piConsoles = (sessions: PiSession[], person: Person): Console[] => {
+    const paths = config.pi?.people.filter((p) => p.person === person.id).map((p) => p.path) ?? []
+    const own = sessions.filter((s) => paths.includes(s.cwd)).map((s) => ({ ...s, name: s.name ?? `${person.repo} ${person.role}` }))
+    const isRepeated = (name: string) => own.filter((s) => s.name === name).length > 1
+    return own.map(({ sessionId, name, busy }) => ({
+      name: isRepeated(name) ? `${name} (${sessionId.slice(-4)})` : name, status: busy ? 'working' : 'idle', attachId: null, sessionId,
+    }))
+  }
+
   const readInbox = (repo: RepoConfig) => {
     const file = join(repo.path, '.claude/liaison/inbox.md')
     let after: string
@@ -121,6 +156,7 @@ export function createCollector({ config, store, listAgents }: Deps) {
       guarded('projects', `Can't read ${projectsDir}`, () => {
         for (const file of transcripts()) guarded(file, `Can't read ${basename(file)}`, () => readTranscript(file))
       })
+      guarded('pi', "Can't read pi's sessions", readPi)
       for (const repo of config.repos) guarded(`inbox ${repo.name}`, `Can't read the ${repo.name} inbox`, () => readInbox(repo))
       showChanges()
       emitWarnings()
@@ -132,9 +168,10 @@ export function createCollector({ config, store, listAgents }: Deps) {
     },
     async refreshStates(): Promise<void> {
       try {
-        const sessions = parseAgents(await listAgents()).map((s) => ({ ...s, personId: joiner.personForSession(s.sessionId) }))
+        const [agents, inPi] = await Promise.all([listAgents(), listPi()])
+        const sessions = parseAgents(agents).map((s) => ({ ...s, personId: joiner.personForSession(s.sessionId) }))
         const next = config.people.map((p): PersonState => {
-          const own = sessions.filter((s) => s.personId === p.id && s.status !== 'offline')
+          const own = p.tool === 'pi' ? piConsoles(inPi, p) : sessions.filter((s) => s.personId === p.id && s.status !== 'offline')
           return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles: own.map(({ name, status, attachId, sessionId }) => ({ name, status, attachId, sessionId })) }
         })
         troubles.delete('status')

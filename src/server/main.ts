@@ -7,6 +7,7 @@ import { loadConfig } from './config.ts'
 import { createCourier, runClaude } from './courier.ts'
 import { buildServer } from './http.ts'
 import { createOutbox } from './outbox.ts'
+import { createPiLink } from './piLink.ts'
 import { openStore } from './store.ts'
 
 const HOST = '127.0.0.1'
@@ -37,8 +38,9 @@ async function main(): Promise<void> {
   const config = loadConfig(resolve(process.argv[2] ?? join(import.meta.dirname, '../../ever-tower.config.json')))
   await checkPort(config.port)
   const store = openStore(join(config.dataDir, 'tower.db'), config)
-  const collector = createCollector({ config, store, listAgents })
-  const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), states: collector.states, onChange: collector.outgoingChanged })
+  const pi = config.pi && createPiLink(config.pi.linkDir)
+  const collector = createCollector({ config, store, listAgents, listPi: pi?.list })
+  const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), pi, states: collector.states, onChange: collector.outgoingChanged })
   const app = buildServer({ config, store, collector, outbox })
   await app.listen({ host: HOST, port: config.port })
   collector.start()
