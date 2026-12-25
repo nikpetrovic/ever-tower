@@ -70,6 +70,12 @@ export function quietOnes(people: Person[], offline: string[], items: Item[]): s
   return quietest ? [quietest.id] : []
 }
 
+/** A lane for everyone. Those who had one keep their order, the others follow. */
+export function showEveryone(people: Person[], choice: LaneChoice | null): LaneChoice | null {
+  const { shown, rest } = planLanes(people, choice)
+  return choose(people, [...shown, ...rest].map((p) => p.id), false)
+}
+
 /** Moves a lane to another place among the lanes; "Others" always stays last. */
 export function moveLane(people: Person[], choice: LaneChoice | null, id: string, to: number): LaneChoice | null {
   const { shown, others } = planLanes(people, choice)

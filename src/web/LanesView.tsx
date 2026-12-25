@@ -36,8 +36,19 @@ function Hop({ item, order, repos }: { item: Item; order: LaneOrder; repos: stri
   )
 }
 
+interface Props {
+  conversationId: string
+  conversationName: string
+  items: Item[]
+  people: Person[]
+  /** Agents who aren't in this conversation, so they can't have a lane here. */
+  missing: Person[]
+  onShowEveryone: () => void
+  repos: string[]
+}
+
 /** One lane per chosen person, and "Others" for the rest; a message stretches from its sender to its recipient. */
-export function LanesView({ conversationId, items, people, repos }: { conversationId: string; items: Item[]; people: Person[]; repos: string[] }) {
+export function LanesView({ conversationId, conversationName, items, people, missing, onShowEveryone, repos }: Props) {
   const { states } = useContext(DirectoryContext)
   const [stored, setStored] = useStored(`lanes:${conversationId}`, '')
   const [choosing, setChoosing] = useState(false)
@@ -102,6 +113,7 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
       {others && <OthersHead people={rest} onChoose={openDialog} onRemove={() => remove(switchOthers())}><LatestInLane item={latest ?? null} time={latest ? when(latest) : ''} items={visible} onShow={setTarget} /></OthersHead>}
     </div>
   )
+  const notHere = missing.length > 0 && <p className="not-here">Not in “{conversationName}”: {missing.map((p) => p.name).join(', ')}. <button type="button" className="quiet" onClick={onShowEveryone}>Show everyone</button></p>
   return (
     <div className="lanes" style={{ '--lanes': shown.length + Number(others) } as React.CSSProperties}>
       <div className="lane-bar">
@@ -109,11 +121,12 @@ export function LanesView({ conversationId, items, people, repos }: { conversati
         {latest && <button type="button" className="quiet" title="Go to this message" onClick={() => setTarget(latest.id)}>Latest in Others: {when(latest)}</button>}
         {!others && rest.length > 0 && <p role="status">Not shown: {rest.map((p) => p.name).join(', ')}. {hidden > 0 && `${hidden} ${hidden === 1 ? 'message is' : 'messages are'} hidden. `}<button type="button" className="quiet" onClick={() => remove(switchOthers())}>Show Others</button></p>}
         {rest.length > 0 && <button type="button" className="quiet" onClick={() => remove(rest.reduce((c, p) => toggleLane(people, c, p.id), choice))}>Give everyone a lane</button>}
+        {notHere}
         <p role="status" className="only-heard">{moved}</p>
       </div>
       {/* Hiding messages starts the list again, so that old ones don't count as new when they come back. */}
       <MessageList key={others || rest.length === 0 ? 'all' : order.ids.toSorted().join()} items={visible} header={heads} target={target} onTargetShown={clearTarget} render={(item) => <Hop item={item} order={order} repos={repos} />} />
-      {choosing && <LaneDialog people={people} plan={plan} onOwnLane={(id) => save(toggleLane(people, choice, id))} onOthers={(id) => save(toOthers(people, choice, id))} onToggleOthers={() => save(switchOthers())} onClose={closeDialog} />}
+      {choosing && <LaneDialog people={people} plan={plan} onOwnLane={(id) => save(toggleLane(people, choice, id))} onOthers={(id) => save(toOthers(people, choice, id))} onToggleOthers={() => save(switchOthers())} onClose={closeDialog} missing={notHere} />}
     </div>
   )
 }

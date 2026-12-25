@@ -227,6 +227,28 @@ describe('the lanes on the page', () => {
     await click(/^Latest in Others/)
     expect(document.querySelector('main .target')?.textContent).toContain('Old one of Sam')
   })
+  it('names everyone who is not in the conversation, and shows all of them with one click', async () => {
+    localStorage.setItem('lanes:everything', JSON.stringify({ lanes: ['news-worker', 'admin-worker'], others: false }))
+    show()
+    await click('Worker updates')
+    expect(heads()).toEqual(['Alex W Admin', 'Sam W News'])
+    expect(screen.getByText(/Not in “Worker updates”: Robin L Admin, Nora L News\./)).toBeTruthy()
+    await click(/^Choose lanes/)
+    const dialog = within(screen.getByRole('dialog', { name: 'Choose lanes' }))
+    expect(dialog.getByText(/Robin L Admin, Nora L News/)).toBeTruthy()
+    await userEvent.click(dialog.getByRole('button', { name: 'Show everyone' }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Everything' })).toBeTruthy()
+    // The order chosen there stays.
+    expect(heads().slice(0, 2).toSorted()).toEqual(['Alex W Admin', 'Sam W News'])
+    expect(heads().toSorted()).toEqual(everyone.map((p) => p.name).toSorted())
+    expect(screen.queryByText(/^Not in/)).toBeNull()
+  })
+  it('shows everyone from the bar as well', async () => {
+    show()
+    await click('Liaisons')
+    await click('Show everyone')
+    expect(heads()).toEqual(everyone.map((p) => p.name))
+  })
   it('says how many messages are hidden without "Others", and brings them back', async () => {
     show({ items: [between, update('admin-worker', 'Built'), item()] })
     await click('Remove Alex W Admin from the lanes')

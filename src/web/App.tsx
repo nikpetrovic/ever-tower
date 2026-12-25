@@ -3,11 +3,12 @@ import { gather } from '../shared/broadcast.ts'
 import { attachReactions } from '../shared/reactions.ts'
 import { selectItems } from '../shared/select.ts'
 import type { Filters } from '../shared/select.ts'
-import type { Conversation, Item, RunningAgent, TowerState } from '../shared/types.ts'
+import type { Conversation, Item, Person, RunningAgent, TowerState } from '../shared/types.ts'
 import { AgentDialog } from './AgentDialog.tsx'
 import { ConversationDialog } from './ConversationDialog.tsx'
 import { EMPTY_DRAFT } from './draft.ts'
 import { LanesView } from './LanesView.tsx'
+import { parseChoice, showEveryone } from './lanes.ts'
 import { Logo } from './Logo.tsx'
 import { Message } from './Message.tsx'
 import { MessageList } from './MessageList.tsx'
@@ -58,6 +59,14 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const closeAgent = useCallback(() => setAgent(null), [])
   const view = VIEWS.includes(storedView) ? storedView : 'List'
   const conversation = conversations.find((c) => c.id === currentId) ?? conversations[0]!
+  const isMember = (p: Person) => conversation.members === 'all' || conversation.members.includes(p.id)
+  const showEveryoneInLanes = () => {
+    // The lanes read it when they open for the other conversation.
+    const key = `lanes:${EVERYTHING}`
+    const choice = showEveryone(people, parseChoice(localStorage.getItem(key) ?? ''))
+    localStorage.setItem(key, choice ? JSON.stringify(choice) : '')
+    setCurrentId(EVERYTHING)
+  }
   const directory = useMemo(() => ({ people, states, yourPhoto, openPerson: setProfileId }), [people, states, yourPhoto])
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
   const filters = useMemo(() => ({ kinds, onlyFrom }), [kinds, onlyFrom])
@@ -116,7 +125,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           {warnings.map((w) => <p key={w} className="notice" role="status">{w}</p>)}
           {view === 'List' && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
           {inWindows && <WindowsView conversations={conversations} people={people} items={items} filters={filters} filterKey={filterKey} repos={repos} />}
-          {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} items={shown} people={people.filter((p) => conversation.members === 'all' || conversation.members.includes(p.id))} repos={repos} />}
+          {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} conversationName={conversation.name} items={shown} people={people.filter(isMember)} missing={people.filter((p) => !isMember(p))} onShowEveryone={showEveryoneInLanes} repos={repos} />}
         </main>
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
         {showsRoles && <RoleDialog roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}

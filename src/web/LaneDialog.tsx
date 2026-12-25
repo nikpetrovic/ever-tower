@@ -3,14 +3,15 @@ import type { LanePlan } from './lanes.ts'
 import { Modal } from './Modal.tsx'
 import { Face } from './people.tsx'
 
-interface Props { people: Person[]; plan: LanePlan; onOwnLane: (id: string) => void; onOthers: (id: string) => void; onToggleOthers: () => void; onClose: () => void }
+interface Props { people: Person[]; plan: LanePlan; onOwnLane: (id: string) => void; onOthers: (id: string) => void; onToggleOthers: () => void; onClose: () => void; /** Names the agents this conversation leaves out. */ missing: React.ReactNode }
 
 /** Every choice changes the lanes at once. */
-export function LaneDialog({ people, plan: { shown, others }, onOwnLane, onOthers, onToggleOthers, onClose }: Props) {
+export function LaneDialog({ people, plan: { shown, others }, onOwnLane, onOthers, onToggleOthers, onClose, missing }: Props) {
   return (
     <Modal label="Choose lanes" className="dialog" onClose={onClose}>
       <h1>Choose lanes</h1>
       <p>Give an agent an own lane, or put them into “Others”. At least one agent keeps a lane.</p>
+      {missing}
       <ul className="agents">
         {people.map((p) => {
           const isShown = shown.includes(p)
