@@ -295,6 +295,9 @@ test('the panel waits at a question until it is answered, then goes to the next 
   const at = (n: number) => new Date(Date.UTC(2026, 0, 3, 10, n)).toISOString()
   const news = (text: string, n: number) => append('ever-news', 'nl', fx.closing(text, { sessionId: 'nl', cwd: repo('ever-news'), at: at(n) }))
   const admin = (text: string, n: number) => append('ever-admin', 'al', fx.closing(text, { sessionId: 'al', cwd: repo('ever-admin'), at: at(n) }))
+  // Liaisons only answer, so the user writes to both first.
+  append('ever-news', 'nl', fx.userTurn('Go on', { sessionId: 'nl', cwd: repo('ever-news'), at: at(0) }))
+  append('ever-admin', 'al', fx.userTurn('Go on', { sessionId: 'al', cwd: repo('ever-admin'), at: at(0) }))
   for (let n = 0; n < 10; n++) admin(`Early info ${n}.`, n)
   news('Which colour?', 10)
   for (let n = 11; n < 20; n++) news(`Info ${n}.`, n)

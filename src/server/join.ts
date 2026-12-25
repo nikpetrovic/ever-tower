@@ -19,6 +19,8 @@ import type { RawEvent } from './transcript.ts'
 const SAME_MESSAGE_MS = 10 * 60_000
 const TOUCH_BEFORE_MS = 10_000
 const TOUCH_AFTER_MS = 2_000
+/** A liaison may have to ask another agent before it can answer the user. */
+const ANSWER_WITHIN_MS = 60 * 60_000
 const SUBAGENT_ID = /^a[0-9a-f]{16}$/
 
 const time = (iso: string) => new Date(iso).getTime()
@@ -58,6 +60,7 @@ function createDirectory(config: Config, facts: Facts) {
     personForSession: (id: string) => personFor(sessions.get(id)),
     learnAddress: (address: string, party: Party) => byAddress.set(address, party),
     find: (raw: string): Party | null => partyNamed(raw) ?? byAddress.get(raw) ?? null,
+    isLiaison: (id: string) => config.people.some((p) => p.id === id && p.role === 'liaison'),
     isPerson: (id: string) => config.people.some((p) => p.id === id),
     repoOf: (p: Party) => (p.type === 'person' ? config.people.find((x) => x.id === p.personId)?.repo : undefined),
   }
@@ -244,6 +247,12 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
 
 /** What agents write to the user in their consoles. A question waits until the user reacts there or here, or the same session asks again. */
 function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<ReceiptRow, OutgoingRow>, d: Directory): Item[] {
+  // Every turn ends with one, also when only another agent wrote. A liaison never contacts the user first, so those are for nobody.
+  const written = Map.groupBy([...facts.typed, ...replies.keys()], (r) => r.sessionId)
+  const isToYou = (c: ClosingRow): boolean => {
+    const personId = d.personForSession(c.sessionId)
+    return personId === null || !d.isLiaison(personId) || (written.get(c.sessionId) ?? []).some((r) => time(r.at) <= time(c.at) && time(c.at) - time(r.at) <= ANSWER_WITHIN_MS)
+  }
   const lastIn = (all: { sessionId: string; at: string }[]) => {
     const last = new Map([...Map.groupBy(all, (r) => r.sessionId)].map(([id, own]) => [id, Math.max(...own.map((r) => time(r.at)))]))
     return (c: ClosingRow) => last.get(c.sessionId) ?? 0
@@ -251,7 +260,7 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
   const lastTyped = lastIn(facts.typed)
   const lastFromHere = lastIn([...replies].filter(([, o]) => isPersonal(o)).map(([r]) => r))
   const lastClosing = lastIn(facts.closings)
-  const asking = facts.closings.filter((c) => asksOf(c.text).length > 0)
+  const asking = facts.closings.filter((c) => asksOf(c.text).length > 0 && isToYou(c))
   const newestQuestion = new Map(asking.map((c) => [c.sessionId, c]))
   const answered = new Set(settling.map((o) => o.answers))
   const stateOf = (c: ClosingRow): Item['forYou'] => {
@@ -266,7 +275,7 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
     const personId = d.personForSession(c.sessionId)
     if (!personId) return []
     return [{
-      id: c.recordId, kind: 'closing', via: 'closing', at: c.at, dateOnly: false, from: { type: 'person', personId }, to: { type: 'you' }, sessionId: c.sessionId,
+      id: c.recordId, kind: 'closing', via: 'closing', at: c.at, dateOnly: false, from: { type: 'person', personId }, to: isToYou(c) ? { type: 'you' } : null, sessionId: c.sessionId,
       text: c.text, summary: null, delivery: null, edited: false, forYou: isAsking.has(c) ? stateOf(c) : null, outgoing: null,
     }]
   })
