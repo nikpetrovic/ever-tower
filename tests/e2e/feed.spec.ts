@@ -282,8 +282,18 @@ test('the panel waits at a question until it is answered, then goes to the next 
     await page.keyboard.type('This one')
     await page.keyboard.press('Enter')
   }
-  // A refresh keeps the place, also one the reader has scrolled to.
+  // Once it is out of sight, new messages are followed again, although it is still open.
   const log = panel.getByRole('log')
+  await marker.click()
+  await expect(note('Info 30.')).toBeInViewport({ timeout: 4000 })
+  await page.waitForTimeout(800)
+  for (const n of [31, 32, 33, 34, 35, 36]) news(`Info ${n}.`, n)
+  await expect(note('Info 36.')).toBeInViewport({ ratio: 0.95, timeout: 6000 })
+  await log.evaluate((e) => {
+    const question = [...e.querySelectorAll<HTMLElement>('[data-id]')].find((r) => r.textContent!.includes('Which colour?'))!
+    e.scrollTo({ top: question.offsetTop, behavior: 'instant' })
+  })
+  // A refresh keeps the place, also one the reader has scrolled to.
   const place = () => log.evaluate((e) => e.scrollTop)
   await log.hover()
   await page.mouse.wheel(0, -230)

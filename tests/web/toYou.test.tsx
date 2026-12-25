@@ -100,7 +100,7 @@ describe('to you', () => {
     expect(notes()).toEqual(['Do it', 'I agree'])
     expect(panel().queryByText(/^Done \(/)).toBeNull()
   })
-  it('follows the newest message until you scroll up', async () => {
+  it('goes to every new message, also after scrolling up', async () => {
     const items = [note('One', 'open')]
     const { rerender } = show(...items)
     const log = panel().getByRole('log', { name: 'Messages for you' })
@@ -112,8 +112,6 @@ describe('to you', () => {
     log.scrollTop = 200
     fireEvent.scroll(log)
     arrive('Three')
-    expect(log.scrollTop).toBe(200)
-    await userEvent.click(panel().getByRole('button', { name: 'Follow ↓ 1 new' }))
     expect(log.scrollTop).toBe(1000)
   })
   it('shows the time of each message, and the date once before the first message of a day', () => {
@@ -169,6 +167,7 @@ describe('a panel with open questions', () => {
   })
   afterEach(() => { vi.restoreAllMocks() })
   const position = () => log().scrollTop
+  const scrollTo = (top: number) => { fireEvent.wheel(log()); log().scrollTop = top; fireEvent.scroll(log()) }
 
   it('opens at the first one, and says how many messages are below', () => {
     render(tower([info(0), info(1), question(2), info(3), info(4), info(5)]))
@@ -189,6 +188,49 @@ describe('a panel with open questions', () => {
     expect(position()).toBe(400)
     expect(panel().getByRole('button', { name: '↓ 1 more below' })).toBeTruthy()
   })
+  it('goes on to new messages when the open question is out of sight', () => {
+    const items = [question(0), info(1), info(2), info(3), info(4)]
+    const { rerender } = render(tower(items))
+    rerender(tower([...items, info(5)]))
+    expect(position()).toBe(0)
+    scrollTo(400)
+    rerender(tower([...items, info(5), info(6)]))
+    expect(position()).toBe(700)
+    // Looking around higher up doesn't stop it either.
+    scrollTo(200)
+    rerender(tower([...items, info(5), info(6), info(7)]))
+    expect(position()).toBe(800)
+  })
+  it('stops at a new question although an old one is still open, and goes on once you have passed it', () => {
+    const items = [question(0), info(1), info(2), info(3)]
+    const { rerender } = render(tower(items))
+    scrollTo(200)
+    const more = [...items, question(4), info(5), info(6), info(7)]
+    rerender(tower(more))
+    expect(position() + 200).toBe(500)
+    rerender(tower([...more, info(8)]))
+    expect(position() + 200).toBe(500)
+    scrollTo(700)
+    rerender(tower([...more, info(8), info(9)]))
+    expect(position()).toBe(1000)
+  })
+  it('stops at a question that came while another one was held, and was never seen', () => {
+    const items = [info(0), info(1), question(2)]
+    const { rerender } = render(tower(items))
+    const more = [...items, info(3), info(4), question(5), info(6), info(7)]
+    rerender(tower(more))
+    scrollTo(0)
+    rerender(tower([...more, info(8)]))
+    expect(position() + 200).toBe(600)
+  })
+  it('stays while you are writing an answer', async () => {
+    const items = [question(0), info(1), info(2), info(3), info(4)]
+    const { rerender } = render(tower(items))
+    await userEvent.click(panel().getAllByRole('button', { name: 'Answer' })[0]!)
+    scrollTo(200)
+    rerender(tower([...items, info(5)]))
+    expect(position()).toBe(200)
+  })
   it('goes to the next one after an answer, and to the end after the last', () => {
     const { rerender } = render(tower([question(0), info(1), question(2), info(3), info(4)]))
     expect(position()).toBe(0)
@@ -208,7 +250,6 @@ describe('a panel with open questions', () => {
     rerender(tower([...items, answer('q2', 4), answer('q0', 5)]))
     expect(position()).toBe(100)
   })
-  const scrollTo = (top: number) => { fireEvent.wheel(log()); log().scrollTop = top; fireEvent.scroll(log()) }
   const five = [question(0), info(1), question(2), info(3), info(4), question(5), info(6), info(7), info(8)]
   const settled = (id: string) => five.map((i) => (i.id === id ? { ...i, forYou: 'done' as const } : i))
 
@@ -256,7 +297,7 @@ describe('a panel with open questions', () => {
       expect(position()).toBe(200)
       expect(all(log().querySelector('[data-id]')!)[2]!.getAttribute('data-id')).toBe('n3')
     })
-    it('does not follow new messages when you had scrolled up', () => {
+    it('goes on to new messages, also when you had scrolled up', () => {
       const items = [info(0), info(1), info(2), info(3), info(4)]
       render(tower(items))
       scrollTo(300)
@@ -265,7 +306,7 @@ describe('a panel with open questions', () => {
       const { rerender } = render(tower(items))
       expect(position()).toBe(100)
       rerender(tower([...items, info(5)]))
-      expect(position()).toBe(100)
+      expect(position()).toBe(600)
     })
     it('opens at the end, or at a new question, when you were following', () => {
       const items = [info(0), info(1), info(2), info(3), info(4)]
@@ -275,6 +316,13 @@ describe('a panel with open questions', () => {
       reopen([...items, info(5)])
       expect(position()).toBe(600)
       reopen([...items, question(5), info(6), info(7)])
+      expect(position()).toBe(500)
+    })
+    it('opens at the end, and not at an old question, when you were at the end', () => {
+      const items = [question(0), info(1), info(2), info(3)]
+      render(tower(items))
+      scrollTo(200)
+      reopen([...items, info(4)])
       expect(position()).toBe(500)
     })
     it('ignores a broken entry', () => {
@@ -288,7 +336,7 @@ describe('a panel with open questions', () => {
     const { rerender } = render(tower(items))
     expect(position()).toBe(300)
     rerender(tower([...items, question(3), info(4), info(5), info(6)]))
-    expect(position()).toBe(300)
+    expect(position() + 200).toBe(400)
   })
   it('goes on when a question is put aside, which can be undone', async () => {
     const fetched = vi.fn(async (_url: string, _request: RequestInit) => new Response(null, { status: 204 }))
