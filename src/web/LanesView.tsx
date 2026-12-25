@@ -3,8 +3,8 @@ import { laneSpan } from './lanes.ts'
 import { Time, useItemClass, Who } from './Message.tsx'
 import { MessageList } from './MessageList.tsx'
 import { MessageBody } from './MessageBody.tsx'
-import { WorkingTag } from './Consoles.tsx'
-import { PersonButton, useBusySessions } from './people.tsx'
+import { StatusTag } from './Consoles.tsx'
+import { PersonButton, useActivity } from './people.tsx'
 
 function Hop({ item, order, repos }: { item: Item; order: string[]; repos: string[] }) {
   const { from, to, arrow } = laneSpan(item, order)
@@ -20,15 +20,16 @@ function Hop({ item, order, repos }: { item: Item; order: string[]; repos: strin
   )
 }
 
-/** Always three rows, also when the middle one is empty, so that nothing jumps when someone starts working. */
+/** Always the same three rows, so that nothing jumps when someone starts working. */
 function LaneHead({ person }: { person: Person }) {
-  const sessions = useBusySessions(person.id).join(', ')
+  const { status, sessions } = useActivity(person.id)
+  const names = sessions.join(', ')
   return (
     <div className="lane">
       <PersonButton person={person} size={42} />
       <div className="lane-text">
         <b className="lane-row-text">{person.name}</b>
-        <div className="lane-row-text" title={sessions || undefined}>{sessions && <><WorkingTag /><small>{sessions}</small></>}</div>
+        <div className="lane-row-text" title={names || undefined}><StatusTag status={status} />{names && <small>{names}</small>}</div>
         <small className="lane-row-text">{person.repo} {person.role}</small>
       </div>
     </div>

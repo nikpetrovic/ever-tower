@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 import { STATUS_TEXT } from '../shared/profile.ts'
-import type { Party, Person, PersonState } from '../shared/types.ts'
+import type { Party, Person, PersonState, Status } from '../shared/types.ts'
 
 export interface Directory { people: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void }
 export const DirectoryContext = createContext<Directory>({ people: [], states: [], yourPhoto: null, openPerson: () => {} })
@@ -11,10 +11,13 @@ export function useParty(party: Party | null): { person: Person | undefined; nam
   return { person, name: person?.name ?? (party?.type === 'outside' ? party.name : party?.type === 'you' ? 'You' : 'Unknown') }
 }
 
-/** Names of a person's sessions that are busy right now, so that the user finds the right console. */
-export function useBusySessions(personId: string): string[] {
+/** What a person is doing and in which sessions, so that the user finds the right console. Work comes before everything else. */
+export function useActivity(personId: string): { status: Status; sessions: string[] } {
   const { states } = useContext(DirectoryContext)
-  return (states.find((s) => s.personId === personId)?.consoles ?? []).filter((c) => c.status === 'working').map((c) => c.name)
+  const state = states.find((s) => s.personId === personId)
+  const consoles = state?.consoles ?? []
+  const status = consoles.some((c) => c.status === 'working') ? 'working' : state?.status ?? 'offline'
+  return { status, sessions: consoles.filter((c) => c.status === status).map((c) => c.name) }
 }
 
 export function Face({ person, size }: { person: Person; size: number }) {

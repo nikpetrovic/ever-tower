@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { STATUS_TEXT } from '../shared/profile.ts'
-import type { Console } from '../shared/types.ts'
+import type { Console, Status } from '../shared/types.ts'
 
 function CopyButton({ text }: { text: string }) {
   const [label, setLabel] = useState('Copy')
@@ -14,7 +14,7 @@ export function Consoles({ consoles }: { consoles: Console[] }) {
     <ul className="consoles">
       {consoles.map(({ name, status, attachId }, i) => (
         <li key={i}>
-          <b>{name}</b> {status === 'working' ? <WorkingTag /> : <small>{STATUS_TEXT[status]}</small>}
+          <b>{name}</b> <StatusTag status={status} />
           {attachId
             ? <p>To open it, run this in a terminal:<br /><code>claude attach {attachId}</code> <CopyButton text={`claude attach ${attachId}`} /></p>
             : <p>Open in its own terminal window.</p>}
@@ -24,4 +24,4 @@ export function Consoles({ consoles }: { consoles: Console[] }) {
   )
 }
 
-export const WorkingTag = () => <span className="working-tag">Working</span>
+export const StatusTag = ({ status }: { status: Status }) => <span className={`status ${status}`}>{STATUS_TEXT[status]}</span>

@@ -42,7 +42,7 @@ describe('lanes', () => {
     await click('Lanes')
     expect(document.querySelectorAll('.lane')).toHaveLength(4)
     await click('Liaisons')
-    expect([...document.querySelectorAll('.lane')].map((h) => h.textContent)).toEqual(['Robin L Adminever-admin liaison', 'Nora L Newsever-news liaison'])
+    expect([...document.querySelectorAll('.lane')].map((h) => h.textContent)).toEqual(['Robin L AdminIdleever-admin liaison', 'Nora L NewsIdleever-news liaison'])
     expect(screen.getAllByRole('article')).toHaveLength(1)
   })
 })
@@ -118,16 +118,19 @@ describe('profile', () => {
     expect(entry(/^Alex W Admin/)).toBe('Alex W Adminever-admin workerWorkingWrite docs')
     expect(entry(/^Sam W News/)).toBe('Sam W Newsever-news worker')
   })
-  it('shows who is working at the top of the lanes', async () => {
+  it('shows the status of everyone at the top of the lanes', async () => {
     show({ states: [
       { personId: 'admin-worker', status: 'working', sessions: ['Fix login'], consoles: [{ name: 'Fix login', status: 'working', attachId: null }] },
       { personId: 'news-worker', status: 'idle', sessions: ['Rain'], consoles: [{ name: 'Rain', status: 'idle', attachId: null }] },
+      { personId: 'admin-liaison', status: 'offline', sessions: [], consoles: [] },
+      { personId: 'news-liaison', status: 'standby', sessions: ['ever-news-liaison'], consoles: [{ name: 'ever-news-liaison', status: 'standby', attachId: null }] },
     ] })
     await click('Lanes')
     const rows = [...document.querySelectorAll('.lane')].map((l) => [...l.querySelectorAll('.lane-row-text')].map((r) => r.textContent))
     expect(rows).toContainEqual(['Alex W Admin', 'WorkingFix login', 'ever-admin worker'])
-    // The row stays, so that nothing jumps.
-    expect(rows).toContainEqual(['Sam W News', '', 'ever-news worker'])
+    expect(rows).toContainEqual(['Sam W News', 'IdleRain', 'ever-news worker'])
+    expect(rows).toContainEqual(['Robin L Admin', 'Offline', 'ever-admin liaison'])
+    expect(rows).toContainEqual(['Nora L News', 'Waitingever-news-liaison', 'ever-news liaison'])
   })
   it('tells how to open the console of a background session', async () => {
     const writeText = vi.fn(async () => {})
