@@ -41,6 +41,19 @@ it('waits until the whole message is shown when a question is not visible', asyn
   await userEvent.click(panel().getByRole('button', { name: 'Show less' }))
   expect(panel().queryByRole('button', { name: 'Yes to all' })).toBeNull()
 })
+it('leaves only the way to the console when nothing else counts', () => {
+  const ask = (text: string, s = states('Rain')) => { cleanup(); show([{ ...question, text }], s) }
+  const button = (name: string) => panel().queryByRole('button', { name })
+  ask('Should I merge it?')
+  expect([button('Yes'), button('No'), button('Answer')]).toEqual([null, null, null])
+  expect(button('Not needed')).toBeTruthy()
+  expect(panel().getByText('Answer in the console')).toBeTruthy()
+  ask('Should it stay?', [])
+  expect(button('Answer')).toBeNull()
+  // A part of it can be answered here, in the user's own words.
+  ask('1. Which size?\n2. Should I merge it?')
+  expect(button('Answer')).toBeTruthy()
+})
 it('takes a double click as one answer', async () => {
   show()
   await userEvent.dblClick(yes())

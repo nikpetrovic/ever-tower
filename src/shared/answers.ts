@@ -25,8 +25,8 @@ export function asksAreVisible(item: Item): boolean {
 
 /** Answers the user can send with one click. Recognised by the wording of the question, and none when in doubt. */
 export function readyAnswers(item: Item, place: AnswerPlace | null): string[] {
-  // The agent doesn't get the answer, or wants it somewhere else.
-  if (!place || place.why === 'closed' || place.why === 'prompt' || place.why === 'elsewhere') return []
+  // Where the console is needed, a click would only make the agent ask again.
+  if (place?.place !== 'here') return []
   const asks = asksIn(item)
   if (asks.length === 0 || !asks.every(isYesNo)) return []
   return asks.length === 1 ? ['Yes', 'No'] : ['Yes to all', 'No to all']

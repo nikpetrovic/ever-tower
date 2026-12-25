@@ -52,10 +52,10 @@ describe('closing replies in the panel', () => {
     expect(panel().getByText('claude --resume ab-12')).toBeTruthy()
   })
   it('answer the session that asked, and repeat the advice while you write', async () => {
-    show([open('Should I merge it?')])
+    show([open('Which size? Should I merge it?')])
     await userEvent.click(panel().getByRole('button', { name: 'Answer' }))
     const form = within(screen.getByRole('form', { name: 'Write to the agents' }))
-    expect(form.getByText('Answer in the console')).toBeTruthy()
+    expect(form.getByText('Here, and in the console')).toBeTruthy()
     expect(form.getByRole<HTMLSelectElement>('combobox', { name: 'Session of Sam W News' }).value).toBe('Rain')
   })
 })

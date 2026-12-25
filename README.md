@@ -74,7 +74,7 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 
 ## Ready-made answers
 
-When an agent asks for an approval, a confirmation or an OK, its message in "To you" has the buttons **Yes** and **No**. A click sends the answer at once. An approval to merge, push or similar still has to be given in the console of a Claude Code agent; the message says so.
+When an agent asks for an approval, a confirmation or an OK, its message in "To you" has the buttons **Yes** and **No**. A click sends the answer at once. Claude Code accepts an approval to merge, push or similar only in its console. Such a message has no answer buttons and says which console to go to.
 
 ## Auditors
 
