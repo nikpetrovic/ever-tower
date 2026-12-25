@@ -7,6 +7,7 @@ import { activityOf, describing, DirectoryContext, PersonButton, useActivity } f
 
 const MOST_INTERESTING_FIRST: Status[] = ['working', 'waiting', 'standby', 'idle', 'offline']
 const MAX_FACES = 3
+const rank = (status: Status) => MOST_INTERESTING_FIRST.indexOf(status)
 
 interface HeadProps { faces: ReactNode; name: string; count?: number; status?: Status; /** Whose status it is. */ whose: string; /** Shown in full under the mouse. */ about: string; onOpen?: () => void; onRemove?: () => void; children?: ReactNode; box?: ComponentProps<'div'> & { 'data-lane'?: string } }
 
@@ -45,16 +46,17 @@ export function LaneHead({ person, onRemove, onStep, box }: LaneHeadProps) {
   </Head>
 }
 
-/** Everyone without a lane: the most interesting status, and who has it. */
+/** Everyone without a lane: the most interesting status, and all names, beginning with those who have it. */
 export function OthersHead({ people, onChoose, onRemove }: { people: Person[]; onChoose: () => void; onRemove: () => void }) {
   const { states } = useContext(DirectoryContext)
   const activity = people.map((person) => ({ person, status: activityOf(person.id, states).status }))
   const status = MOST_INTERESTING_FIRST.find((s) => activity.some((a) => a.status === s))
+  const names = activity.toSorted((a, b) => rank(a.status) - rank(b.status)).map((a) => a.person.name).join(', ')
   const faces = <div className="lane-faces">{people.slice(0, MAX_FACES).map((p) => <PersonButton key={p.id} person={p} size={people.length === 1 ? 42 : 30} />)}</div>
   // The name is the button for the keyboard; with the mouse, everything around the photos and × works too.
   const onClick = (e: MouseEvent<HTMLElement>) => { if (!(e.target as Element).closest('button')) onChoose() }
   return (
     <Head faces={faces} name="Others" count={people.length} status={status} whose={people.map((p) => p.id).join()}
-      about={activity.filter((a) => a.status === status).map((a) => a.person.name).join(', ') || 'Other projects'} onOpen={onChoose} onRemove={onRemove} box={{ onClick, className: 'openable' }} />
+      about={names || 'Nobody yet. Click to add agents.'} onOpen={onChoose} onRemove={onRemove} box={{ onClick, className: 'openable' }} />
   )
 }

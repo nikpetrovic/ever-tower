@@ -226,9 +226,24 @@ test('makes room by moving agents to "Others", and remembers it', async ({ page 
   await page.reload()
   await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Others (2)'])
 
+  // Its latest message is shown, also when the lane is beyond the edge.
+  const says = (name: string, text: string, n: number) => append(name, `${name}-o`, fx.closing(text, { sessionId: `${name}-o`, cwd: repo(name), at: new Date(Date.UTC(2026, 0, 3, 10, n)).toISOString() }))
+  says('ever-admin', 'Only in Others.', 0)
+  // Few enough that the message is near the end, but out of sight.
+  await page.getByRole('button', { name: 'Remove Robin L Admin from the lanes' }).click()
+  await page.getByRole('button', { name: /^Choose lanes/ }).click()
+  for (const name of ['Sam W News', 'Robin L Admin']) await page.getByRole('group', { name }).getByRole('button', { name: 'Own lane' }).click()
+  await page.getByRole('button', { name: 'Done' }).click()
+  for (let n = 1; n < 8; n++) says('ever-news', `News ${n}.`, n)
+  await expect(page.locator('main .hop', { hasText: 'News 7.' })).toBeInViewport(LIVE)
+  await page.getByRole('button', { name: /^Latest in Others/ }).click()
+  await expect(page.locator('main .target article')).toBeInViewport({ ratio: 0.9 })
+
+  await page.getByRole('button', { name: 'Remove Sam W News from the lanes' }).click()
+
   // The top of "Others" opens the choice, also beside its name.
   await page.locator('.lane').last().locator('small').click()
-  await page.getByRole('dialog', { name: 'Choose lanes' }).getByRole('checkbox', { name: /^Sam/ }).check()
+  await page.getByRole('dialog', { name: 'Choose lanes' }).getByRole('group', { name: 'Sam W News' }).getByRole('button', { name: 'Own lane' }).click()
   await page.getByRole('button', { name: 'Done' }).click()
   await expect(heads).toHaveText(['Robin L Admin', 'Nora L News', 'Sam W News', 'Others (1)'])
 })

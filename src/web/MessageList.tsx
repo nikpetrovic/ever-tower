@@ -4,6 +4,7 @@ import type { Item } from '../shared/types.ts'
 import { loadPlace, savePlace } from './place.ts'
 
 const NEAR_BOTTOM_PX = 40
+const EDGE_PX = 14
 const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 const NOTHING: ReadonlySet<string> = new Set()
 
@@ -176,7 +177,13 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
   useLayoutEffect(() => {
     const element = target ? rowOf(target) : null
     if (!target || !element || !box.current) return
+    // In lanes, the message may also be beyond the right edge.
+    const beyond = (element.querySelector('article')?.getBoundingClientRect().right ?? 0) - box.current.getBoundingClientRect().right
+    // At once: during an animation the list is still near its end, and would follow new messages again.
+    box.current.style.scrollBehavior = 'auto'
+    if (beyond > 0) box.current.scrollLeft += beyond + EDGE_PX
     box.current.scrollTop = element.offsetTop - box.current.clientHeight / 3
+    box.current.style.scrollBehavior = ''
     setFollowing(false)
     setHighlighted(target)
     onTargetShown?.()

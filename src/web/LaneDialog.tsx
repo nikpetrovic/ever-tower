@@ -3,31 +3,32 @@ import type { LanePlan } from './lanes.ts'
 import { Modal } from './Modal.tsx'
 import { Face } from './people.tsx'
 
-interface Props { people: Person[]; plan: LanePlan; onToggle: (id: string) => void; onToggleOthers: () => void; onClose: () => void }
+interface Props { people: Person[]; plan: LanePlan; onOwnLane: (id: string) => void; onOthers: (id: string) => void; onToggleOthers: () => void; onClose: () => void }
 
-/** Every tick changes the lanes at once. */
-export function LaneDialog({ people, plan: { shown, others }, onToggle, onToggleOthers, onClose }: Props) {
+/** Every choice changes the lanes at once. */
+export function LaneDialog({ people, plan: { shown, others }, onOwnLane, onOthers, onToggleOthers, onClose }: Props) {
   return (
     <Modal label="Choose lanes" className="dialog" onClose={onClose}>
       <h1>Choose lanes</h1>
-      <p>Everyone you tick gets a lane. At least one agent keeps a lane.</p>
+      <p>Give an agent an own lane, or put them into “Others”. At least one agent keeps a lane.</p>
       <ul className="agents">
         {people.map((p) => {
           const isShown = shown.includes(p)
           return (
-            <li key={p.id}>
-              <label>
-                <input type="checkbox" checked={isShown} disabled={isShown && shown.length === 1} onChange={() => onToggle(p.id)} />
-                <Face person={p} size={36} />
-                <span><b>{p.name}</b><small>{p.repo} {p.role}</small></span>
-              </label>
+            <li key={p.id} className="lane-choice">
+              <Face person={p} size={36} />
+              <span><b>{p.name}</b><small>{p.repo} {p.role}</small></span>
+              <div className="views" role="group" aria-label={p.name}>
+                <button type="button" aria-pressed={isShown} onClick={() => { if (!isShown) onOwnLane(p.id) }}>Own lane</button>
+                <button type="button" aria-pressed={!isShown && others} disabled={isShown && shown.length === 1} onClick={() => onOthers(p.id)}>Others</button>
+              </div>
             </li>
           )
         })}
         <li>
           <label>
             <input type="checkbox" checked={others} onChange={onToggleOthers} />
-            <span><b>Others</b><small>One lane for all agents without their own, and for sessions of other projects</small></span>
+            <span><b>Show “Others”</b><small>One lane for all agents without their own, and for sessions of other projects. Without it, their messages are hidden.</small></span>
           </label>
         </li>
       </ul>
