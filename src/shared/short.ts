@@ -49,16 +49,23 @@ const firstSentence = (text: string) => sentencesOf(text)[0] ?? ''
 export const gist = (item: Item): string =>
   item.text.length <= SHORT_LENGTH ? noteText(item) : item.summary || firstSentence(withoutStart(item.text))
 
-/** What a closing reply is about, and what it asks. A question that cuts through a secret is left out. */
+/** Whether every secret in a part of the text is still recognised, and so hidden, when the part stands alone. */
+function isSafeAlone(part: string, text: string): boolean {
+  const alone = findSecrets(part)
+  const before = text.split(part).slice(0, -1)
+  const places = before.map((_, i) => before.slice(0, i + 1).join(part).length)
+  return places.length > 0 && places.every((start) => findSecrets(text)
+    .filter((s) => s.start < start + part.length && s.end > start)
+    .every((s) => alone.some((a) => a.start + start <= s.start && a.end + start >= s.end)))
+}
+
+/** The questions of a closing reply, without those that would show a part of a secret. */
+export const safeAsksOf = (text: string): string[] => asksOf(text).filter((ask) => isSafeAlone(ask, text))
+
+/** What a closing reply is about, and what it asks. */
 function shortClosing(text: string): string {
-  const secrets = findSecrets(text)
-  const isSafe = (ask: string) => {
-    const start = text.indexOf(ask)
-    const end = start + ask.length
-    return !secrets.some((s) => s.start < end && s.end > start && (s.start < start || s.end > end))
-  }
   const first = firstSentence(text)
-  const asks = asksOf(text).filter((a) => a !== first.trim() && isSafe(a)).slice(-MOST_QUESTIONS)
+  const asks = safeAsksOf(text).filter((a) => a !== first.trim()).slice(-MOST_QUESTIONS)
   return [shorten(text, SHORT_LENGTH, first.length).replace(/…$/, asks.length > 0 && first.length <= SHORT_LENGTH ? '' : '…'), ...asks.map((a) => shorten(a, SHORT_LENGTH))].join('\n\n')
 }
 

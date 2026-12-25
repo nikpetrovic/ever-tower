@@ -1,3 +1,4 @@
+import { quoteOf } from '../../src/shared/tags.ts'
 import { describe, expect, it } from 'vitest'
 import { findSecrets } from '../../src/shared/mask.ts'
 import { shorten, shortText } from '../../src/shared/short.ts'
@@ -51,5 +52,16 @@ describe('the short form of a closing reply', () => {
   it('never shows a part of a password', () => {
     const short = shortText(closing('news-worker', `Built it. ${long}\n\nIs password="abc? defghi12345" right?`))!
     expect(short).not.toContain('abc?')
+  })
+  it.each([
+    ['cut in two by a question mark', 'Is password="abc? defghi12345" right?', ['abc?', 'defghi12345']],
+    ['with its name on the line before', 'Is this the right password:\nhunter2secret99, or not?', ['hunter2secret99']],
+    ['that is also in a safe place', 'Keep "abc?\n\npassword="abc? defghi12345"', ['defghi12345']],
+  ])('never shows a password %s, in the short form or in a quote', (_, end, parts) => {
+    const reply = closing('news-worker', `Built it. ${long}\n\n${end}`)
+    for (const shown of [shortText(reply)!, quoteOf(reply)]) {
+      const covered = findSecrets(shown).reduceRight((t, s) => t.slice(0, s.start) + t.slice(s.end), shown)
+      for (const part of parts) expect(covered).not.toContain(part)
+    }
   })
 })
