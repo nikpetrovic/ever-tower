@@ -173,6 +173,8 @@ export interface PersonState {
   restart?: string
   /** The same for their last session in the tool they don't work in now. */
   restartElsewhere?: string
+  /** Why there is no such command: it would bring them back without their role. */
+  elsewhereProblem?: string
 }
 
 export interface TowerState {

@@ -63,6 +63,7 @@ Back to Claude Code works the same way. Her profile lists the last session of ea
 
 - **[call]** After a move, someone new can get the same agent. If the first person then comes back, everyone keeps the sessions they had, and a new session with that agent is nobody's until the user says who it is.
 - **Limit:** while the first person works in pi and someone else has the same agent, new Claude sessions with that agent are the other person's, so the first one can't be chosen for them. To come back, the first one continues in their old Claude session, or the other person is removed for a moment.
+- The command for the old Claude session applies the person's current role. When that isn't possible, for example because the role's file is gone, the profile says so instead of showing a command.
 - **[call]** Sessions of a removed person are nobody's, also in a folder that belongs to someone else in pi.
 
 ## Tests

@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -132,6 +132,25 @@ describe('from Claude Code to pi', () => {
     agents = []
     await look()
     expect(of(marina.id)).not.toHaveProperty('asleep')
+  })
+  it('the command for her old session never brings her back without her role', async () => {
+    const marina = await marinaInClaude()
+    await openPi()
+    await move(marina.id, 'p1')
+    expect(of(marina.id).restartElsewhere).toBe(`cd '${news()}' && claude --resume cl`)
+    writeFileSync(join(root, '.claude/agents/writer.md'), fx.agentFile('writer'))
+    store.setRoleOf(marina.id, 'writer')
+    collector.peopleChanged()
+    await look()
+    expect(of(marina.id).restartElsewhere).toMatch(/claude --resume cl --agent '?writer'?$/)
+    expect(of(marina.id)).not.toHaveProperty('elsewhereProblem')
+    // Without the file, Claude Code would open it without any limits.
+    store.setRoleOf(marina.id, 'researcher')
+    rmSync(join(root, '.claude/agents/researcher.md'))
+    collector.peopleChanged()
+    await look()
+    expect(of(marina.id)).not.toHaveProperty('restartElsewhere')
+    expect(of(marina.id).elsewhereProblem).toMatch(/researcher/)
   })
   it('isn’t possible while a session of hers is open, or without what the role needs', async () => {
     const marina = await marinaInClaude()

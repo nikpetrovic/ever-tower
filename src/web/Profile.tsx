@@ -108,11 +108,12 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
             <Command text={state.restart} />
           </>
         )}
-        {state.restartElsewhere && (
+        {(state.restartElsewhere || state.elsewhereProblem) && (
           <>
             <h2>Earlier session in {person.tool === 'pi' ? 'Claude Code' : 'pi'}</h2>
-            <p>{person.name} works in {person.tool === 'pi' ? 'pi' : 'Claude Code'} now. This opens the old session, which knows nothing of what happened since.</p>
-            <Command text={state.restartElsewhere} />
+            {state.restartElsewhere
+              ? <><p>{person.name} works in {person.tool === 'pi' ? 'pi' : 'Claude Code'} now. This opens the old session, which knows nothing of what happened since.</p><Command text={state.restartElsewhere} /></>
+              : <p>It can’t be opened with the role {person.role} now. {state.elsewhereProblem}</p>}
           </>
         )}
         <div className="profile-actions">
