@@ -440,6 +440,14 @@ test('chats with two agents at once, apart from everything else', async ({ page 
   expect(mine.x).toBeGreaterThan(theirs.x + 100)
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
 
+  // A long message keeps its lines, and the conversation goes to it from the open question.
+  await chat.getByRole('combobox', { name: 'Message' }).fill(`My list:\n- one\n- two\n\n${'More words. '.repeat(70)}`)
+  await page.keyboard.press('Enter')
+  const long = chat.locator('.note.mine').last()
+  await expect(long).toBeInViewport()
+  expect(await long.locator('.line.bullet').count()).toBe(2)
+  await expect(long.getByRole('button', { name: 'Show all' })).toBeVisible()
+
   // One click goes only to the agent who asked.
   await chat.getByRole('button', { name: 'Yes' }).click({ timeout: 4000 })
   await expect(chat.locator('.note.mine').last()).toContainText('to Sam W News')
