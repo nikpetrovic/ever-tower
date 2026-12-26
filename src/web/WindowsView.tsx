@@ -3,6 +3,7 @@ import { isChat } from '../shared/chat.ts'
 import { selectItems } from '../shared/select.ts'
 import type { Filters } from '../shared/select.ts'
 import type { Conversation, Item, Person } from '../shared/types.ts'
+import { AtWork } from './AtWork.tsx'
 import { Message } from './Message.tsx'
 import { MessageList } from './MessageList.tsx'
 import { PersonButton } from './people.tsx'
@@ -22,6 +23,7 @@ export function WindowsView({ conversations, people, items, filters, filterKey, 
             {people.filter((p) => c.members.includes(p.id)).map((p) => <PersonButton key={p.id} person={p} size={28} />)}
           </header>
           <MessageList key={filterKey} items={gather(selectItems(items, c, filters), { tagged: isChat(c) })} render={(item) => <Message item={item} repos={repos} />} />
+          <AtWork people={people.filter((p) => c.members.includes(p.id))} />
         </section>
       ))}
     </div>

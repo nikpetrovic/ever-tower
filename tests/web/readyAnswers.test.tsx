@@ -36,7 +36,7 @@ it('waits until the whole message is shown when a question is not visible', asyn
   show([{ ...question, text }])
   expect(panel().queryByRole('button', { name: 'Yes to all' })).toBeNull()
   expect(panel().getByText(/to answer with one click/)).toBeTruthy()
-  await userEvent.click(panel().getByRole('button', { name: 'Show all' }))
+  await userEvent.click(panel().getByRole('button', { name: 'Show more' }))
   expect(panel().getByRole('button', { name: 'Yes to all' })).toBeTruthy()
   await userEvent.click(panel().getByRole('button', { name: 'Show less' }))
   expect(panel().queryByRole('button', { name: 'Yes to all' })).toBeNull()

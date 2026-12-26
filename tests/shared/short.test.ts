@@ -1,7 +1,7 @@
 import { quoteOf } from '../../src/shared/tags.ts'
 import { describe, expect, it } from 'vitest'
 import { findSecrets } from '../../src/shared/mask.ts'
-import { shorten, shortText } from '../../src/shared/short.ts'
+import { partsOf, shorten, shortText } from '../../src/shared/short.ts'
 import { closing, item, noteToYou, update } from '../items.ts'
 
 const long = `${'word '.repeat(60)}end.`
@@ -26,6 +26,36 @@ describe('your own long messages', () => {
   it('never show a part of a secret, also in code', () => {
     const secret = `ghp_${'a1B2'.repeat(9)}`
     expect(mine(`\`\`\`\n${'x'.repeat(575)}\n${secret}\n\`\`\`\n${words}`)).not.toContain('ghp_')
+  })
+})
+
+describe('partsOf', () => {
+  const parts = (text: string) => partsOf(closing('news-worker', text))
+  it('puts the questions below how the message starts', () => {
+    expect(parts(`**The map is built.** ${long}\n\n- Keep the border? I would.\n\nShould I merge it?`)).toEqual({
+      start: expect.stringMatching(/^\*\*The map is built\.\*\* word .*word…$/), end: 'Keep the border?\n\nShould I merge it?', hasMore: true })
+  })
+  it('puts the last paragraph there when nothing is asked', () => {
+    expect(parts(`Built.\n\n- one\n- two\n\n${long}\n\nNext comes the map.`)).toEqual({ start: expect.stringMatching(/^Built\.\n\n- one\n- two\n\nword/), end: 'Next comes the map.', hasMore: true })
+  })
+  it('hides nothing, and says so, when both parts are the whole message', () => {
+    const start = 'word '.repeat(35).trim()
+    expect(parts(`${start}.\n\n- **Shall I go on?**`)).toEqual({ start: `${start}.`, end: expect.stringContaining('Shall I go on?'), hasMore: false })
+  })
+  it('leaves other messages in one piece', () => {
+    expect(parts('Done. Shall I go on?')).toBeNull()
+    expect(parts(long)).toBeNull()
+    expect(parts(`Look:\n\n\`\`\`\n${long}\n\nlast\n\`\`\``)).toBeNull()
+    expect(partsOf(noteToYou('news-liaison', `${long}\n\nShall I?`))).toBeNull()
+  })
+  it('never cuts into a block of code or a secret', () => {
+    const secret = `ghp_${'a1B2'.repeat(9)}`
+    const { start } = parts(`Run this:\n\n\`\`\`\n${'npm test\n'.repeat(60)}\`\`\`\n\nShall I?`)!
+    expect(start).toBe('Run this:…')
+    expect(JSON.stringify(parts(`${'x '.repeat(110)}${secret} ${long}\n\nShall I?`))).not.toContain('ghp_')
+    for (const split of ['password:\n\ndefghi12345', '-----BEGIN PRIVATE KEY-----\nabc\n\ndefghi\n-----END PRIVATE KEY-----']) {
+      expect(JSON.stringify(parts(`${long}\n\n${split}`))).not.toContain('defghi')
+    }
   })
 })
 

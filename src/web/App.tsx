@@ -16,6 +16,7 @@ import { LanesView } from './LanesView.tsx'
 import { parseChoice, showEveryone } from './lanes.ts'
 import { Logo } from './Logo.tsx'
 import { Message } from './Message.tsx'
+import { AtWork } from './AtWork.tsx'
 import { MessageList } from './MessageList.tsx'
 import { DirectoryContext, PersonButton } from './people.tsx'
 import { Profile } from './Profile.tsx'
@@ -184,6 +185,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           {warnings.map((w) => <p key={w} className="notice" role="status">{w}</p>)}
           {chat && <ChatView key={chat.id} conversation={chat} members={[...people, ...candidates].filter(isMember)} items={chatItems} feed={allItems} draft={draft} onDraft={setDraft} typed={typed[chat.id]} onTyped={(t) => setTyped((all) => ({ ...all, [chat.id]: t }))} onDecided={reload} />}
           {view === 'List' && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
+          {view === 'List' && <AtWork people={people.filter(isMember)} />}
           {inWindows && <WindowsView conversations={conversations.filter((c) => !candidates.some((p) => c.members.includes(p.id)))} people={people} items={items} filters={filters} filterKey={filterKey} repos={repos} />}
           {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} conversationName={conversation.name} items={shown} people={people.filter(isMember)} missing={people.filter((p) => !isMember(p))} onShowEveryone={showEveryoneInLanes} repos={repos} />}
         </main>
