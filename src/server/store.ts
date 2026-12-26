@@ -69,7 +69,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS genders (person TEXT PRIMARY KEY, is_man INTEGER);
   CREATE TABLE IF NOT EXISTS used_photos (photo TEXT PRIMARY KEY, person TEXT);
   CREATE TABLE IF NOT EXISTS assignments (person TEXT PRIMARY KEY, topic TEXT, text TEXT, at TEXT);
-  CREATE TABLE IF NOT EXISTS candidates (person TEXT PRIMARY KEY, session TEXT);
+  CREATE TABLE IF NOT EXISTS candidates (person TEXT PRIMARY KEY, session TEXT, succeeds TEXT);
   CREATE TABLE IF NOT EXISTS started (session TEXT PRIMARY KEY, agent TEXT);
   CREATE TABLE IF NOT EXISTS attempts (person TEXT PRIMARY KEY, name TEXT, path TEXT, at TEXT, before TEXT);
   CREATE TABLE IF NOT EXISTS retired (session TEXT PRIMARY KEY);
@@ -115,7 +115,7 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']]] as const) {
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
   }
@@ -220,7 +220,7 @@ export function openStore(file: string, config: Config) {
 
     // The user's own settings
     /** The settings file with everyone the user has added. */
-    config: (): Config => (current ??= withAdded(config, added(), owned(), homes(), { ...fates(), candidates: new Set(all<{ person: string }>('SELECT person FROM candidates').map((c) => c.person)) })),
+    config: (): Config => (current ??= withAdded(config, added(), owned(), homes(), { ...fates(), candidates: new Map(all<{ person: string; succeeds: string | null }>('SELECT person, succeeds FROM candidates').map((c) => [c.person, c.succeeds])) })),
     /** Finds someone who was removed. Nobody else gives up their place for a new agent. */
     findAdded: ({ path, agent, tool, sessionId }: Found): AddedRow | undefined => {
       const row = addedWhere('id = (SELECT person FROM added_sessions WHERE session = ?)', sessionId)[0]
@@ -302,8 +302,8 @@ export function openStore(file: string, config: Config) {
       return isRemoved
     },
     /** Someone in this session is still a candidate. */
-    setCandidate: (person: string, session: string): void => {
-      run('INSERT INTO candidates VALUES (?, ?)', person, session)
+    setCandidate: (person: string, session: string, succeeds: string | null): void => {
+      run('INSERT INTO candidates (person, session, succeeds) VALUES (?, ?, ?)', person, session, succeeds)
       current = null
     },
     sessionOfCandidate: (person: string): string | null => get<{ session: string }>('SELECT session FROM candidates WHERE person = ?', person)?.session ?? null,

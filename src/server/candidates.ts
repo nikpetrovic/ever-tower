@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { isChat } from '../shared/chat.ts'
+import { isManIn } from '../shared/portraits.ts'
+import { isSameRole } from '../shared/roles.ts'
 import type { Assignment, Obstacle, Person } from '../shared/types.ts'
 import type { Collector } from './collector.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
+import type { NewStart } from './rolesInUse.ts'
 import { employCandidate, saveCandidate } from './roster.ts'
 import type { Store } from './store.ts'
 
@@ -28,7 +31,7 @@ const refuse = (reply: FastifyReply, status: number, obstacle: Obstacle | string
 export function addCandidates(app: FastifyInstance, { store, collector, outbox, employer, schemas, problemWith }: Deps): void {
   const starting = new Map<string, Promise<Person | Obstacle>>()
   /** Names and photos that are being given away. */
-  const reserved = new Map<string, { name: string; photo: string }>()
+  const reserved = new Map<string, { name: string; photo: string; succeeds?: string | undefined }>()
   /** Whose session is being started now. */
   const underWay = new Set<string>()
   const { busy } = employer
@@ -79,15 +82,15 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
   })
   app.addHook('onClose', async () => clearTimeout(timer))
 
-  const meet = (id: string, person: { name: string; role: string; photo: string }, project: string, path: string): Promise<Person | Obstacle> => attempting(id, person.name, path, async () => {
-    const role = roleIn(path, person.role)
-    if (!role) return { reason: 'Unknown role', ways: [] }
-    if (role.obstacle) return role.obstacle
-    const started = await employer.meet({ name: person.name, path, agent: role.agent, tools: role.readingTools })
+  /** Someone in Claude Code whose history is gone, and whom nobody is about to follow. */
+  const lostOne = (id: string): Person | undefined => (collector.states().some((s) => s.personId === id && s.canMeetSuccessor) ? store.people().find((p) => p.id === id) : undefined)
+  type Newcomer = { name: string; role: string; photo: string; project: string; succession: { person: string; isMan: boolean } | null }
+  const meet = (id: string, { project, succession, ...person }: Newcomer, { folder, addDir, agent, readingTools }: NewStart): Promise<Person | Obstacle> => attempting(id, person.name, folder, async () => {
+    const started = await employer.meet({ name: person.name, path: folder, addDir, agent, tools: readingTools })
     if (!started.ok) return started.obstacle
     try {
       store.transaction(() => {
-        saveCandidate(store, { ...person, id, repo: project, path, agent: role.agent, tool: 'claude', sessions: [] }, started.sessionId)
+        saveCandidate(store, { ...person, id, repo: project, path: folder, agent, tool: 'claude', sessions: [] }, { session: started.sessionId, folder, succession })
         store.saveConversation({ id: randomUUID(), name: person.name, members: [id], updates: 'none' })
       })
     } catch (error) {
@@ -103,17 +106,26 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     return path ? reply.header('cache-control', 'no-store').send(collector.rolesForNew(path)) : refuse(reply, 404, 'Unknown project')
   })
   app.post('/api/candidates', async (request, reply) => {
-    const { id, project } = z.object({ id: z.uuid(), project: z.string() }).parse(request.body)
+    const { id, project, succeeds, isMan: said } = z.object({ id: z.uuid(), project: z.string(), succeeds: z.string().optional(), /** Only needed when no photo tells. */ isMan: z.boolean().optional() }).parse(request.body)
     const known = find(id)
     if (known) return reply.code(201).send(known)
     const path = pathOf(project)
     if (!path) return refuse(reply, 404, 'Unknown project')
     const person = schemas.person.parse(request.body)
+    const role = roleIn(path, person.role)
+    if (!role) return refuse(reply, 400, 'Unknown role')
+    if (role.obstacle) return refuse(reply, 409, role.obstacle)
+    const old = succeeds === undefined ? undefined : lostOne(succeeds)
+    if (succeeds !== undefined && (!old || old.repo !== project || !isSameRole(old.role, person.role))) return refuse(reply, 409, 'Nobody can take over from this person like this')
+    if (old && !starting.has(id) && (store.people().some((p) => p.succeeds === old.id) || [...reserved.values()].some((r) => r.succeeds === old.id))) return refuse(reply, 409, `You are already meeting a successor of ${old.name}`)
+    const isMan = old && (isManIn(old.photo) ?? store.isMan(old.id) ?? said)
+    if (old && isMan === undefined) return refuse(reply, 400, `Please say whether ${old.name} is a man or a woman`)
+    if (old && (isManIn(person.photo) ?? isMan) !== isMan) return refuse(reply, 400, `Please choose the photo of a ${isMan ? 'man' : 'woman'}, like ${old.name}`)
     const isTaken = [...reserved.values()].some((r) => r.name.toLowerCase() === person.name.toLowerCase() || r.photo === person.photo)
     const problem = starting.has(id) ? null : isTaken ? 'Someone with this name or photo is just being started.' : problemWith(person)
     if (problem) return refuse(reply, 409, problem)
-    reserved.set(id, person)
-    const work = starting.get(id) ?? meet(id, person, project, path).finally(() => { starting.delete(id); reserved.delete(id) })
+    reserved.set(id, { ...person, succeeds })
+    const work = starting.get(id) ?? meet(id, { ...person, project, succession: old && isMan !== undefined ? { person: old.id, isMan } : null }, role).finally(() => { starting.delete(id); reserved.delete(id) })
     starting.set(id, work)
     const result = await work
     return 'reason' in result ? refuse(reply, 409, result) : reply.code(201).send(result)
@@ -139,12 +151,14 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     const role = path === undefined ? undefined : roleIn(path, person.role)
     if (!path || !role) return refuse(reply, 409, 'The project or the role of this candidate no longer exists')
     if (role.obstacle) return refuse(reply, 409, role.obstacle)
-    const obstacle = await attempting(person.id, person.name, path, async (): Promise<Obstacle | null> => {
-      const started = await employer.employ({ sessionId: old, name: person.name, path, agent: role.agent })
+    const { folder, addDir, agent } = role
+    const obstacle = await attempting(person.id, person.name, folder, async (): Promise<Obstacle | null> => {
+      const started = await employer.employ({ sessionId: old, name: person.name, path: folder, addDir, agent })
       if (!started.ok) return started.obstacle
       try {
-        const others = collector.sessionsWithAgent({ sessionId: started.sessionId, path, agent: role.agent, tool: 'claude' })
-        employCandidate(store, person, { old, sessionId: started.sessionId, path, agent: role.agent }, assignment, others)
+        const others = collector.sessionsWithAgent({ sessionId: started.sessionId, path: folder, agent, tool: 'claude' })
+        const before = person.succeeds === undefined ? undefined : lostOne(person.succeeds)
+        employCandidate(store, person, { old, sessionId: started.sessionId, path: folder, agent }, assignment, others, before ? { person: before, theirs: collector.sessionsOf(before.id) } : null)
       } catch (error) {
         await employer.stop(started.sessionId)
         throw error

@@ -23,6 +23,8 @@ export interface Person {
   assignment?: Assignment & { /** Last change */ at: string }
   /** Not employed yet: the user is still getting to know them. */
   candidate?: true
+  /** Only for a candidate: whose work they take over when they are employed. */
+  succeeds?: string
 }
 
 /** A role as someone new in a project would get it. */
@@ -202,6 +204,8 @@ export interface PersonState {
   roleUpdate?: RoleUpdate
   /** Set when they can't come back, because the history of their last session is gone. Says how to get a successor. */
   lost?: Obstacle
+  /** Set when someone new could be met on the page and take over. */
+  canMeetSuccessor?: true
   /** The command that continues their last session. */
   restart?: string
   /** The same for their last session in the tool they don't work in now. */

@@ -55,11 +55,17 @@ export function createOutbox({ store, courier, pi, states, wake, isBusy = () => 
   const sessionKey = (personId: string, session: string) =>
     states().find((s) => s.personId === personId)?.consoles?.find((c) => c.name === session)?.sessionId ?? `${personId} ${session}`
   /** Who the agent is and who else is there, unless its session knows already. An urgent message carries nothing else. */
+  /** The project of someone who works from another folder. */
+  const folderOutside = (id: string): string | undefined => {
+    const { people, repos } = store.config()
+    const person = people.find((p) => p.id === id && p.worksFrom)
+    return person && repos.find((r) => r.name === person.repo)?.path
+  }
   const introFor = ({ personId, session, wake: sleeper }: Receiver, urgent: boolean, at: string): string | undefined => {
     const people = store.people()
     const person = people.find((p) => p.id === personId)
     if (urgent || !person) return undefined
-    const text = introductionFor(person, people)
+    const text = introductionFor(person, people, folderOutside(person.id))
     const known = store.introduction(sleeper ?? sessionKey(personId, session))
     return known?.text === text && Date.parse(at) - Date.parse(known.at) < REPEAT_AFTER_MS ? undefined : text
   }

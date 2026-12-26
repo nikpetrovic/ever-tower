@@ -1,5 +1,5 @@
-import { basename, join } from 'node:path'
-import { agentNameOf, isSameRole } from '../shared/roles.ts'
+import { basename, join, resolve } from 'node:path'
+import { agentNameOf, isAuditor, isSameRole } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
 import { isManIn } from '../shared/portraits.ts'
 import type { Lost, NewRole, Obstacle, Person, Returning, Role, RoleFile, RoleUpdate, RunningAgent, SessionChoices } from '../shared/types.ts'
@@ -13,7 +13,12 @@ import type { SessionFacts } from './roleCheck.ts'
 import type { Tool } from './roster.ts'
 import type { Store } from './store.ts'
 
-interface Deps { store: Store; claudeDir: string }
+interface Deps { store: Store; claudeDir: string; /** Where the auditors run. */ towerDir?: string }
+/** What is needed to start someone new. */
+export interface NewStart extends NewRole { agent: string | null; readingTools: string[]; /** Where the session runs. */ folder: string; /** Another folder it may read. */ addDir?: string }
+
+const TOWER = resolve(import.meta.dirname, '../..')
+const noTower = (role: string, project: string): Obstacle => ({ reason: 'Auditors run in EverTower’s own folder, which isn’t one of the projects here.', ways: [{ title: 'Start one in a terminal', steps: [{ text: 'Run this in EverTower’s folder.', command: `npm run audit ${agentNameOf(role).replace(/-auditor$/, '')} ${basename(project)}` }] }] })
 /** Where someone would go on. */
 export interface LastPlace { sessionId: string; path: string }
 export interface OpenSession { agent: RunningAgent; startedWith: string | null | undefined; pi?: PiSession }
@@ -33,7 +38,7 @@ const readingToolsOf = (file: AgentFile | null) => READING_TOOLS.filter((t) => !
 const roleFile = (file: AgentFile): RoleFile => ({ path: file.path, tools: file.tools, instructions: file.instructions, print: printOf(file) })
 
 /** Answers whether people really have the roles EverTower shows. */
-export function createRolesInUse({ store, claudeDir }: Deps) {
+export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
   const agentsIn = (path: string) => join(path, '.claude/agents')
   const personal = join(claudeDir, 'agents')
   /** What was read since the last `forget`, so that one look at everyone reads each folder once. */
@@ -51,7 +56,7 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
   const agentOf = (person: Member) => person.agent ?? (person.role === 'liaison' ? repoLiaison(person) : undefined) ?? null
   /** Someone in Claude Code whose session is closed, as if it were open. */
   const asIfOpen = (person: Member, last: LastPlace | null): OpenSession => {
-    const path = last?.path ?? pathOf(person)
+    const path = last?.path ?? store.config().repos.find((r) => r.name === person.worksFrom)?.path ?? pathOf(person)
     return { startedWith: agentOf(person), agent: { sessionId: last?.sessionId ?? '?', name: person.name, project: basename(path), path, status: 'offline' } }
   }
   const factsOf = ({ agent, startedWith, pi }: OpenSession): SessionFacts => {
@@ -114,7 +119,7 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
       // Without its file, a new session would have no role either.
       if (!file && !isSameRole(role, 'worker')) return { reason, ways: check(role, session)?.ways ?? [] }
       return { reason, ways: [{ title: 'Let someone new take over', steps: [
-        { text: 'Run this in a terminal. It starts a new session, which knows nothing of the old one.', command: freshCommand(person.tool ?? 'claude', last.path, file?.name) },
+        { text: 'Run this in a terminal. It starts a new session, which knows nothing of the old one.', command: freshCommand(person.tool ?? 'claude', last.path, file?.name, person.worksFrom && pathOf(person)) },
         { text: `It appears as a new agent. Open it, and choose “Successor of ${person.name}” under “Who is it?”.` },
       ] }] }
     },
@@ -189,10 +194,14 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
         }),
       }
     },
-    forNew: (path: string): (NewRole & { agent: string | null; readingTools: string[] })[] => store.roles().map(({ name, description }) => {
+    /** Whether someone new could get exactly what this lost person has. The settings file may name another agent for them, with other limits. */
+    canMeetSuccessor: (person: Member): boolean => person.tool !== 'pi' && isSameRole(roleOf(person), person.role) && pathOf(person) !== '' && store.roles().some((r) => r.name === person.role),
+    forNew: (project: string): NewStart[] => store.roles().map(({ name, description }) => {
+      const path = isAuditor(name) ? towerDir : project
+      const isPossible = path === project || store.config().repos.some((r) => r.path === path)
       const session: OpenSession = { startedWith: null, agent: { sessionId: '?', name, project: basename(path), path, status: 'offline' } }
       const file = currentFile(name, session)
-      return { name, description, obstacle: check(name, { ...session, startedWith: file?.name ?? null }), tools: file ? file.tools : null, agent: file?.name ?? null, readingTools: readingToolsOf(file) }
+      return { name, description, obstacle: isPossible ? check(name, { ...session, startedWith: file?.name ?? null }) : noTower(name, project), folder: path, ...(path !== project && { addDir: project }), tools: file ? file.tools : null, agent: file?.name ?? null, readingTools: readingToolsOf(file) }
     }),
     /** The roles, each with the place of its instructions. */
     withFiles(roles: Role[]): Role[] {

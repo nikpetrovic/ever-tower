@@ -16,17 +16,24 @@ export interface OwnedSession { session: string; person: string; tool: Tool; pat
 
 /** Someone whose work a new person has taken over. */
 export interface Succession { person: string; successor: string; at: string }
-export interface Fates { lost: ReadonlySet<string>; successions: Succession[]; candidates?: ReadonlySet<string> }
+export interface Fates { lost: ReadonlySet<string>; successions: Succession[]; /** Each with the one whose work they would take over. */ candidates?: ReadonlyMap<string, string | null> }
 
 /** The settings file and the added people together, everyone in the tool they work in now. */
 export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[] = [], homes: ReadonlyMap<string, Tool> = new Map(), { lost, successions, candidates }: Fates = { lost: new Set(), successions: [] }): Config {
   const all = [...config.people, ...rows.map(({ id, repo, role, name, photo, agent, tool }): Member => ({ id, repo, role, name, photo, added: true, ...(tool === 'pi' && { tool }), agent }))]
+  /** An auditor works from EverTower's folder, for another project. */
+  const worksFrom = new Map(rows.flatMap((r): [string, string][] => {
+    const place = r.tool === 'claude' ? config.repos.find((x) => x.path === r.path)?.name : undefined
+    return place && place !== r.repo && config.repos.some((x) => x.name === r.repo) ? [[r.id, place]] : []
+  }))
+  /** Only while there is somebody to follow. */
+  const isAwaited = (id: string | null | undefined): id is string => typeof id === 'string' && lost.has(id) && all.some((p) => p.id === id) && !successions.some((s) => s.person === id)
   const nameOf = (id: string) => all.find((p) => p.id === id)?.name ?? ''
   const fateOf = (id: string): Partial<Member> => {
     const next = successions.find((s) => s.person === id)
     const last = successions.find((s) => s.successor === id)
     return {
-      ...(candidates?.has(id) && { candidate: true as const }), ...(lost.has(id) && { lost: true }), ...(next && { former: { by: next.successor, name: nameOf(next.successor), at: next.at } }),
+      ...(candidates?.has(id) && { candidate: true as const, ...(isAwaited(candidates.get(id)) && { succeeds: candidates.get(id)! }) }), ...(worksFrom.has(id) && { worksFrom: worksFrom.get(id)! }), ...(lost.has(id) && { lost: true }), ...(next && { former: { by: next.successor, name: nameOf(next.successor), at: next.at } }),
       ...(last && { tookOver: { from: last.person, name: nameOf(last.person), at: last.at } }),
     }
   }
@@ -63,12 +70,12 @@ export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[
   }
 }
 
-/** Who a session of this project belongs to: the one with its agent. A session with an agent of nobody, or of more than one, is nobody's, so that the user says who it is. Someone lost gets no new ones, but could still have a successor. */
+/** Who a session of this project belongs to: the one with its agent. A session with an agent of nobody, or of more than one, is nobody's, so that the user says who it is. The same goes when it could be someone's who works from this folder for another project. Someone lost gets no new ones, but could still have a successor. */
 export function memberFor(config: Config, repo: RepoConfig, agent: string | null): Member | null {
-  const own = config.people.filter((p) => isCurrent(p) && !p.candidate && p.tool !== 'pi' && p.repo === repo.name)
+  const own = config.people.filter((p) => isCurrent(p) && !p.candidate && p.tool !== 'pi' && (p.worksFrom ?? p.repo) === repo.name)
   const agentOf = (p: Member) => (p.agent === undefined && p.role === 'liaison' ? repo.liaisonAgent : p.agent)
   const [first, ...others] = own.filter((p) => (agentOf(p) ?? null) === agent)
-  return first && !first.lost && others.length === 0 ? first : null
+  return first && !first.lost && !first.worksFrom && others.length === 0 ? first : null
 }
 
 /** The folder's name, with the one above it when another project has the same. */
@@ -114,24 +121,29 @@ export function comesBack(store: Store, found: Found, photo: string): AddedRow |
   return before && (store.config().owners?.[found.sessionId] !== undefined || before.photo === photo) ? before : undefined
 }
 
-/** A new person takes over the work of someone who is lost: role, project, character and a place in the conversations. Everything until now stays with the old one. */
+/** Character, gender and a place in the conversations pass on. Everything until now stays with the old one. */
+function takeOver(store: Store, old: Person, { id, name, isMan }: { id: string; name: string; isMan: boolean }, at: string, theirs: OwnedSession[], /** They already have a conversation of their own. */ hasChat = false): void {
+  theirs.forEach(store.giveSession)
+  store.setSuccessor({ person: old.id, successor: id, at })
+  for (const person of [old.id, id]) store.setGender(person, isMan)
+  if (old.character) store.updatePerson(id, { character: old.character })
+  for (const c of store.conversations()) {
+    if (c.members === 'all' || !c.members.includes(old.id) || (hasChat && isChat(c) && c.members.length === 1)) continue
+    // The old one stays a member, so that their messages stay there too.
+    store.saveConversation({ ...c, members: [...c.members, id], name: isChat(c) ? c.name.replaceAll(old.name, () => name) : c.name })
+  }
+}
+
+/** A new person takes over the work of someone who is lost, with the same role and project. */
 export function succeed(store: Store, old: Person, found: Found, { name, photo, isMan }: { name: string; photo: string; isMan: boolean }, { role, at, theirs, others }: { role: string; /** Since when the new one does the work. */ at: string; theirs: OwnedSession[]; others: OwnedSession[] }): Person {
   const id = randomUUID()
   const { path, agent, tool } = placeOf(store, found)
   store.transaction(() => {
     others.forEach(store.giveSession)
-    theirs.forEach(store.giveSession)
     store.saveAdded({ id, path, agent, tool, repo: old.repo, role, name, photo, sessions: tool === 'pi' ? [found.sessionId] : [] })
-    store.setSuccessor({ person: old.id, successor: id, at })
+    takeOver(store, old, { id, name, isMan }, at, theirs)
     if (!store.roles().some((r) => r.name === role)) store.saveRole({ id: randomUUID(), name: role, description: '' })
-    for (const person of [old.id, id]) store.setGender(person, isMan)
     if (old.assignment) store.setAssignment(id, old.assignment)
-    if (old.character) store.updatePerson(id, { character: old.character })
-    for (const c of store.conversations()) {
-      if (c.members === 'all' || !c.members.includes(old.id)) continue
-      // The old one stays a member, so that their messages stay there too.
-      store.saveConversation({ ...c, members: [...c.members, id], name: isChat(c) ? c.name.replaceAll(old.name, () => name) : c.name })
-    }
     claim(store, id, found)
   })
   return store.people().find((p) => p.id === id)!
@@ -161,16 +173,17 @@ export function addPerson(store: Store, { sessionId, ...found }: Found, { name, 
 }
 
 /** Someone the user wants to get to know, in a session EverTower has started. */
-export function saveCandidate(store: Store, row: AddedRow, session: string): void {
+export function saveCandidate(store: Store, row: AddedRow, { session, folder, succession }: { session: string; /** Where it runs. An auditor's isn't the project. */ folder: string; succession: { person: string; isMan: boolean } | null }): void {
   store.saveAdded(row)
-  store.setCandidate(row.id, session)
+  store.setCandidate(row.id, session, succession?.person ?? null)
+  if (succession) store.setGender(row.id, succession.isMan)
   store.setStarted(session, row.agent)
   store.endAttempt(row.id)
-  store.giveSession({ session, person: row.id, tool: 'claude', path: row.path })
+  store.giveSession({ session, person: row.id, tool: 'claude', path: folder })
 }
 
 /** From now on a colleague, who goes on in a copy of the old session. `others` as in `addPerson`. */
-export function employCandidate(store: Store, { id, role }: Person, { old, sessionId, path, agent }: { old: string; sessionId: string; path: string; agent: string | null }, assignment: Assignment, others: OwnedSession[]): void {
+export function employCandidate(store: Store, { id, role, name }: Person, { old, sessionId, path, agent }: { old: string; sessionId: string; path: string; agent: string | null }, assignment: Assignment, others: OwnedSession[], /** Whose work they take over, if that person is still lost. */ before: { person: Person; theirs: OwnedSession[] } | null): void {
   store.transaction(() => {
     others.forEach(store.giveSession)
     store.giveSession({ session: sessionId, person: id, tool: 'claude', path })
@@ -179,7 +192,9 @@ export function employCandidate(store: Store, { id, role }: Person, { old, sessi
     store.endAttempt(id)
     store.endCandidacy(id)
     store.setAssignment(id, assignment)
-    joinGroup(store, id, role)
+    // A successor gets the places of the one before instead.
+    if (before) takeOver(store, before.person, { id, name, isMan: store.isMan(id) ?? true }, new Date().toISOString(), before.theirs, true)
+    else joinGroup(store, id, role)
   })
 }
 

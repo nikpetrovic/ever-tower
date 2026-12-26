@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { Console, NewRole, Obstacle, Person, PersonState, RunningAgent, SessionChoices, TowerEvent } from '../shared/types.ts'
+import type { Console, Obstacle, Person, PersonState, RunningAgent, SessionChoices, TowerEvent } from '../shared/types.ts'
 import { isCurrent, isInProject, piPersonFor, repoForPath } from './config.ts'
 import type { Config, Member, RepoConfig } from './config.ts'
 import { compareInbox } from './inbox.ts'
@@ -10,7 +10,7 @@ import { createJoiner } from './join.ts'
 import { parsePiLines, piFolderName, sessionIdOf } from './pi.ts'
 import type { PiRole, PiSession } from './piLink.ts'
 import { createRolesInUse } from './rolesInUse.ts'
-import type { LastPlace, OpenSession } from './rolesInUse.ts'
+import type { LastPlace, NewStart, OpenSession } from './rolesInUse.ts'
 import { memberFor, removedBefore } from './roster.ts'
 import { claudeFolderName as folderName, createHistory } from './history.ts'
 import type { Found, OwnedSession, Tool } from './roster.ts'
@@ -27,15 +27,15 @@ const CLEANUP_AFTER_MS = 30 * 24 * 60 * 60 * 1000
 
 const LOST_UNKNOWN = 'Can’t check who can be continued'
 
-interface Deps { config: Config; store: Store; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]>; setPiRole?: (sessionId: string, role: PiRole | null) => Promise<boolean> }
+interface Deps { config: Config; store: Store; /** EverTower's own folder. */ towerDir?: string; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]>; setPiRole?: (sessionId: string, role: PiRole | null) => Promise<boolean> }
 export type Collector = ReturnType<typeof createCollector>
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-export function createCollector({ config, store, listAgents, listPi = async () => [], setPiRole = async () => false }: Deps) {
+export function createCollector({ config, store, towerDir, listAgents, listPi = async () => [], setPiRole = async () => false }: Deps) {
   const joiner = createJoiner(store)
-  const roles = createRolesInUse({ store, claudeDir: config.claudeDir })
+  const roles = createRolesInUse({ store, claudeDir: config.claudeDir, ...(towerDir && { towerDir }) })
   const hasHistory = createHistory(config)
   const listeners = new Set<(e: TowerEvent) => void>()
   const projectsDir = join(config.claudeDir, 'projects')
@@ -262,7 +262,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
 
   const stateOf = (p: Member): PersonState => {
     const gone = p.lost ? lastPlaceOf(p, homeOf(p)) : null
-    if (gone) return { personId: p.id, status: 'offline', sessions: [], lost: roles.lostOf(asShown([p])[0]!, gone), ...elsewhereOf(p) }
+    if (gone) return { personId: p.id, status: 'offline', sessions: [], lost: roles.lostOf(asShown([p])[0]!, gone), ...(roles.canMeetSuccessor(p) && { canMeetSuccessor: true as const }), ...elsewhereOf(p) }
     const own: Console[] = [...piConsoles(open.inPi, p), ...claudeSessionsOf(p)]
     const consoles = own.map(({ name, status, attachId, sessionId, tool }) => ({ name, status, attachId, sessionId, ...(tool && { tool }) }))
     const home = homeOf(p)
@@ -364,7 +364,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       const { pi } = store.config()
       const people = asShown(currentPeople().filter((p) => !p.candidate))
       const project = repoForPath(store.config(), found.agent.path)?.name
-      const worksThere = (p: Person) => p.repo === project || pi?.people.some((x) => x.person === p.id && x.path === found.agent.path)
+      const worksThere = (p: Member) => p.repo === project || (p.worksFrom !== undefined && p.worksFrom === project) || pi?.people.some((x) => x.person === p.id && x.path === found.agent.path)
       const possible = ownerOf(sessionId) ? [] : people.filter(worksThere)
       const returning = possible.filter((p) => !p.lost).map((p) => ({ person: p, open: openSessionsOf(p)[0] ?? null }))
       const choices = roles.choicesFor(found, ownerOf(sessionId), returning, possible.filter((p) => p.lost), isFree(sessionId))
@@ -405,7 +405,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       return obstacle
     },
     /** Every role, and whether someone new could get it in this folder. */
-    rolesForNew: (path: string): (NewRole & { agent: string | null; readingTools: string[] })[] => {
+    rolesForNew: (path: string): NewStart[] => {
       roles.forget()
       return roles.forNew(path)
     },

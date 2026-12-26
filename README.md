@@ -48,7 +48,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **New candidate:** starts Claude Code in one of your projects, without a terminal. You talk first: until you employ them, a candidate can only read files in the project. **Write down what we agreed** asks for a short assignment, which you can change before you click **Employ**. They then get all tools of their role, remember the conversation and start to work. **Don't employ** ends the session, and the name and photo are free again. In a new project, Claude Code first asks once in a terminal whether you trust the folder.
 - **Several people with the same role:** a project can have as many researchers as you like. Meet another candidate, or start another session with the same agent in a terminal. If that one counts as someone's, open their profile and click "This is someone else…" at that session. Once two people have the same role, EverTower asks you whose each new session is.
 - **Assignment:** a topic and what you want from this person, in their profile. The topic is shown beside the role. The agent gets the text as your instruction with your next message that isn't urgent, and again when you change it. It limits nothing: what an agent can do is decided by its role's file.
-- **Can't come back:** when the history of someone's last session no longer exists, they can't be continued. Claude Code deletes it after 30 days by default. The profile has the command for a new session. Open it on the page and choose "Successor of …" under "Who is it?". The new person gets the role, the project and the place in the conversations, another name and photo, and the label **Reincarnated**. Earlier messages stay with the old person.
+- **Can't come back:** when the history of someone's last session no longer exists, they can't be continued. Claude Code deletes it after 30 days by default. **Meet a successor** in the profile starts a conversation with a candidate, who takes over once you employ them. The profile also has the command for a new session in a terminal. Open that one on the page and choose "Successor of …" under "Who is it?". The new person gets the role, the project and the place in the conversations, another name and photo, and the label **Reincarnated**. Earlier messages stay with the old person.
 - **Photos:** nobody gets a photo that someone else has or had. When no fitting one is left, the page asks for a new one. Someone you removed comes back with their own photo.
 - **This is someone else…:** in a profile, next to an open session that EverTower counts as the wrong person's.
 - **People:** click a photo to see current and earlier work, show only that person's messages, or change the name and photo (and the role of someone you added).
@@ -101,12 +101,12 @@ With the first message to a session, EverTower tells the agent its name, its cha
 
 ## Auditors
 
-An auditor examines one project beside this one and reports flaws. It never changes the project. In the ever-tower folder:
+An auditor examines one project beside this one and reports flaws. It never changes the project. Click **+ New candidate** on the page and choose an auditor role, or run this in the ever-tower folder:
 
 ```bash
 npm run audit security ever-news
 ```
 
-Types: `security`, `performance`, `code-quality`, `test`, `accessibility`. It opens as a normal Claude Code session, so you can talk to it. It ends with a short summary, and the full report is saved in `data/audits/`, which stays on this computer. To follow it in EverTower, add it like any other running agent.
+Types: `security`, `performance`, `code-quality`, `test`, `accessibility`. It opens as a normal Claude Code session, so you can talk to it. Every audit ends with a short summary, and the full report is saved in `data/audits/`, which stays on this computer. To follow one from the terminal in EverTower, add it like any other running agent.
 
 What each one looks for is in `.claude/agents/`, and the shared rules are in `docs/guides/auditing.md`.
