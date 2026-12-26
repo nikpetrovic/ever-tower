@@ -4,7 +4,7 @@ import { findSecrets } from '../shared/mask.ts'
 import { formatTime } from '../shared/profile.ts'
 import { findTag, matchPeople, taggedPeople } from '../shared/tags.ts'
 import type { Item, Person } from '../shared/types.ts'
-import { audienceOf, chatReceivers, EMPTY_DRAFT, hasContent, receiversOf, strangerIn, withoutAnswer } from './draft.ts'
+import { audienceOf, chatReceivers, EMPTY_DRAFT, hasContent, isStarted, receiversOf, strangerIn, withoutAnswer } from './draft.ts'
 import type { Draft, DraftReceiver } from './draft.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { DirectoryContext, listNames } from './people.tsx'
@@ -113,6 +113,11 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
     // The second click of a double click must not answer a question that has only just appeared.
     if (e.detail <= 1) submit()
   }
+  const cancel = () => {
+    clearError()
+    change(EMPTY_DRAFT)
+    box.current?.focus()
+  }
   const onEnter = () => {
     // Only the button answers the question about a password, so that pressing Enter twice doesn't.
     if (isReady && !warnsOfSecret) submit()
@@ -131,6 +136,7 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
       {error && !confirming && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         {!chat && <label><input type="checkbox" checked={draft.urgent} onChange={(e) => change({ ...draft, urgent: e.target.checked })} /> Urgent</label>}
+        {isStarted(draft) && !busy && <button type="button" onClick={cancel}>Cancel</button>}
         <button type="button" className="primary" disabled={!isReady} onClick={onClick}>{label}</button>
       </div>
       {confirming && <UrgentDialog draft={draft} feed={feed} busy={busy} error={error} onDraft={change} onClose={() => setConfirming(false)} onSend={(chosen) => void sendTo(chosen)} />}

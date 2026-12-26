@@ -26,6 +26,9 @@ const ownText = ({ text, answers }: Draft) => (answers && text.startsWith(answer
 
 export const hasContent = (draft: Draft): boolean => ownText(draft).trim() !== ''
 
+/** Whether there is anything to cancel. */
+export const isStarted = (draft: Draft): boolean => draft.text !== '' || draft.answers !== null || draft.only !== undefined
+
 /** The answer goes to the session that asked, when it is known. */
 export function withAnswer(draft: Draft, item: Item, session?: string): Draft {
   if (item.from.type !== 'person') return draft

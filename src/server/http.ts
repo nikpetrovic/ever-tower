@@ -61,7 +61,7 @@ function addConversations(app: FastifyInstance, { store }: Deps): void {
   const isPerson = (id: string) => store.config().people.some((p) => p.id === id)
   const newConversation = z.object({
     name,
-    members: z.array(z.string().refine(isPerson, 'Unknown person')).refine((m) => new Set(m).size >= 2, 'Choose at least two people'),
+    members: z.array(z.string().refine(isPerson, 'Unknown person')).min(1, 'Choose someone for the conversation'),
     updates: z.enum(['none', 'with']),
   })
   const find = (id: string) => store.conversations().find((c) => c.id === id)

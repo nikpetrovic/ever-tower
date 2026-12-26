@@ -29,7 +29,8 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Urgent:** asks the agents you tick to stop. You see the exact text and every running agent first, and nothing is sent before you confirm.
 - **Show all:** long messages show a short summary first; this opens the exact text.
 - **Follow:** the list moves with new messages until you scroll up. The button starts it again.
-- **Conversations you create** are chats: choose two or more people, and what you write goes to all of them without a tag. Offline Claude agents wake up; you see who before you send. Only your messages there and the replies to them are shown; what agents write to each other stays in "Everything". Each agent answers separately and is told who else got the message. Yes and No go only to the agent who asked.
+- **Cancel:** next to Send, empties the text area and ends an answer you started.
+- **Conversations you create** are chats: choose one or more people, and what you write goes to all of them without a tag. Offline Claude agents wake up; you see who before you send. Only your messages there and the replies to them are shown; what agents write to each other stays in "Everything". Each agent answers separately and is told who else got the message. Yes and No go only to the agent who asked.
 - **New messages:** a red number next to "Everything" and next to each conversation. It clears once they have been on your screen, and reading a message in one place clears it in both. Questions you haven't answered keep their own count on the "To you" button.
 - **Types:** turn messages between repos, messages within a repo, and updates on or off.
 - **Who is working:** a green "Working" label in the people list and at the top of the lanes, with the name of the session. Click the person to see how to open its console.
