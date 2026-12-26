@@ -11,7 +11,7 @@ export interface Receiver { personId: string; /** Name of the session that gets 
 /** `id` is made by the page, so that a repeated request can't send the message again. */
 export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null; /** The conversation it is written in. */ chat?: string }
 
-interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; onChange: () => void }
+interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
 
 /** Long sessions forget what they were told. */
@@ -36,12 +36,13 @@ function resultOf(outcome: SendOutcome): Pick<OutgoingRow, 'state' | 'reason' | 
 }
 
 /** Sends the user's messages, one helper per receiver. */
-export function createOutbox({ store, courier, pi, states, wake, onChange }: Deps) {
+export function createOutbox({ store, courier, pi, states, wake, isBusy = () => false, onChange }: Deps) {
   store.forgetSending()
 
   const checkReceiver = ({ personId, session, wake: sleeper }: Receiver) => {
     const state = states().find((s) => s.personId === personId)
     const sessions = state?.sessions ?? []
+    if (isBusy(personId)) throw new MessageRefused('This candidate is just being employed or ended. Try again in a moment.')
     if (state?.lost) throw new MessageRefused(state.lost.reason)
     if (state?.roleProblem) throw new MessageRefused(`${store.people().find((p) => p.id === personId)?.name ?? personId} doesn’t have the right role at the moment. ${state.roleProblem.reason}`)
     // It may have been opened since the page was drawn; the waker looks again.
@@ -123,7 +124,11 @@ export function createOutbox({ store, courier, pi, states, wake, onChange }: Dep
     },
     /** Throws at once when a receiver can't be reached; nothing is sent then. Otherwise ends when every result is known. */
     send(message: NewMessage): Promise<void> {
-      const { id, to, text, urgent, answers, audience } = message
+      const { id, text, urgent, answers, audience } = message
+      // A page that doesn't know yet may still ask for the session that a copy has replaced.
+      const retired = store.retired()
+      const to = message.to.map(({ wake: sleeper, ...r }) => (sleeper && !retired.has(sleeper) ? { ...r, wake: sleeper } : r))
+      if ((audience || to.length > 1) && store.people().some((p) => p.candidate && to.some((r) => r.personId === p.id))) throw new MessageRefused('A candidate only gets messages in their own conversation.')
       const chat = chatFor(message)
       const isShared = chat !== undefined && to.length > 1
       const at = new Date().toISOString()

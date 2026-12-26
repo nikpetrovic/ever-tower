@@ -4,12 +4,13 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { createCollector } from './collector.ts'
 import { loadConfig } from './config.ts'
+import { createEmployer } from './employ.ts'
 import { createCourier, runClaude } from './courier.ts'
 import { buildServer } from './http.ts'
 import { createOutbox } from './outbox.ts'
 import { createPiLink } from './piLink.ts'
 import { openStore } from './store.ts'
-import { createWaker, runInFolder } from './wake.ts'
+import { createWaker, runInFolder, startInFolder } from './wake.ts'
 
 const HOST = '127.0.0.1'
 const AGENTS_TIMEOUT_MS = 4000
@@ -42,9 +43,10 @@ async function main(): Promise<void> {
   const pi = config.pi && createPiLink(config.pi.linkDir)
   const collector = createCollector({ config, store, listAgents, listPi: pi?.list, setPiRole: pi?.setRole })
   const waker = createWaker({ run: runInFolder(), listAgents })
-  const wake = async (sessionId: string) => waker({ sessionId, cwd: collector.folderOf(sessionId) ?? '' })
-  const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), pi, states: collector.states, wake, onChange: collector.outgoingChanged })
-  const app = buildServer({ config, store, collector, outbox })
+  const wake = async (sessionId: string) => waker({ sessionId, cwd: collector.folderOf(sessionId) ?? '', onlyListed: store.isOfCandidate(sessionId) })
+  const employer = createEmployer({ start: startInFolder(), listAgents })
+  const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), pi, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged })
+  const app = buildServer({ config, store, collector, outbox, employer })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   console.log(`ever-tower is running at http://localhost:${config.port} (stop with Ctrl+C)`)

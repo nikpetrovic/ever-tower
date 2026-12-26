@@ -1,6 +1,6 @@
 # 057 — Get to know an agent, then employ it
 
-**Status:** approved by the user on 26 December 2026, including the changes marked **[changed]** after the test with real Claude Code. Step 1 is done; steps 2 and 3 follow.
+**Status:** approved by the user on 26 December 2026, including the changes marked **[changed]** after the test with real Claude Code. Steps 1 and 2 are done; step 3 follows.
 
 The user wants to start agents from EverTower without a terminal. There can be several with a similar role in one project, each tuned for its own topic: one researches weather APIs, one stock markets, one the right technology. The same goes for auditors. Before employing someone, the user talks with them until both agree on their purpose. **[user]** marks what the user asked for, **[call]** what I decided.
 
@@ -62,7 +62,7 @@ Their files are in EverTower's own `.claude/agents`, and `npm run audit` starts 
 ## How
 
 - `employ.ts` starts the candidate with `claude --bg --name <name> --agent <role> --tools <reading tools> --strict-mcp-config`, without a shell. The reading tools are Read, Grep and Glob, as far as the role has them.
-- **[changed]** Employing stops exactly this session and continues it with `--bg --resume <id> --agent <role>`. That makes a copy with a new ID and the full role. Both sessions belong to the same person. The copy repeats the earlier messages, with the same IDs, so EverTower shows them once. From then on, only the copy gets messages and is woken. The old session is never continued.
+- **[changed]** Employing stops exactly this session and continues it with `--bg --resume <id> --agent <role> --system-prompt-snapshot off` and a short, neutral text. That makes a copy with a new ID and the full role. Both sessions belong to the same person. The copy repeats the earlier messages, with the same IDs, so EverTower shows them once. From then on, only the copy gets messages and is woken. The old session is never continued.
 - EverTower checks in the transcript that the session has the right agent before it shows the role as active.
 - New tables: `candidates`, and `assignments` with topic, text and the time of the last change.
 - New routes: start a candidate, employ, don't employ, change an assignment. Each start has an ID made by the page, so a repeated click can't start a second agent.
@@ -80,6 +80,8 @@ In an empty folder outside all projects, with six sessions that were removed aft
 | An approval shows as waiting | Yes: `waiting`, "permission prompt" |
 | A folder that isn't trusted | Claude Code refuses to start, and says that the user has to run `claude` there once. |
 | Waking keeps the role | Yes, with all its tools. |
+| Employing really gives the full role | Only with a text at the start: without one, the copy kept the candidate's few tools in 3 of 3 tries, and `--tools default` didn't help in 2 of 3. With the text it worked in 4 of 4, but the agent's own list of tools stayed the old one. With `--system-prompt-snapshot off` too, that list was right as well (2 of 2). The finished code was then run once for a role and once for a worker: neither could write as a candidate, both could once employed, and both remembered the conversation. |
+| A candidate can be written to before the first message | Yes. The transcript only begins then, so EverTower keeps the agent of every session it has started. |
 
 ## Steps
 
@@ -88,7 +90,10 @@ Each is merged on its own and works by itself:
 1. **Done.** Assignments, and several people with the same role in a project. This already helps with agents the user starts in a terminal.
    - While only one person has a role, a new session with its agent still counts as theirs. "This is someone else…" in their profile gives it to someone new. That isn't offered once the user has written to them in that session, because it would part questions from answers, or when they couldn't go on anywhere else.
    - Once two people share an agent, a message sent to the bare name of the agent, which no session has, is shown as sent to that name and to neither of them.
-2. Candidates: start, talk, employ or not.
+2. **Done.** Candidates: start, talk, employ or not.
+   - The text at the start can be read by other programs on this computer, so it says nothing about the assignment. That follows as a normal message.
+   - A candidate whose session Claude Code no longer lists isn't woken: the limits would be lost.
+   - Auditors aren't offered yet.
 3. Auditors, and "Meet a successor".
 
 ## Tests

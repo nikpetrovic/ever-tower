@@ -1,23 +1,34 @@
-import { useMemo } from 'react'
+import { useContext, useMemo } from 'react'
 import { gather } from '../shared/broadcast.ts'
 import type { Conversation, Item, Person } from '../shared/types.ts'
+import { CandidateBar } from './CandidateBar.tsx'
+import type { TypedAssignment } from './CandidateBar.tsx'
 import { Composer } from './Composer.tsx'
 import type { Draft } from './draft.ts'
 import { MessageList } from './MessageList.tsx'
 import { useNotes } from './Note.tsx'
-import { listNames } from './people.tsx'
+import { DirectoryContext, listNames } from './people.tsx'
 
-interface Props { conversation: Conversation; members: Person[]; /** Only those of this conversation. */ items: Item[]; feed: Item[]; draft: Draft; onDraft: (draft: Draft) => void }
+interface Props { conversation: Conversation; members: Person[]; /** Only those of this conversation. */ items: Item[]; feed: Item[]; draft: Draft; onDraft: (draft: Draft) => void; typed: TypedAssignment | undefined; onTyped: (typed: TypedAssignment) => void; /** A candidate was employed, or not. */ onDecided: () => Promise<void> }
+
+/** In their own conversation, a candidate can be answered like everyone else. */
+export function ChatView(props: Props) {
+  const directory = useContext(DirectoryContext)
+  const candidate = props.members.find((p) => p.candidate)
+  const value = useMemo(() => (candidate ? { ...directory, people: [...directory.people, candidate] } : directory), [directory, candidate])
+  return <DirectoryContext value={value}><Chat {...props} candidate={candidate} /></DirectoryContext>
+}
 
 /** A regular chat between the user and a few agents. */
-export function ChatView({ conversation, members, items, feed, draft, onDraft }: Props) {
+function Chat({ conversation, members, items, feed, draft, onDraft, typed, onTyped, onDecided, candidate }: Props & { candidate: Person | undefined }) {
   const messages = useMemo(() => gather(items, { tagged: true }), [items])
   const { note, waitsForYou, failure } = useNotes({ feed, draft, onDraft, chatSize: members.length })
   return (
     <div className="chat">
-      <MessageList items={messages} label={`Chat: ${conversation.name}`} empty={`${listNames(members)} will get what you write here. What they said before is in “Everything”.`}
+      <MessageList items={messages} label={`Chat: ${conversation.name}`} empty={candidate ? `Tell ${candidate.name} what you need. They will ask about the goal and the limits before you employ them.` : `${listNames(members)} will get what you write here. What they said before is in “Everything”.`}
         render={note} waitsFor={waitsForYou} placeKey={`chatPlace:${conversation.id}`} answering={draft.answers?.itemId} />
       {failure}
+      {candidate && <CandidateBar person={candidate} chat={conversation.id} items={items} typed={typed} onTyped={onTyped} onChanged={onDecided} />}
       <Composer feed={feed} draft={draft} onDraft={onDraft} chat={{ id: conversation.id, members }} />
     </div>
   )

@@ -79,8 +79,8 @@ export function loadConfig(file: string): Config {
 /** Not someone whose work a successor does now. */
 export const isCurrent = (p: Person): boolean => !p.former
 
-/** Whether someone takes part in what their project does in Claude Code, such as the liaison's notes. */
-export const isInProject = (p: Member): boolean => p.tool !== 'pi' || p.moved === true
+/** Whether someone takes part in what their project does in Claude Code, such as the liaison's notes. A candidate doesn't yet. */
+export const isInProject = (p: Member): boolean => !p.candidate && (p.tool !== 'pi' || p.moved === true)
 
 /** Who a pi session belongs to: the one it was given to, or else the one who has its folder. */
 export function piPersonFor(config: Config, sessionId: string, cwd: string | null): string | null {

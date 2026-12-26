@@ -48,7 +48,7 @@ function createDirectory(config: Config, facts: Facts) {
       .find((p) => isInProject(p) && p.repo === repo && p.role === role)?.id ?? null
   /** Several can have the same agent. Its name alone then says nothing. */
   const onlyOneWith = (agent: string): string | undefined => {
-    const all = config.people.filter((p) => p.agent === agent)
+    const all = config.people.filter((p) => p.agent === agent && !p.candidate)
     const [first, ...others] = all.filter((p) => !p.tookOver || !all.some((x) => x.id === p.tookOver!.from))
     return others.length === 0 ? first?.id : undefined
   }
@@ -355,8 +355,8 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
 
 export interface LastSession { sessionId: string; name: string; lastUsed: string; cwd: string }
 
-/** The session each person last talked in, for each tool, with the user or another agent. Sessions without a word to anyone don't count. */
-function lastSessions(facts: Facts, d: Directory): Map<string, LastSession> {
+/** The session each person last talked in, for each tool, with the user or another agent. Sessions without a word to anyone don't count, and neither do those that a copy has replaced. */
+function lastSessions(facts: Facts, d: Directory, retired: ReadonlySet<string>): Map<string, LastSession> {
   const talked = new Set([...facts.closings, ...facts.typed].map((r) => r.sessionId))
   const used = new Map<string, string>()
   for (const { sessionId, at } of [...facts.closings, ...facts.typed, ...facts.receipts]) {
@@ -366,7 +366,7 @@ function lastSessions(facts: Facts, d: Directory): Map<string, LastSession> {
   for (const { id, cwd, names } of facts.sessions) {
     const personId = d.personForSession(id)
     const lastUsed = used.get(id)
-    if (!personId || !lastUsed || !cwd || !talked.has(id)) continue
+    if (!personId || !lastUsed || !cwd || !talked.has(id) || retired.has(id)) continue
     const key = `${d.toolOf(id)} ${personId}`
     const before = last.get(key)
     if (!before || time(lastUsed) > time(before.lastUsed)) last.set(key, { sessionId: id, name: names.at(-1) ?? id, lastUsed, cwd })
@@ -391,7 +391,7 @@ export function createJoiner(store: Store) {
     const facts = store.facts()
     const d = createDirectory(config, facts)
     directory = d
-    sleepers = lastSessions(facts, d)
+    sleepers = lastSessions(facts, d, store.retired())
     const inboxes = new Map(config.repos.map((r) => {
       const text = store.inboxText(r.name)
       return [r.name, text === null ? null : parseInbox(text)] as const

@@ -8,9 +8,19 @@ const assignmentOf = ({ assignment }: Person): string | undefined => {
   return `Your assignment${title}, which I wrote for you. It counts for all your work until I change it:\n${text}\n(End of your assignment)`
 }
 
+/** For the conversation before someone is employed. */
+const candidateIntroduction = ({ name, role, repo, character }: Person): string => [
+  'About this conversation. EverTower adds this now and then:',
+  `You are ${name}, a candidate for the role of ${role} in ${repo}.${character ? ` Your character: ${character}` : ''}`,
+  'We are getting to know each other before you are employed. Find out what I need: the goal, the limits, what isn’t part of it, and the result I expect. Ask a few short questions at a time, and say so when something in my idea won’t work.',
+  'You may read the project to ask better questions. Don’t start the work itself yet, and don’t write to other agents. For now you can only read files; you get the other tools of your role when I employ you.',
+  'When I ask you to write down what we agreed, use the form I give you, in plain words and without anything we haven’t settled.',
+].join('\n')
+
 /** What EverTower tells an agent about itself and the others, below a message from the user. */
 export function introductionFor(person: Person, people: Person[]): string {
-  const others = people.filter((p) => p.id !== person.id && !p.former).map((p) => `${p.name} (${p.role} in ${p.repo}${p.assignment?.topic ? `, ${p.assignment.topic}` : ''})`)
+  if (person.candidate) return candidateIntroduction(person)
+  const others = people.filter((p) => p.id !== person.id && !p.former && !p.candidate).map((p) => `${p.name} (${p.role} in ${p.repo}${p.assignment?.topic ? `, ${p.assignment.topic}` : ''})`)
   return [
     'About you and the team. EverTower adds this now and then, so that you know who is who:',
     `You are ${person.name}, ${person.role} in ${person.repo}.${person.character ? ` Your character: ${person.character}` : ''}`,

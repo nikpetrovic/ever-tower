@@ -10,6 +10,8 @@ import type { Conversation, TowerState } from '../shared/types.ts'
 import type { Collector } from './collector.ts'
 import { isCurrent } from './config.ts'
 import type { Config } from './config.ts'
+import { addCandidates } from './candidates.ts'
+import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
 import { fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
 import { isFixed, isSameRole } from '../shared/roles.ts'
@@ -28,7 +30,7 @@ const IMAGES = {
   'image/webp': { extension: 'webp', matches: (b: Buffer) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
 }
 
-interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox }
+interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without it, nobody new can be started. */ employer?: Employer }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -62,7 +64,9 @@ function addLiveEvents(app: FastifyInstance, collector: Collector): void {
 }
 
 /** Not someone former: nothing about them changes any more. */
-const isPersonIn = (store: Store) => (id: string) => store.config().people.some((p) => p.id === id && isCurrent(p))
+const canGetMessages = (store: Store) => (id: string) => store.config().people.some((p) => p.id === id && isCurrent(p))
+/** Not a candidate either: they are employed first. */
+const isPersonIn = (store: Store) => (id: string) => store.config().people.some((p) => p.id === id && isCurrent(p) && !p.candidate)
 
 function addConversations(app: FastifyInstance, { store }: Deps): void {
   const isPerson = isPersonIn(store)
@@ -149,7 +153,7 @@ function addRoles(app: FastifyInstance, { store }: Deps): void {
   })
 }
 
-function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: string): void {
+function addPeople(app: FastifyInstance, { store, collector, outbox, employer }: Deps, photosDir: string): void {
   const isPerson = isPersonIn(store)
   const knownRole = z.string().refine((role) => store.roles().some((r) => r.name === role), 'Unknown role')
   const someone = z.object({
@@ -194,6 +198,13 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
     return reply.code(201).send(added)
   }
 
+  if (employer) {
+    addCandidates(app, {
+      store, collector, outbox, employer, schemas: { person: someone.pick({ name: true, role: true, photo: true }), assignment },
+      problemWith: ({ name, role, photo }) => (isKnownName(name) ? `There is or was already someone called ${name}`
+        : store.photoOwner(photo) !== null ? PHOTO_TAKEN : isFitting(photo, role) ? null : NEEDS_MAN),
+    })
+  }
   app.get<{ Params: { id: string } }>('/api/sessions/:id', (request, reply) => {
     const choices = collector.choicesFor(request.params.id)
     return choices ? reply.header('cache-control', 'no-store').send(choices) : refuse(reply, 404, 'This session is closed')
@@ -258,7 +269,7 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
 
   app.patch<{ Params: { id: string } }>('/api/people/:id', async (request, reply) => {
     const { id } = request.params
-    const person = store.people().find((p) => p.id === id && isCurrent(p))
+    const person = store.people().find((p) => p.id === id && isPerson(id))
     if (!person) return refuse(reply, 404, 'Unknown person')
     const { role, assignment: assigned, ...patch } = z.object({ assignment: assignment.optional(), name: name.optional(), role: knownRole.optional(), character: z.string().trim().min(1, 'Please describe the character').max(200, 'The character is too long').optional() }).parse(request.body)
     if (role !== undefined) {
@@ -290,7 +301,7 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
 function addMessages(app: FastifyInstance, { store, outbox }: Deps): void {
   const newMessage = z.object({
     id: z.uuid(),
-    to: z.array(z.object({ personId: z.string().refine(isPersonIn(store), 'Unknown person'), session: z.string().min(1), wake: z.string().min(1).optional() })).min(1, 'Choose who gets the message'),
+    to: z.array(z.object({ personId: z.string().refine(canGetMessages(store), 'Unknown person'), session: z.string().min(1), wake: z.string().min(1).optional() })).min(1, 'Choose who gets the message'),
     text: z.string().max(MAX_TEXT_LENGTH, 'The message is too long').refine((t) => t.trim() !== '', 'Please write a message'),
     urgent: z.boolean(),
     answers: z.string().nullable(),
@@ -337,7 +348,7 @@ function findYourPhoto(photosDir: string): string | null {
 }
 
 export function buildServer(deps: Deps): FastifyInstance {
-  const { config, store, collector } = deps
+  const { config, store, collector, employer } = deps
   const photosDir = join(config.dataDir, 'photos')
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
 
@@ -358,7 +369,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
+      people: store.people(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

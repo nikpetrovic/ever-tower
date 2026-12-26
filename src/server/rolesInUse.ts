@@ -2,7 +2,7 @@ import { basename, join } from 'node:path'
 import { agentNameOf, isSameRole } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
 import { isManIn } from '../shared/portraits.ts'
-import type { Lost, Obstacle, Person, Returning, Role, RoleFile, RoleUpdate, RunningAgent, SessionChoices } from '../shared/types.ts'
+import type { Lost, NewRole, Obstacle, Person, Returning, Role, RoleFile, RoleUpdate, RunningAgent, SessionChoices } from '../shared/types.ts'
 import { printOf, readAgentFiles } from './agentFiles.ts'
 import type { AgentFile } from './agentFiles.ts'
 import { repoForPath } from './config.ts'
@@ -26,6 +26,10 @@ const stillOpen = ({ name }: Member, { agent }: OpenSession): Obstacle => ({
   reason: `${name} still has the session “${agent.name}” open in ${agent.tool === 'pi' ? 'pi' : 'Claude Code'}.`,
   ways: [{ title: 'Close it first', steps: [{ text: `To take knowledge along, ask ${name} there to write a short handover note in the project.` }, { text: agent.tool === 'pi' ? 'Type /quit in its console. This window then continues by itself.' : 'Type /exit in its console. This window then continues by itself.' }] }],
 })
+/** All a candidate gets, as far as the role has them. */
+const READING_TOOLS = ['Read', 'Grep', 'Glob']
+const readingToolsOf = (file: AgentFile | null) => READING_TOOLS.filter((t) => !file || ((!file.tools || file.tools.includes(t)) && !file.denied.includes(t)))
+
 const roleFile = (file: AgentFile): RoleFile => ({ path: file.path, tools: file.tools, instructions: file.instructions, print: printOf(file) })
 
 /** Answers whether people really have the roles EverTower shows. */
@@ -185,6 +189,11 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
         }),
       }
     },
+    forNew: (path: string): (NewRole & { agent: string | null; readingTools: string[] })[] => store.roles().map(({ name, description }) => {
+      const session: OpenSession = { startedWith: null, agent: { sessionId: '?', name, project: basename(path), path, status: 'offline' } }
+      const file = currentFile(name, session)
+      return { name, description, obstacle: check(name, { ...session, startedWith: file?.name ?? null }), tools: file ? file.tools : null, agent: file?.name ?? null, readingTools: readingToolsOf(file) }
+    }),
     /** The roles, each with the place of its instructions. */
     withFiles(roles: Role[]): Role[] {
       const { repos } = store.config()

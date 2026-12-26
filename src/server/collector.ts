@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { Console, Obstacle, Person, PersonState, RunningAgent, SessionChoices, TowerEvent } from '../shared/types.ts'
+import type { Console, NewRole, Obstacle, Person, PersonState, RunningAgent, SessionChoices, TowerEvent } from '../shared/types.ts'
 import { isCurrent, isInProject, piPersonFor, repoForPath } from './config.ts'
 import type { Config, Member, RepoConfig } from './config.ts'
 import { compareInbox } from './inbox.ts'
@@ -149,6 +149,8 @@ export function createCollector({ config, store, listAgents, listPi = async () =
   /** The agent a session was started with. Undefined until its transcript shows that it has begun. */
   const startedWith = ({ sessionId, path }: RunningAgent): string | null | undefined => {
     if (joiner.isKnownSession(sessionId)) return joiner.agentOf(sessionId)
+    const ours = store.startedWith(sessionId)
+    if (ours !== undefined) return ours
     const file = join(projectsDir, folderName(path), `${sessionId}.jsonl`)
     const lines = statSync(file, { throwIfNoEntry: false }) ? readNewLines(file, null).lines : []
     const agent = lines.filter((l) => l.includes('"agent-setting"')).flatMap((l) => parseLine(l).events).findLast((e) => e.type === 'session' && e.agent !== undefined)
@@ -178,7 +180,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     return !store.hasMessage(sessionId, owner.id, names) && joiner.sessionsOf(owner.id).some((s) => s.session !== sessionId && s.tool === homeOf(owner) && hasHistory(s.tool, s.session, s.path))
   }
   const homeOf = (p: Person): Tool => p.tool ?? 'claude'
-  const claudeSessionsOf = (p: Person) => open.agents.filter((s) => s.status !== 'offline' && joiner.personForSession(s.sessionId) === p.id)
+  const claudeSessionsOf = (p: Person) => open.agents.filter((s) => s.status !== 'offline' && !store.retired().has(s.sessionId) && joiner.personForSession(s.sessionId) === p.id)
   /** In both tools: an older session may still be open, or open again. */
   const openSessionsOf = (p: Person): OpenSession[] => [
     ...open.inPi.filter((s) => piPersonFor(store.config(), s.sessionId, s.cwd) === p.id).map(openPi),
@@ -229,7 +231,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
   }
   /** Looks who can't be continued any more. From then on new sessions aren't theirs, but everything until now stays theirs. */
   const findLost = (goneOn: ReadonlySet<string> = new Set()) => {
-    const changed = currentPeople().filter((p) => {
+    const changed = currentPeople().filter((p) => !p.candidate).filter((p) => {
       const isLost = openSessionsOf(p).length === 0 && !goneOn.has(p.id) && isHistoryGone(p)
       return isLost !== (p.lost === true)
     })
@@ -360,7 +362,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       if (!found) return null
       roles.forget()
       const { pi } = store.config()
-      const people = asShown(currentPeople())
+      const people = asShown(currentPeople().filter((p) => !p.candidate))
       const project = repoForPath(store.config(), found.agent.path)?.name
       const worksThere = (p: Person) => p.repo === project || pi?.people.some((x) => x.person === p.id && x.path === found.agent.path)
       const possible = ownerOf(sessionId) ? [] : people.filter(worksThere)
@@ -401,6 +403,11 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       const obstacle = roles.updateOf(person, session)!.obstacle
       if (!obstacle) roles.approve(person, session, print)
       return obstacle
+    },
+    /** Every role, and whether someone new could get it in this folder. */
+    rolesForNew: (path: string): (NewRole & { agent: string | null; readingTools: string[] })[] => {
+      roles.forget()
+      return roles.forNew(path)
     },
     rolesWithFiles: () => {
       roles.forget()

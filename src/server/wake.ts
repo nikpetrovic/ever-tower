@@ -3,9 +3,11 @@ import { existsSync } from 'node:fs'
 import { parseAgents } from './status.ts'
 
 export type Woken = { ok: true; /** The session's name now. */ name: string } | { ok: false; reason: string }
-export interface Sleeper { sessionId: string; cwd: string }
+export interface Sleeper { sessionId: string; cwd: string; /** Set for a candidate: only a listed session keeps the limits it was started with. */ onlyListed?: boolean }
 /** Runs Claude Code with these arguments in this folder. Gives the reason when it failed. */
 export type RunClaude = (args: string[], cwd: string) => Promise<string | null>
+/** The same, and also gives what it printed. */
+export type StartClaude = (args: string[], cwd: string) => Promise<{ problem: string | null; output: string }>
 
 interface Deps { run: RunClaude; listAgents: () => Promise<string>; everyMs?: number; limitMs?: number }
 
@@ -22,12 +24,13 @@ export function createWaker({ run, listAgents, everyMs = LOOK_EVERY_MS, limitMs 
   const underWay = new Map<string, Promise<Woken>>()
   const find = async (sessionId: string) => parseAgents(await listAgents()).find((a) => a.sessionId === sessionId)
 
-  const wake = async ({ sessionId, cwd }: Sleeper): Promise<Woken> => {
+  const wake = async ({ sessionId, cwd, onlyListed }: Sleeper): Promise<Woken> => {
     if (!SESSION_ID.test(sessionId)) return failed('its session is unknown.')
     const before = await find(sessionId)
     if (before && before.status !== 'offline') return { ok: true, name: before.name }
     // Without its folder, starting would fail with a misleading reason.
     if (!existsSync(cwd)) return failed('its folder no longer exists.')
+    if (onlyListed && !before?.attachId) return failed('Claude Code no longer lists this session, so its limits would be lost. Choose “Don’t employ”, and meet someone new.')
     // A listed session keeps the settings it was started with, such as its agent.
     const problem = await run(before?.attachId ? ['respawn', before.attachId] : ['--bg', '--resume', sessionId], cwd)
     if (problem) return failed(problem)
@@ -53,9 +56,15 @@ export function createWaker({ run, listAgents, everyMs = LOOK_EVERY_MS, limitMs 
 }
 
 /** Starts Claude Code without a shell. */
-export const runInFolder = (program = 'claude'): RunClaude => (args, cwd) => new Promise((resolve) => {
-  execFile(program, args, { cwd, timeout: START_LIMIT_MS }, (error, _stdout, stderr) => {
+export const startInFolder = (program = 'claude'): StartClaude => (args, cwd) => new Promise((resolve) => {
+  execFile(program, args, { cwd, timeout: START_LIMIT_MS }, (error, output, stderr) => {
     // Never the message of the error: it repeats the whole command.
-    resolve(error && (error.code === 'ENOENT' ? 'Claude Code was not found.' : stderr.trim().split('\n').at(-1) || 'Claude Code ended with an error.'))
+    const problem = error && (error.code === 'ENOENT' ? 'Claude Code was not found.' : stderr.trim().split('\n').at(-1) || 'Claude Code ended with an error.')
+    resolve({ problem, output })
   })
 })
+
+export const runInFolder = (program?: string): RunClaude => {
+  const start = startInFolder(program)
+  return async (args, cwd) => (await start(args, cwd)).problem
+}

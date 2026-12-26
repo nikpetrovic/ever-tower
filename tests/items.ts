@@ -31,5 +31,5 @@ export const towerState = (o: Partial<TowerState> = {}): TowerState => ({
     { id: 'liaisons', name: 'Liaisons', members: ['admin-liaison', 'news-liaison'], updates: 'none' },
     { id: 'updates', name: 'Worker updates', members: ['admin-worker', 'news-worker'], updates: 'only' },
   ],
-  running: [], roles: DEFAULT_ROLES, items: [], warnings: [], yourPhoto: null, usedPhotos: testConfig.people.map((p) => p.photo), ...o,
+  running: [], roles: DEFAULT_ROLES, projects: testConfig.repos.map((r) => r.name), items: [], warnings: [], yourPhoto: null, usedPhotos: testConfig.people.map((p) => p.photo), ...o,
 })
