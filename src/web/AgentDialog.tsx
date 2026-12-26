@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { portraitsFor, suggestName } from '../shared/portraits.ts'
-import type { Obstacle, Person, RunningAgent, SessionChoices } from '../shared/types.ts'
+import type { Obstacle, Person, RoleFile, RunningAgent, SessionChoices } from '../shared/types.ts'
 import { addPerson, continueAs } from './api.ts'
 import { StatusTag } from './Consoles.tsx'
 import { Modal } from './Modal.tsx'
@@ -38,6 +38,7 @@ export function AgentDialog({ agent: first, people, onClose, onAdded }: Props) {
   const [chosenRole, setChosenRole] = useState<string | null>(null)
   const [photo, setPhoto] = useState<string | null>(null)
   const [typedName, setTypedName] = useState<string | null>(null)
+  const [seen, setSeen] = useState<Record<string, RoleFile>>({})
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
 
@@ -48,8 +49,13 @@ export function AgentDialog({ agent: first, people, onClose, onAdded }: Props) {
   const name = typedName ?? suggestName(portrait, role, agent.project)
   const returning = choices?.returning.find((p) => p.id === who)
   const chosen = choices?.roles.find((r) => r.name === role)
+  // In pi, adding someone approves the version that is shown, so a changed one never takes its place by itself.
+  const current = chosen?.file
+  if (agent.tool === 'pi' && current && !seen[role]) setSeen({ ...seen, [role]: current })
+  const file = agent.tool === 'pi' ? seen[role] ?? current : current
+  const isChanged = !returning && current !== undefined && file?.print !== current.print
   const obstacle: Obstacle | null | undefined = returning ? returning.obstacle : chosen?.obstacle
-  const isReady = choices !== null && !isClosed && obstacle === null && (returning !== undefined || name.trim() !== '')
+  const isReady = choices !== null && !isClosed && !isChanged && obstacle === null && (returning !== undefined || name.trim() !== '')
 
   const add = async (e: FormEvent) => {
     e.preventDefault()
@@ -57,7 +63,7 @@ export function AgentDialog({ agent: first, people, onClose, onAdded }: Props) {
     setAdding(true)
     setError(null)
     try {
-      await (returning ? continueAs(returning.id, agent.sessionId) : addPerson({ sessionId: agent.sessionId, name, role, photo: portrait.photo, ...(chosen?.file && { print: chosen.file.print }) }))
+      await (returning ? continueAs(returning.id, agent.sessionId) : addPerson({ sessionId: agent.sessionId, name, role, photo: portrait.photo, ...(file && { print: file.print }) }))
       onClose()
       await onAdded()
     } catch (e) {
@@ -93,7 +99,13 @@ export function AgentDialog({ agent: first, people, onClose, onAdded }: Props) {
               <p className="role hint">{chosen?.description}{role === FIRST_CHOICE && ' A standard agent that follows the rules of its project.'}</p>
             </>
           )}
-        {!returning && chosen?.file && <p className="role hint">Instructions: <code>{chosen.file.path}</code><br />May use: {toolsText(chosen.file.tools)}</p>}
+        {!returning && file && current && (
+          <>
+            <p className="role hint">May use: {toolsText(file.tools)}<br />Instructions: <code>{file.path}</code></p>
+            <pre className="instructions" tabIndex={0} aria-label="Instructions">{file.instructions}</pre>
+          </>
+        )}
+        {isChanged && <p className="error" role="status">The role file has changed while this window was open. <button type="button" className="quiet" onClick={() => setSeen({ ...seen, [role]: current })}>Show the new version</button></p>}
         {obstacle && <ObstacleBox obstacle={obstacle} />}
         {!returning && !obstacle && (
           <>

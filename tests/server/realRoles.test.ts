@@ -268,7 +268,7 @@ describe('Marina in pi', () => {
   it('says before adding where the instructions are and what they allow', async () => {
     inPi = [pi.open('m1', news())]
     await look()
-    expect(await choice('m1')).toMatchObject({ file: { path: join(root, '.claude/agents/researcher.md'), tools: ['Read', 'Grep', 'WebSearch'], print: expect.any(String) } })
+    expect(await choice('m1')).toMatchObject({ file: { path: join(root, '.claude/agents/researcher.md'), tools: ['Read', 'Grep', 'WebSearch'], print: expect.any(String), instructions: 'Find it.' } })
     expect(await choice('m1', 'worker')).not.toHaveProperty('file')
   })
   it('keeps her history when she was added before sessions counted, and is added again', async () => {

@@ -509,6 +509,8 @@ test('gives an agent in pi a role that really works, and blocks one that doesnâ€
     await expect(dialog).toContainText('~/.claude/agents/writer.md')
     await expect(add).toBeDisabled()
     await dialog.getByLabel('Role').selectOption('researcher')
+    await expect(dialog.getByLabel('Instructions')).toHaveText('Find it.')
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'add-role.png') })
     await dialog.getByLabel('Name').fill('Marina R News')
     await add.click()
     const marina = page.locator('.sidebar .entry', { hasText: 'Marina R News' })

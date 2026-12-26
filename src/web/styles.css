@@ -310,7 +310,7 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .portraits img { border-radius: 50%; }
 .portraits input:checked + img { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink); }
 .portraits input:focus-visible + img { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--focus); }
-.dialog .hint { margin-top: 14px; font-size: 14px; }
+.dialog .hint { margin-top: 14px; font-size: 14px; overflow-wrap: anywhere; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .actions button, .button { padding: 7px 14px; border-radius: 6px; background: var(--panel); text-align: center; }
 .actions .primary { background: var(--ink); color: #fff; font-weight: 600; }
@@ -377,3 +377,5 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .role-change del::before { content: "− "; }
 .role-change .button { background: #fff; }
 .role-change .button:disabled { opacity: .4; cursor: default; }
+
+.instructions { max-height: 160px; margin: 8px 0 14px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: var(--panel); font-family: var(--console-font); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
