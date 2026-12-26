@@ -1,6 +1,8 @@
 import { basename, join, resolve } from 'node:path'
 import { agentNameOf, isAuditor, isSameRole } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
+import { TOOL_NAMES } from '../shared/tools.ts'
+import type { Tool } from '../shared/tools.ts'
 import { isManIn } from '../shared/portraits.ts'
 import type { Lost, NewRole, Obstacle, Person, Returning, Role, RoleFile, RoleUpdate, RunningAgent, SessionChoices } from '../shared/types.ts'
 import { printOf, readAgentFiles } from './agentFiles.ts'
@@ -10,7 +12,6 @@ import type { Member } from './config.ts'
 import type { PiRole, PiSession } from './piLink.ts'
 import { checkRole, fileFor, freshCommand, piRoleFor, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
-import type { Tool } from './roster.ts'
 import type { Store } from './store.ts'
 
 interface Deps { store: Store; claudeDir: string; /** Where the auditors run. */ towerDir?: string }
@@ -28,7 +29,7 @@ const PENDING: Obstacle = { reason: 'The role isn’t applied in this session ye
 const NOT_APPROVED: Obstacle = { reason: 'You haven’t approved the instructions of this role yet.', ways: [{ title: 'Approve them', steps: [{ text: 'Read them in the profile, then click “Use this version”.' }] }] }
 
 const stillOpen = ({ name }: Member, { agent }: OpenSession): Obstacle => ({
-  reason: `${name} still has the session “${agent.name}” open in ${agent.tool === 'pi' ? 'pi' : 'Claude Code'}.`,
+  reason: `${name} still has the session “${agent.name}” open in ${TOOL_NAMES[agent.tool ?? 'claude']}.`,
   ways: [{ title: 'Close it first', steps: [{ text: `To take knowledge along, ask ${name} there to write a short handover note in the project.` }, { text: agent.tool === 'pi' ? 'Type /quit in its console. This window then continues by itself.' : 'Type /exit in its console. This window then continues by itself.' }] }],
 })
 /** All a candidate gets, as far as the role has them. */
@@ -90,6 +91,9 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
     return !files || checkRole(roleOf(person), factsOf(session), files) ? undefined : piRoleFor(roleOf(person), factsOf(session), files)
   }
 
+  /** They work in another tool now, but an old Copilot session is open again. There it can only be a worker. */
+  const hasLeftOpen = (person: Member, { agent }: OpenSession) => agent.tool === 'copilot' && person.tool !== 'copilot'
+
   return {
     check,
     wanted,
@@ -101,10 +105,10 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
     warnings: (): string[] => [...problems.values()],
     /** Why the role of someone isn't real: in their open session, or in the one that would be continued. */
     problemOf(person: Member, open: OpenSession | null, last: LastPlace | null): Obstacle | null {
-      // What a closed pi session can do isn't known. Nothing can be sent to it either.
-      if (!open && person.tool === 'pi') return null
+      // What a closed session outside Claude Code can do isn't known. Nothing can be sent to it either.
+      if (!open && person.tool) return null
       const session = open ?? asIfOpen(person, last)
-      if (!session.pi) return check(roleOf(person), session)
+      if (!session.pi) return hasLeftOpen(person, session) && check(roleOf(person), session) ? stillOpen(person, session) : check(roleOf(person), session)
       const files = filesInUse(person, session)
       const problem = files ? checkRole(roleOf(person), factsOf(session), files) : NOT_APPROVED
       if (problem) return problem
@@ -142,10 +146,16 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
     },
     /** Whether someone can get another role now. */
     problemOfChange(person: Member, role: string, open: OpenSession[], last: LastPlace | null, restart: string | undefined): Obstacle | null {
-      if (person.tool !== 'pi') {
-        const problem = check(role, open[0] ?? asIfOpen(person, last))
+      if (person.tool === 'copilot') {
+        const { agent } = asIfOpen(person, last)
+        return check(role, { startedWith: null, agent: { ...agent, tool: 'copilot' } })
+      }
+      const left = open.find((s) => hasLeftOpen(person, s) && check(role, s))
+      if (left) return stillOpen(person, left)
+      if (!person.tool) {
+        const problem = (open.length > 0 ? open : [asIfOpen(person, last)]).map((s) => check(role, s)).find((p) => p !== null)
         // The session is nobody's once it has another agent, until the user says who it is.
-        return problem && { ...problem, ways: problem.ways.map((w) => (w.steps.some((s) => s.command) ? { ...w, steps: [...w.steps, { text: `It then appears as a new agent. Open it, and choose ${person.name} under “Who is it?”.` }] } : w)) }
+        return !problem ? null : { ...problem, ways: problem.ways.map((w) => (w.steps.some((s) => s.command) ? { ...w, steps: [...w.steps, { text: `It then appears as a new agent. Open it, and choose ${person.name} under “Who is it?”.` }] } : w)) }
       }
       if (open.length === 0 && !isSameRole(role, 'worker')) {
         return { reason: `${person.name} is offline, so EverTower can’t tell whether this role would work.`, ways: restart ? [{ title: `Start ${person.name} first`, steps: [{ text: 'Run this in a terminal, then choose the role again.', command: restart }] }] : [] }
@@ -161,8 +171,8 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
       const isNew = startedWith && !listed.some((r) => checkRole(r.name, facts, files) === null)
       const all = isNew ? [{ name: startedWith, description: files.find((f) => f.name === startedWith)?.description ?? '' }, ...listed] : listed
       const own = all.find((r) => checkRole(r.name, facts, files) === null)?.name
-      const taken: Obstacle | null = canBeNew || !owner ? null : agent.tool === 'pi'
-        ? { reason: `This session is ${owner.name}’s. Someone else needs a session of their own.`, ways: [{ title: 'Start one', steps: [{ text: 'Run this in a terminal. It then appears as a new agent.', command: freshCommand('pi', agent.path) }] }] }
+      const taken: Obstacle | null = canBeNew || !owner ? null : agent.tool
+        ? { reason: `This session is ${owner.name}’s. Someone else needs a session of their own.`, ways: [{ title: 'Start one', steps: [{ text: 'Run this in a terminal. It then appears as a new agent.', command: freshCommand(agent.tool, agent.path) }] }] }
         : { reason: `This session stays ${owner.name}’s: it is the only one they can go on in, you have said that it is theirs, or you have written to them there. Someone else needs a session of their own.`, ways: [{ title: 'Start one', steps: [
           { text: 'Run this in a terminal, and write a first message there.', command: freshCommand('claude', agent.path, startedWith ?? undefined) },
           { text: `If it doesn’t appear as a new agent, open the profile of ${owner.name} and click “This is someone else…” at the new session.` },
@@ -170,7 +180,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
       return {
         agent, owner: owner?.name ?? null,
         roles: all.map(({ name, description }) => {
-          const file = currentFile(name, session)
+          const file = agent.tool === 'copilot' ? null : currentFile(name, session)
           return { name, description, obstacle: checkRole(name, facts, files) ?? taken, ...(file && { file: roleFile(file) }) }
         }),
         successors: lost.map((p): Lost => {
@@ -185,17 +195,17 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
         }),
         returning: returning.flatMap(({ person: p, open }): Returning[] => {
           const home: Tool = p.tool ?? 'claude'
-          const isMove = home !== (session.pi ? 'pi' : 'claude')
+          const isMove = home !== (agent.tool ?? 'claude')
           const who = { id: p.id, name: p.name, ...(isMove && { movesFrom: home }) }
           // Within Claude Code the session decides the role.
-          if (!session.pi && !isMove) return (p.added || own === roleOf(p)) && !open && own ? [{ ...who, role: own, obstacle: checkRole(own, facts, files) }] : []
+          if (!agent.tool && !isMove) return (p.added || own === roleOf(p)) && !open && own ? [{ ...who, role: own, obstacle: checkRole(own, facts, files) }] : []
           const file = session.pi && !approvedFile(p) ? currentFile(roleOf(p), session) : null
           return [{ ...who, role: p.role, obstacle: open ? stillOpen(p, open) : checkRole(roleOf(p), facts, (session.pi && filesInUse(p, session)) || files), ...(file && { file: roleFile(file) }) }]
         }),
       }
     },
     /** Whether someone new could get exactly what this lost person has. The settings file may name another agent for them, with other limits. */
-    canMeetSuccessor: (person: Member): boolean => person.tool !== 'pi' && isSameRole(roleOf(person), person.role) && pathOf(person) !== '' && store.roles().some((r) => r.name === person.role),
+    canMeetSuccessor: (person: Member): boolean => !person.tool && isSameRole(roleOf(person), person.role) && pathOf(person) !== '' && store.roles().some((r) => r.name === person.role),
     forNew: (project: string): NewStart[] => store.roles().map(({ name, description }) => {
       const path = isAuditor(name) ? towerDir : project
       const isPossible = path === project || store.config().repos.some((r) => r.path === path)

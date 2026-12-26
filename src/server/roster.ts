@@ -2,16 +2,16 @@ import { randomUUID } from 'node:crypto'
 import { basename, dirname } from 'node:path'
 import type { Assignment, Person } from '../shared/types.ts'
 import { isChat } from '../shared/chat.ts'
+import type { Tool } from '../shared/tools.ts'
 import { isCurrent, repoForPath } from './config.ts'
 import type { Config, Member, RepoConfig } from './config.ts'
 import type { Store } from './store.ts'
 
 /** Someone the user has added on the page. They stay in the database when removed, so that nothing is lost. */
-export interface AddedRow { id: string; path: string; /** Null for sessions without an agent. */ agent: string | null; tool: 'claude' | 'pi'; repo: string; role: string; name: string; photo: string; /** Only those in pi. Empty for someone added before sessions were kept, who has the whole folder. */ sessions: string[] }
+export interface AddedRow { id: string; path: string; /** Null for sessions without an agent. */ agent: string | null; tool: Tool; repo: string; role: string; name: string; photo: string; /** Only those in pi. Empty for someone added before sessions were kept, who has the whole folder. */ sessions: string[] }
 
-export interface Found { path: string; agent: string | null; tool: 'claude' | 'pi'; sessionId: string }
+export interface Found { path: string; agent: string | null; tool: Tool; sessionId: string }
 
-export type Tool = 'claude' | 'pi'
 export interface OwnedSession { session: string; person: string; tool: Tool; path: string }
 
 /** Someone whose work a new person has taken over. */
@@ -20,7 +20,7 @@ export interface Fates { lost: ReadonlySet<string>; successions: Succession[]; /
 
 /** The settings file and the added people together, everyone in the tool they work in now. */
 export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[] = [], homes: ReadonlyMap<string, Tool> = new Map(), { lost, successions, candidates }: Fates = { lost: new Set(), successions: [] }): Config {
-  const all = [...config.people, ...rows.map(({ id, repo, role, name, photo, agent, tool }): Member => ({ id, repo, role, name, photo, added: true, ...(tool === 'pi' && { tool }), agent }))]
+  const all = [...config.people, ...rows.map(({ id, repo, role, name, photo, agent, tool }): Member => ({ id, repo, role, name, photo, added: true, ...(tool !== 'claude' && { tool }), agent }))]
   /** An auditor works from EverTower's folder, for another project. */
   const worksFrom = new Map(rows.flatMap((r): [string, string][] => {
     const place = r.tool === 'claude' ? config.repos.find((x) => x.path === r.path)?.name : undefined
@@ -37,18 +37,18 @@ export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[
       ...(last && { tookOver: { from: last.person, name: nameOf(last.person), at: last.at } }),
     }
   }
-  /** A successor in pi has the place of the one before in the project. */
+  /** A successor in another tool has the place of the one before in the project. */
   const isFromProject = (id: string): boolean => {
     const before = successions.find((s) => s.successor === id)
-    return all.some((p) => p.id === id && p.tool !== 'pi') || (before !== undefined && isFromProject(before.person))
+    return all.some((p) => p.id === id && !p.tool) || (before !== undefined && isFromProject(before.person))
   }
   const people = all.map((m) => ({ ...m, ...fateOf(m.id) })).map(({ tool, agent, ...p }): Member => {
     const home = homes.get(p.id) ?? tool ?? 'claude'
     // The settings file may name an agent for someone, which stays their role in pi.
     // Someone from its pi list has none there, but in Claude Code their sessions have the agent of their role.
     if (!p.added && tool === 'pi' && home === 'claude' && agent === undefined && p.role !== 'worker' && p.role !== 'liaison') return { ...p, agent: p.role }
-    const known = agent === undefined || (p.added && home === 'pi') ? {} : { agent }
-    return { ...p, ...known, ...(home === 'pi' && { tool: home }), ...(home === 'pi' && isFromProject(p.id) && { moved: true as const }) }
+    const known = agent === undefined || (p.added && home !== 'claude') ? {} : { agent }
+    return { ...p, ...known, ...(home !== 'claude' && { tool: home }), ...(home !== 'claude' && isFromProject(p.id) && { moved: true as const }) }
   })
   const own = owned.filter((s) => people.some((p) => p.id === s.person))
   const paths = new Map(rows.filter((r) => r.tool === 'claude' && !config.repos.some((x) => x.path === r.path)).map((r) => [r.path, r.repo]))
@@ -57,7 +57,7 @@ export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[
   const more = new Map(own.filter((s) => s.tool === 'claude' && !repoForPath(known, s.path)).map((s) => [s.path, people.find((p) => p.id === s.person)!.repo]))
   const inPi = Map.groupBy(own.filter((s) => s.tool === 'pi'), (s) => JSON.stringify([s.person, s.path]))
   // Whoever is gone keeps their sessions, but not the folder.
-  const hasFolder = (id: string) => homes.get(id) !== 'claude' && !people.some((p) => p.id === id && (p.lost || p.former))
+  const hasFolder = (id: string) => (homes.get(id) ?? 'pi') === 'pi' && !people.some((p) => p.id === id && (p.lost || p.former))
   return {
     ...config, people,
     repos: [...known.repos, ...[...more].map(([path, name]): RepoConfig => ({ name, path, exact: true }))],
@@ -72,7 +72,7 @@ export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[
 
 /** Who a session of this project belongs to: the one with its agent. A session with an agent of nobody, or of more than one, is nobody's, so that the user says who it is. The same goes when it could be someone's who works from this folder for another project. Someone lost gets no new ones, but could still have a successor. */
 export function memberFor(config: Config, repo: RepoConfig, agent: string | null): Member | null {
-  const own = config.people.filter((p) => isCurrent(p) && !p.candidate && p.tool !== 'pi' && (p.worksFrom ?? p.repo) === repo.name)
+  const own = config.people.filter((p) => isCurrent(p) && !p.candidate && !p.tool && (p.worksFrom ?? p.repo) === repo.name)
   const agentOf = (p: Member) => (p.agent === undefined && p.role === 'liaison' ? repo.liaisonAgent : p.agent)
   const [first, ...others] = own.filter((p) => (agentOf(p) ?? null) === agent)
   return first && !first.lost && !first.worksFrom && others.length === 0 ? first : null
@@ -140,7 +140,7 @@ export function succeed(store: Store, old: Person, found: Found, { name, photo, 
   const { path, agent, tool } = placeOf(store, found)
   store.transaction(() => {
     others.forEach(store.giveSession)
-    store.saveAdded({ id, path, agent, tool, repo: old.repo, role, name, photo, sessions: tool === 'pi' ? [found.sessionId] : [] })
+    store.saveAdded({ id, path, agent, tool, repo: old.repo, role, name, photo, sessions: tool === 'claude' ? [] : [found.sessionId] })
     takeOver(store, old, { id, name, isMan }, at, theirs)
     if (!store.roles().some((r) => r.name === role)) store.saveRole({ id: randomUUID(), name: role, description: '' })
     if (old.assignment) store.setAssignment(id, old.assignment)
@@ -156,13 +156,13 @@ export function addPerson(store: Store, { sessionId, ...found }: Found, { name, 
   const place = { ...found, path: repo?.path ?? found.path }
   const before = comesBack(store, { ...found, sessionId }, photo)
   // Someone from before sessions were kept has the whole folder in pi.
-  const hasFolder = before?.tool === 'pi' && before.sessions.length === 0
-  const sessions = found.tool === 'pi' && !hasFolder ? [sessionId] : []
+  const hasFolder = found.tool === 'pi' && before?.tool === 'pi' && before.sessions.length === 0
+  const sessions = found.tool === 'claude' || hasFolder ? [] : [sessionId]
   const row = { ...place, sessions, id: before?.id ?? randomUUID(), repo: before?.repo ?? repo?.name ?? projectName(config, place.path), role, name, photo }
   store.transaction(() => {
     others.forEach(store.giveSession)
     store.saveAdded(row)
-    // Someone who was removed may come back in the other tool.
+    // Someone who was removed may come back in another tool.
     if (before) store.setHome(row.id, found.tool)
     if (before && found.tool === 'claude') store.setAgentOf(row.id, found.agent)
     claim(store, row.id, { ...found, sessionId })
@@ -198,15 +198,15 @@ export function employCandidate(store: Store, { id, role, name }: Person, { old,
   })
 }
 
-/** Someone goes on in another session. `before` is everything they worked in until now, when they come from the other tool: it stays theirs. `others` as in `addPerson`. */
+/** Someone goes on in another session. `before` is everything they worked in until now, when they come from another tool: it stays theirs. `others` as in `addPerson`. */
 export function continueIn(store: Store, { id }: Person, found: Found, { role, before, others }: { role: string; before: OwnedSession[] | null; others: OwnedSession[] }): void {
   const { sessionId, path, agent, tool } = found
   store.transaction(() => {
     others.forEach(store.giveSession)
     before?.forEach(store.giveSession)
     if (before) store.setHome(id, tool)
-    if (before || tool === 'pi') store.giveSession({ session: sessionId, person: id, tool, path })
-    if (tool === 'pi') return
+    if (before || tool !== 'claude') store.giveSession({ session: sessionId, person: id, tool, path })
+    if (tool !== 'claude') return
     if (!store.roles().some((r) => r.name === role)) store.saveRole({ id: randomUUID(), name: role, description: '' })
     store.setAgentOf(id, agent)
     claim(store, id, found)

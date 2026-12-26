@@ -44,7 +44,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Limits:** write them as `tools: Read, Grep`. When EverTower can't tell for sure what a role may do, nobody gets it, and the page names the line to correct.
 - **Role not active:** the agent doesn't have its role at the moment, so nothing is sent to it. The profile says what to do.
 - **Starting someone again:** the profile has the command that continues the last session, with the role and the history. Any other command starts a new session, which remembers nothing.
-- **Moving between Claude Code and pi:** close the old session, start the other tool in the same project, open the new agent on the page and choose the person under "Who is it?". Name, photo, role, messages and conversations come along. What they remember doesn't, so ask for a short handover note first. The profile has the commands for the last session in each tool.
+- **Moving between Claude Code, pi and Copilot:** close the old session, start another one in the same project, open the new agent on the page and choose the person under "Who is it?". Name, photo, role, messages and conversations come along. What they remember doesn't, so ask for a short handover note first. The profile has the commands for the last session in each tool.
 - **New candidate:** starts Claude Code in one of your projects, without a terminal. You talk first: until you employ them, a candidate can only read files in the project. **Write down what we agreed** asks for a short assignment, which you can change before you click **Employ**. They then get all tools of their role, remember the conversation and start to work. **Don't employ** ends the session, and the name and photo are free again. In a new project, Claude Code first asks once in a terminal whether you trust the folder.
 - **Several people with the same role:** a project can have as many researchers as you like. Meet another candidate, or start another session with the same agent in a terminal. If that one counts as someone's, open their profile and click "This is someone else…" at that session. Once two people have the same role, EverTower asks you whose each new session is.
 - **Assignment:** a topic and what you want from this person, in their profile. The topic is shown beside the role. The agent gets the text as your instruction with your next message that isn't urgent, and again when you change it. It limits nothing: what an agent can do is decided by its role's file.
@@ -55,6 +55,24 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Your own picture:** save it as `you.png`, `you.jpg` or `you.webp` in `data/photos/` and reload the page.
 
 Text that looks like a password or key is covered until you click it.
+
+## Agents in GitHub Copilot
+
+Copilot sessions that you start in a terminal can appear in EverTower too. Set it up once, in this folder:
+
+```
+npm run setup:copilot
+```
+
+It updates Copilot if it is too old, copies EverTower's add-on into `~/.copilot/extensions/` and switches Copilot's add-ons on, which GitHub still calls experimental. Then type `copilot` in a project. The first time, Copilot asks whether to launch the extension `user:ever-tower`: choose "always allow" for the folder above your projects.
+
+- **Adding:** the session appears as a new agent. EverTower reads its messages only after you add it, as someone new or as someone you already have.
+- **Only workers:** the add-on could stop, and Copilot would then go on without a role's limits. So other roles stay in Claude Code and pi.
+- **Messages:** they arrive as if you had typed them there, so an approval counts too. EverTower never answers Copilot's own permission questions: it shows "Waiting for you", and you answer in the console.
+- **Offline:** when the session is closed or the add-on has stopped. The profile shows the command to continue. `/clear` starts a new session, which appears as a new agent.
+- **Not included:** Copilot in VS Code and on github.com, and starting Copilot from the page.
+
+The add-on listens on a file in `~/.ever-tower/copilot/` that only you can open. Nothing goes over the network. To remove it, delete `~/.copilot/extensions/ever-tower`.
 
 ## Agents in pi
 
@@ -85,7 +103,7 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 ## More
 
 - Rules for agents working here: [`AGENTS.md`](AGENTS.md)
-- Designs: [message feed](docs/dev/features/complete/002-agent-message-feed.md), [replies and urgent messages](docs/dev/features/complete/003-replies-and-urgent-messages.md), [pi agents](docs/dev/features/complete/020-pi-agents.md)
+- Designs: [message feed](docs/dev/features/complete/002-agent-message-feed.md), [replies and urgent messages](docs/dev/features/complete/003-replies-and-urgent-messages.md), [pi agents](docs/dev/features/complete/020-pi-agents.md), [GitHub Copilot](docs/dev/features/complete/058-github-copilot.md)
 
 ## Ready-made answers
 

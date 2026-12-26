@@ -214,10 +214,10 @@ describe('someone is lost', () => {
     await openPi('p1')
     const { file } = (await choices('p1')).returning.find((p) => p.id === id)!
     await call('POST', `/api/people/${id}/sessions`, { sessionId: 'p1', print: file!.print })
-    expect(of(id)).toHaveProperty('restartElsewhere')
+    expect(of(id)).toHaveProperty('elsewhere')
     rmSync(claudeFile('old'))
     await look()
-    expect(of(id)).not.toHaveProperty('restartElsewhere')
+    expect(of(id)).not.toHaveProperty('elsewhere')
     expect(of(id)).not.toHaveProperty('lost')
   })
 })

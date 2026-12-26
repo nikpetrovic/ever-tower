@@ -1,19 +1,22 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { Console, Obstacle, Person, PersonState, RunningAgent, SessionChoices, TowerEvent } from '../shared/types.ts'
+import type { Console, Elsewhere, Obstacle, Person, PersonState, RunningAgent, SessionChoices, Status, TowerEvent } from '../shared/types.ts'
 import { isCurrent, isInProject, piPersonFor, repoForPath } from './config.ts'
 import type { Config, Member, RepoConfig } from './config.ts'
 import { compareInbox } from './inbox.ts'
+import { TOOL_NAMES, TOOLS } from '../shared/tools.ts'
+import type { OtherTool, Tool } from '../shared/tools.ts'
+import { copilotFile, isSessionId, parseCopilotLines } from './copilot.ts'
 import { HELPER_NAME } from './courier.ts'
 import { createJoiner } from './join.ts'
 import { parsePiLines, piFolderName, sessionIdOf } from './pi.ts'
-import type { PiRole, PiSession } from './piLink.ts'
+import type { AddOnSession, PiRole, PiSession } from './piLink.ts'
 import { createRolesInUse } from './rolesInUse.ts'
 import type { LastPlace, NewStart, OpenSession } from './rolesInUse.ts'
 import { memberFor, removedBefore } from './roster.ts'
 import { claudeFolderName as folderName, createHistory } from './history.ts'
-import type { Found, OwnedSession, Tool } from './roster.ts'
+import type { Found, OwnedSession } from './roster.ts'
 import { combineStatus, parseAgents } from './status.ts'
 import type { AgentSession } from './status.ts'
 import type { Store } from './store.ts'
@@ -27,13 +30,13 @@ const CLEANUP_AFTER_MS = 30 * 24 * 60 * 60 * 1000
 
 const LOST_UNKNOWN = 'Can’t check who can be continued'
 
-interface Deps { config: Config; store: Store; /** EverTower's own folder. */ towerDir?: string; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]>; setPiRole?: (sessionId: string, role: PiRole | null) => Promise<boolean> }
+interface Deps { config: Config; store: Store; /** EverTower's own folder. */ towerDir?: string; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]>; listCopilot?: () => Promise<AddOnSession[]>; setPiRole?: (sessionId: string, role: PiRole | null) => Promise<boolean> }
 export type Collector = ReturnType<typeof createCollector>
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-export function createCollector({ config, store, towerDir, listAgents, listPi = async () => [], setPiRole = async () => false }: Deps) {
+export function createCollector({ config, store, towerDir, listAgents, listPi = async () => [], listCopilot = async () => [], setPiRole = async () => false }: Deps) {
   const joiner = createJoiner(store)
   const roles = createRolesInUse({ store, claudeDir: config.claudeDir, ...(towerDir && { towerDir }) })
   const hasHistory = createHistory(config)
@@ -44,7 +47,11 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   const mayBelong = (dir: string) => store.config().repos.some((r) => dir === folderName(r.path) || dir.startsWith(`${folderName(r.path)}-${r.exact ? '-claude-worktrees-' : ''}`))
 
   /** What was open at the last look. */
-  let open: { agents: AgentSession[]; inPi: PiSession[] } = { agents: [], inPi: [] }
+  let open: { agents: AgentSession[]; inPi: PiSession[]; inCopilot: AddOnSession[] } = { agents: [], inPi: [], inCopilot: [] }
+  const look = async () => {
+    const [agents, inPi, inCopilot] = await Promise.all([listAgents(), listPi(), listCopilot()])
+    return { agents: parseAgents(agents), inPi, inCopilot }
+  }
   let states: PersonState[] = []
   let running: RunningAgent[] = []
   /** Transcripts of other projects whose folder name only starts like one of ours. */
@@ -107,13 +114,13 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     unreadable += problems
   }
 
-  const readPiFile = (file: string, personId: string) => {
-    const sessionId = sessionIdOf(file)
+  /** pi and Copilot each keep a session in one file. */
+  const readSessionFile = (file: string, sessionId: string, personId: string, parse: typeof parsePiLines) => {
     const from = store.position(file)
     const { size, ino } = statSync(file)
-    if (!sessionId || (from && from.offset === size && from.inode === ino)) return
+    if (from && from.offset === size && from.inode === ino) return
     const { lines, position } = readNewLines(file, from)
-    const { events, problems } = parsePiLines(lines, sessionId, personId)
+    const { events, problems } = parse(lines, sessionId, personId)
     store.transaction(() => {
       events.forEach(joiner.apply)
       store.setPosition(file, position)
@@ -128,24 +135,43 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
       // The folder appears with the first session.
       if (!statSync(dir, { throwIfNoEntry: false })) continue
       for (const name of readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
-        const person = piPersonFor(store.config(), sessionIdOf(name) ?? '', path)
-        if (person) guarded(join(dir, name), `Can't read ${name}`, () => readPiFile(join(dir, name), person))
+        const sessionId = sessionIdOf(name)
+        const person = sessionId && piPersonFor(store.config(), sessionId, path)
+        if (person) guarded(join(dir, name), `Can't read ${name}`, () => readSessionFile(join(dir, name), sessionId, person, parsePiLines))
       }
     }
   }
 
+  /** Only sessions the user has given to someone. VS Code keeps its own ones there too. */
+  const readCopilot = () => {
+    const { copilot } = config
+    if (!copilot) return
+    for (const { session, person } of store.sessionsIn('copilot').filter((s) => isSessionId(s.session))) {
+      const file = copilotFile(copilot.dir, session)
+      // It appears with the first message.
+      if (statSync(file, { throwIfNoEntry: false })) guarded(file, `Can't read the Copilot session ${session}`, () => readSessionFile(file, session, person, parseCopilotLines))
+    }
+  }
+
+  const addOnStatus = ({ busy, waiting }: Pick<AddOnSession, 'busy' | 'waiting'>): Status => (waiting ? 'waiting' : busy ? 'working' : 'idle')
+  const isOpenIn = (tool: OtherTool, sessionId: string) => (tool === 'pi' ? open.inPi : open.inCopilot).some((s) => s.sessionId === sessionId)
+  /** A session of Copilot is only ever someone's because the user said so. */
+  const addOnPersonFor = (tool: OtherTool, { sessionId, cwd }: AddOnSession): string | null =>
+    (tool === 'pi' ? piPersonFor(store.config(), sessionId, cwd) : store.config().owners?.[sessionId] ?? null)
+  const addOnSessionsOf = (person: Person): (AddOnSession & { tool: OtherTool })[] => [...open.inPi.map((s) => ({ ...s, tool: 'pi' as const })), ...open.inCopilot.map((s) => ({ ...s, tool: 'copilot' as const }))]
+    .filter((s) => addOnPersonFor(s.tool, s) === person.id)
   /** Sessions are chosen by name, so every open one needs its own. */
-  const piConsoles = (sessions: PiSession[], person: Person): Console[] => {
-    const own = sessions.filter((s) => piPersonFor(store.config(), s.sessionId, s.cwd) === person.id).map((s) => ({ ...s, name: s.name ?? `${person.repo} ${person.role}` }))
+  const addOnConsoles = (person: Person): Console[] => {
+    const own = addOnSessionsOf(person).map((s) => ({ ...s, name: s.name ?? `${person.repo} ${person.role}` }))
     const isRepeated = (name: string) => own.filter((s) => s.name === name).length > 1
-    return own.map(({ sessionId, name, busy }) => ({
-      name: isRepeated(name) ? `${name} (${sessionId.slice(-4)})` : name, status: busy ? 'working' : 'idle', attachId: null, sessionId, tool: 'pi',
+    return own.map(({ sessionId, name, tool, ...s }) => ({
+      name: isRepeated(name) ? `${name} (${sessionId.slice(-4)})` : name, status: addOnStatus(s), attachId: null, sessionId, tool,
     }))
   }
 
   const inClaude = ({ sessionId, name, cwd, status }: AgentSession): RunningAgent => ({ sessionId, name, project: basename(cwd!), path: cwd!, status })
-  const inPi = (s: PiSession): RunningAgent =>
-    ({ sessionId: s.sessionId, name: s.name ?? 'pi session', project: basename(s.cwd), path: s.cwd, status: s.busy ? 'working' : 'idle', tool: 'pi' })
+  const inAddOn = (tool: OtherTool) => (s: AddOnSession): RunningAgent =>
+    ({ sessionId: s.sessionId, name: s.name ?? `${TOOL_NAMES[tool]} session`, project: basename(s.cwd), path: s.cwd, status: addOnStatus(s), tool })
   /** The agent a session was started with. Undefined until its transcript shows that it has begun. */
   const startedWith = ({ sessionId, path }: RunningAgent): string | null | undefined => {
     if (joiner.isKnownSession(sessionId)) return joiner.agentOf(sessionId)
@@ -157,33 +183,39 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     if (agent?.type === 'session') return agent.agent!
     return lines.some((l) => /"type":\s*"(?:user|assistant)"/.test(l)) ? null : undefined
   }
-  const openPi = (s: PiSession): OpenSession => ({ agent: inPi(s), startedWith: null, pi: s })
+  const openPi = (s: PiSession): OpenSession => ({ agent: inAddOn('pi')(s), startedWith: null, pi: s })
+  /** Its name can be the user's first message. Until they say whose session it is, nothing of it is shown. */
+  const inCopilot = (s: AddOnSession): RunningAgent => inAddOn('copilot')(addOnPersonFor('copilot', s) === null ? { ...s, name: null } : s)
+  const openCopilot = (s: AddOnSession): OpenSession => ({ agent: inCopilot(s), startedWith: null })
   const openClaude = (s: AgentSession): OpenSession => ({ agent: inClaude(s), startedWith: startedWith(inClaude(s)) })
   const openSession = (sessionId: string): OpenSession | null => {
     const pi = open.inPi.find((s) => s.sessionId === sessionId)
     if (pi) return openPi(pi)
+    const copilot = open.inCopilot.find((s) => s.sessionId === sessionId)
+    if (copilot) return openCopilot(copilot)
     const claude = open.agents.find((s) => s.sessionId === sessionId && s.status !== 'offline' && s.cwd && s.name !== HELPER_NAME)
     return claude ? openClaude(claude) : null
   }
   /** Set only for sessions that can't be given to someone else. A folder in the settings file doesn't bind its sessions. */
   const ownerOf = (sessionId: string): Person | null => {
     const { pi } = store.config()
-    const id = open.inPi.some((s) => s.sessionId === sessionId) ? pi?.people.find((p) => p.sessions?.includes(sessionId))?.person : joiner.personForSession(sessionId)
+    const id = isOpenIn('pi', sessionId) ? pi?.people.find((p) => p.sessions?.includes(sessionId))?.person : joiner.personForSession(sessionId)
     return store.people().find((p) => p.id === id) ?? null
   }
   /** Counted as someone's only because of its agent, while they can go on in another one: the user may say that it is someone new. Not once the user has written to them there, which would part questions from answers. */
   const isFree = (sessionId: string): boolean => {
     const owner = ownerOf(sessionId)
     if (!owner) return true
-    if (open.inPi.some((s) => s.sessionId === sessionId) || store.config().owners?.[sessionId] !== undefined) return false
+    if (isOpenIn('pi', sessionId) || isOpenIn('copilot', sessionId) || store.config().owners?.[sessionId] !== undefined) return false
     const names = open.agents.filter((s) => s.sessionId === sessionId).map((s) => s.name)
     return !store.hasMessage(sessionId, owner.id, names) && joiner.sessionsOf(owner.id).some((s) => s.session !== sessionId && s.tool === homeOf(owner) && hasHistory(s.tool, s.session, s.path))
   }
   const homeOf = (p: Person): Tool => p.tool ?? 'claude'
   const claudeSessionsOf = (p: Person) => open.agents.filter((s) => s.status !== 'offline' && !store.retired().has(s.sessionId) && joiner.personForSession(s.sessionId) === p.id)
-  /** In both tools: an older session may still be open, or open again. */
+  /** In every tool: an older session may still be open, or open again. */
   const openSessionsOf = (p: Person): OpenSession[] => [
     ...open.inPi.filter((s) => piPersonFor(store.config(), s.sessionId, s.cwd) === p.id).map(openPi),
+    ...open.inCopilot.filter((s) => addOnPersonFor('copilot', s) === p.id).map(openCopilot),
     ...claudeSessionsOf(p).filter((s) => s.cwd).map(openClaude),
   ]
   const lastPlaceOf = (p: Person, tool: Tool): LastPlace | null => {
@@ -195,19 +227,26 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     const last = lastPlaceOf(p, tool)
     return (last && roles.restart(tool, last.sessionId, last.path)) ?? undefined
   }
-  /** The command for the tool someone doesn't work in now. Their role may have changed since, or its file may be gone. */
-  const elsewhereOf = (p: Member): Pick<PersonState, 'restartElsewhere' | 'elsewhereProblem'> => {
-    const tool = homeOf(p) === 'pi' ? 'claude' : 'pi'
+  /** The command for a tool someone doesn't work in now. Their role may have changed since, or its file may be gone. */
+  const elsewhereIn = (p: Member, tool: Tool): Elsewhere[] => {
     const last = lastPlaceOf(p, tool)
     const plain = restartOf(p, tool)
-    if (!last || !plain || !hasHistory(tool, last.sessionId, last.path)) return {}
+    if (!last || !plain || !hasHistory(tool, last.sessionId, last.path)) return []
     // In pi, EverTower gives the role again when the session opens.
-    if (tool === 'pi') return { restartElsewhere: plain }
-    const agent: RunningAgent = { sessionId: last.sessionId, name: p.name, project: basename(last.path), path: last.path, status: 'offline' }
+    if (tool === 'pi') return [{ tool, restart: plain }]
+    const agent: RunningAgent = { sessionId: last.sessionId, name: p.name, project: basename(last.path), path: last.path, status: 'offline', ...(tool !== 'claude' && { tool }) }
+    if (tool === 'copilot') {
+      const reason = roles.check(p.role, { agent, startedWith: null })?.reason
+      return [reason ? { tool, problem: reason } : { tool, restart: plain }]
+    }
     const problem = roles.problemOf(p, { agent, startedWith: startedWith(agent) }, last)
-    if (!problem) return { restartElsewhere: plain }
+    if (!problem) return [{ tool, restart: plain }]
     const withRole = problem.ways.flatMap((w) => w.steps).find((s) => s.command?.includes(` --resume ${last.sessionId} `))?.command
-    return withRole ? { restartElsewhere: withRole } : { elsewhereProblem: problem.reason }
+    return [withRole ? { tool, restart: withRole } : { tool, problem: problem.reason }]
+  }
+  const elsewhereOf = (p: Member): Pick<PersonState, 'elsewhere'> => {
+    const elsewhere = TOOLS.filter((t) => t !== homeOf(p)).flatMap((t) => elsewhereIn(p, t))
+    return elsewhere.length > 0 ? { elsewhere } : {}
   }
   /** Gives every open pi session the role of its person, and takes it from sessions of nobody. True when something changed. */
   const applyRoles = async (): Promise<boolean> => {
@@ -263,7 +302,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   const stateOf = (p: Member): PersonState => {
     const gone = p.lost ? lastPlaceOf(p, homeOf(p)) : null
     if (gone) return { personId: p.id, status: 'offline', sessions: [], lost: roles.lostOf(asShown([p])[0]!, gone), ...(roles.canMeetSuccessor(p) && { canMeetSuccessor: true as const }), ...elsewhereOf(p) }
-    const own: Console[] = [...piConsoles(open.inPi, p), ...claudeSessionsOf(p)]
+    const own: Console[] = [...addOnConsoles(p), ...claudeSessionsOf(p)]
     const consoles = own.map(({ name, status, attachId, sessionId, tool }) => ({ name, status, attachId, sessionId, ...(tool && { tool }) }))
     const home = homeOf(p)
     const last = own.length === 0 && home === 'claude' ? joiner.lastSession(p.id, home) : null
@@ -283,7 +322,8 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     return [
       ...open.agents.filter((s) => s.status !== 'offline' && s.cwd && s.name !== HELPER_NAME && !isOfSomeone(s))
         .map(inClaude),
-      ...open.inPi.filter((s) => all.pi && !piPersonFor(all, s.sessionId, s.cwd)).map(inPi),
+      ...open.inPi.filter((s) => all.pi && !piPersonFor(all, s.sessionId, s.cwd)).map(inAddOn('pi')),
+      ...open.inCopilot.filter((s) => addOnPersonFor('copilot', s) === null).map(inCopilot),
     ]
   }
   const showStates = () => {
@@ -333,6 +373,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
         for (const file of transcripts()) guarded(file, `Can't read ${basename(file)}`, () => readTranscript(file))
       })
       guarded('pi', "Can't read pi's sessions", readPi)
+      guarded('copilot', "Can't read Copilot's sessions", readCopilot)
       const { repos, people } = store.config()
       const withLiaison = repos.filter((r) => people.some((p) => isInProject(p) && p.repo === r.name && p.role === 'liaison'))
       for (const repo of withLiaison) guarded(`inbox ${repo.name}`, `Can't read the ${repo.name} inbox`, () => readInbox(repo))
@@ -376,7 +417,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     sessionsOf: (personId: string): OwnedSession[] => joiner.sessionsOf(personId),
     /** The new session may have worked before the user said who it is, but never while the old one still did. */
     takeOverTime(oldId: string, sessionId: string): string {
-      const last = (['claude', 'pi'] as const).flatMap((tool) => joiner.lastSession(oldId, tool)?.lastUsed ?? [])
+      const last = TOOLS.flatMap((tool) => joiner.lastSession(oldId, tool)?.lastUsed ?? [])
       const began = store.startOf(sessionId) ?? new Date().toISOString()
       return new Date(Math.max(...[began, ...last].map((at) => Date.parse(at)))).toISOString()
     },
@@ -415,8 +456,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     },
     async refreshStates(): Promise<void> {
       try {
-        const [agents, inPi] = await Promise.all([listAgents(), listPi()])
-        open = { agents: parseAgents(agents), inPi }
+        open = await look()
         roles.forget()
         // Only what the sessions themselves report afterwards counts.
         if (await applyRoles()) open = { ...open, inPi: await listPi() }
@@ -446,8 +486,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
       // Whoever was lost in the meantime has to be known before new sessions are read, or they would count as theirs.
       showChanges()
       try {
-        const [agents, inPi] = await Promise.all([listAgents(), listPi()])
-        open = { agents: parseAgents(agents), inPi }
+        open = await look()
       } catch {
         // The next look says what is wrong. Without an answer, only the files count.
       }

@@ -1,15 +1,17 @@
+import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { piConfig, testConfig } from '../config.ts'
 import * as fx from '../fixtures.ts'
 import { answer, header } from '../piFixtures.ts'
 import { piFolderName } from '../../src/server/pi.ts'
+import { start as copilotStart } from '../copilotFixtures.ts'
 
 const LIVE = { timeout: 2000 }
 let root: string, port: number, tower: ChildProcess
@@ -729,6 +731,42 @@ test('wakes an offline agent that is tagged, and delivers the message', async ({
   await panel.getByRole('button', { name: 'Send' }).click()
   await expect(panel.locator('.note', { hasText: 'Now fix the snow.' }).first()).toContainText('Read', { timeout: 8000 })
   expect(readFileSync(transcript, 'utf8')).toContain('Now fix the snow.')
+})
+
+test('adds a Copilot session as a worker, writes to it and shows its reply', async ({ page }) => {
+  await stopTower()
+  const cwd = repo('ever-news')
+  const linkDir = join(root, 'copilot-link')
+  const file = join(root, '.copilot/session-state/c1/events.jsonl')
+  mkdirSync(dirname(file), { recursive: true })
+  appendFileSync(file, `${copilotStart('c1', cwd)}\n`)
+  writeFileSync(join(root, 'config.json'), JSON.stringify({
+    ...piConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: piConfig.repos.map((r) => ({ ...r, path: repo(r.name) })),
+    pi: { dir: join(root, '.pi'), linkDir: join(root, 'link'), people: [{ path: root, person: 'max' }] }, copilot: { dir: join(root, '.copilot'), linkDir },
+  }))
+  setAgents()
+  await startTower()
+  const copilot = spawn(process.execPath, ['tests/e2e/fakeCopilot.mjs', file, cwd, 'c1', 'Logo'], { env: { ...process.env, EVER_TOWER_COPILOT_DIR: linkDir }, stdio: 'inherit' })
+  try {
+    await page.goto(`http://localhost:${port}`)
+    const dialog = page.getByRole('dialog', { name: 'Agent details' })
+    await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 8000 })
+    await expect(dialog).toContainText('GitHub Copilot')
+    await dialog.getByLabel('Role').selectOption({ label: 'researcher (not possible yet)' })
+    await expect(dialog.getByRole('button', { name: 'Add to EverTower' })).toBeDisabled()
+    await dialog.getByLabel('Role').selectOption('worker')
+    await dialog.getByLabel('Name').fill('Tom W News')
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'copilot.png') })
+    await dialog.getByRole('button', { name: 'Add to EverTower' }).click()
+    const tom = page.locator('.sidebar .entry', { hasText: 'Tom W News' })
+    await tom.click()
+    await expect(page.getByRole('complementary', { name: 'Profile of Tom W News' })).toContainText('copilot --resume c1')
+    const id = (await (await page.request.get(`http://localhost:${port}/api/state`)).json() as { people: { id: string; name: string }[] }).people.find((p) => p.name === 'Tom W News')!.id
+    await page.request.post(`http://localhost:${port}/api/messages`, { data: { id: randomUUID(), to: [{ personId: id, session: 'Logo' }], text: 'Is the logo done?', urgent: false, answers: null } })
+    await expect(page.locator('main article', { hasText: 'The logo is' }).first()).toBeVisible({ timeout: 9000 })
+  } finally {
+    copilot.kill()
+  }
 })
 
 test('shows an agent that works in pi, and passes an answer on to it', async ({ page }) => {

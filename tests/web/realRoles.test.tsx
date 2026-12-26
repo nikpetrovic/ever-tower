@@ -120,14 +120,14 @@ describe('someone who worked in the other tool', () => {
     expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Continue as Marina R News' }).disabled).toBe(true)
   })
   it('has no command for the old session when it would open without the role', async () => {
-    show({ people: [...testConfig.people, marina], states: [...others, working, { ...off, roleProblem: undefined, elsewhereProblem: 'No instructions.' }] })
+    show({ people: [...testConfig.people, marina], states: [...others, working, { ...off, roleProblem: undefined, elsewhere: [{ tool: 'claude', problem: 'No instructions.' }] }] })
     await click(/^Marina R News/)
     const profile = within(screen.getByRole('complementary', { name: 'Profile of Marina R News' }))
     expect(profile.getByText(/can’t be opened with the role researcher now. No instructions./)).toBeTruthy()
     expect(profile.queryByText(/--resume/)).toBeNull()
   })
   it('has both commands in the profile', async () => {
-    show({ people: [...testConfig.people, marina], states: [...others, working, { ...off, roleProblem: undefined, restartElsewhere: "cd '/x' && claude --resume old" }] })
+    show({ people: [...testConfig.people, marina], states: [...others, working, { ...off, roleProblem: undefined, elsewhere: [{ tool: 'claude', restart: "cd '/x' && claude --resume old" }] }] })
     await click(/^Marina R News/)
     const profile = within(screen.getByRole('complementary', { name: 'Profile of Marina R News' }))
     expect(profile.getByRole('heading', { name: 'Earlier session in Claude Code' })).toBeTruthy()

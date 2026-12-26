@@ -14,7 +14,7 @@ export interface RepoConfig {
 }
 
 /** Without `agent`, or with null, someone gets the sessions of the project that were started without an agent. */
-export interface Member extends Person { agent?: string | null; /** Works in pi now, but came from the project's Claude Code, and keeps their place there. */ moved?: true; /** Their history is gone, so new sessions aren't theirs. */ lost?: true; /** The project in whose folder their sessions run, when that isn't their own, as for an auditor. */ worksFrom?: string }
+export interface Member extends Person { agent?: string | null; /** Works in another tool now, but came from the project's Claude Code, and keeps their place there. */ moved?: true; /** Their history is gone, so new sessions aren't theirs. */ lost?: true; /** The project in whose folder their sessions run, when that isn't their own, as for an auditor. */ worksFrom?: string }
 
 export interface PiConfig {
   dir: string
@@ -24,6 +24,8 @@ export interface PiConfig {
   people: { path: string; person: string; sessions?: string[] }[]
 }
 
+export interface CopilotConfig { dir: string; /** Where open sessions with the add-on can be reached. */ linkDir: string }
+
 export interface Config {
   port: number
   claudeDir: string
@@ -31,7 +33,8 @@ export interface Config {
   repos: RepoConfig[]
   people: Member[]
   pi?: PiConfig
-  /** Sessions that were given to someone, in either tool. This comes before every other rule. Null when that person was removed: then it is nobody's. */
+  copilot?: CopilotConfig
+  /** Sessions that were given to someone, in any tool. This comes before every other rule. Null when that person was removed: then it is nobody's. */
   owners?: Record<string, string | null>
 }
 
@@ -43,6 +46,7 @@ const schema = z.object({
   repos: z.array(z.object({ name: text, path: text, liaisonAgent: text.optional() })).min(1),
   people: z.array(z.object({ id: text, repo: text, role: text, name: text, photo: text, character: text.optional(), agent: text.optional() })),
   pi: z.object({ dir: text, linkDir: text, people: z.array(z.object({ path: text, person: text })) }).optional(),
+  copilot: z.object({ dir: text, linkDir: text }).optional(),
 })
 
 function checkPeople(file: string, repos: RepoConfig[], people: Member[], inPi: string[]): void {
@@ -63,7 +67,7 @@ export function loadConfig(file: string): Config {
   const parsed = schema.safeParse(JSON.parse(readFileSync(file, 'utf8')))
   if (!parsed.success) throw new Error(`${file}: ${z.prettifyError(parsed.error)}`)
   const toPath = (p: string) => (p === '~' || p.startsWith('~/') ? resolve(homedir(), p.slice(2)) : resolve(dirname(file), p))
-  const { repos, people, port, claudeDir, dataDir, pi } = parsed.data
+  const { repos, people, port, claudeDir, dataDir, pi, copilot } = parsed.data
   const inPi = pi?.people.map((p) => p.person) ?? []
   checkPeople(file, repos, people, inPi)
   return {
@@ -73,6 +77,7 @@ export function loadConfig(file: string): Config {
     repos: repos.map((r) => ({ ...r, path: toPath(r.path) })),
     people: people.map((p) => (inPi.includes(p.id) ? { ...p, tool: 'pi' as const } : p)),
     ...(pi && { pi: { dir: toPath(pi.dir), linkDir: toPath(pi.linkDir), people: pi.people.map((p) => ({ ...p, path: toPath(p.path) })) } }),
+    ...(copilot && { copilot: { dir: process.env.COPILOT_HOME || toPath(copilot.dir), linkDir: toPath(copilot.linkDir) } }),
   }
 }
 
@@ -80,7 +85,7 @@ export function loadConfig(file: string): Config {
 export const isCurrent = (p: Person): boolean => !p.former
 
 /** Whether someone takes part in what their project does in Claude Code, such as the liaison's notes. A candidate doesn't yet. */
-export const isInProject = (p: Member): boolean => !p.candidate && (p.tool !== 'pi' || p.moved === true)
+export const isInProject = (p: Member): boolean => !p.candidate && (!p.tool || p.moved === true)
 
 /** Who a pi session belongs to: the one it was given to, or else the one who has its folder. */
 export function piPersonFor(config: Config, sessionId: string, cwd: string | null): string | null {

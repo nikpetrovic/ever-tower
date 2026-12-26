@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { jobOf, profileOf } from '../shared/profile.ts'
 import { isSameRole } from '../shared/roles.ts'
+import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Console, Item, Obstacle, Person, PersonState, Role } from '../shared/types.ts'
 import { Refusal, send, sendPhoto } from './api.ts'
 import { AssignmentPart } from './Assignment.tsx'
@@ -115,14 +116,14 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
             <Command text={state.restart} />
           </>
         )}
-        {(state.restartElsewhere || state.elsewhereProblem) && (
-          <>
-            <h2>Earlier session in {person.tool === 'pi' ? 'Claude Code' : 'pi'}</h2>
-            {state.restartElsewhere
-              ? <><p>{person.name} works in {person.tool === 'pi' ? 'pi' : 'Claude Code'} now. This opens the old session, which knows nothing of what happened since.</p><Command text={state.restartElsewhere} /></>
-              : <p>It can’t be opened with the role {person.role} now. {state.elsewhereProblem}</p>}
-          </>
-        )}
+        {state.elsewhere?.map((e) => (
+          <Fragment key={e.tool}>
+            <h2>Earlier session in {TOOL_NAMES[e.tool]}</h2>
+            {'restart' in e
+              ? <><p>{person.name} works in {TOOL_NAMES[person.tool ?? 'claude']} now. This opens the old session, which knows nothing of what happened since.</p><Command text={e.restart} /></>
+              : <p>It can’t be opened with the role {person.role} now. {e.problem}</p>}
+          </Fragment>
+        ))}
         <div className="profile-actions">
           <button type="button" className="button" onClick={() => onOnlyFrom(person.id)}>Show only messages from {person.name}</button>
           {!person.former && <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Edit profile</button>}

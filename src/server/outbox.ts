@@ -3,6 +3,7 @@ import type { Courier, SendOutcome } from './courier.ts'
 import { introductionFor } from './introduction.ts'
 import { removalText, sentText } from '../shared/broadcast.ts'
 import type { Outgoing } from '../shared/types.ts'
+import { TOOL_NAMES } from '../shared/tools.ts'
 import type { PiLink } from './piLink.ts'
 import type { OutgoingRow, Store } from './store.ts'
 import type { Woken } from './wake.ts'
@@ -11,7 +12,7 @@ export interface Receiver { personId: string; /** Name of the session that gets 
 /** `id` is made by the page, so that a repeated request can't send the message again. */
 export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null; /** The conversation it is written in. */ chat?: string }
 
-interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; onChange: () => void }
+interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; copilot?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
 
 /** Long sessions forget what they were told. */
@@ -36,7 +37,7 @@ function resultOf(outcome: SendOutcome): Pick<OutgoingRow, 'state' | 'reason' | 
 }
 
 /** Sends the user's messages, one helper per receiver. */
-export function createOutbox({ store, courier, pi, states, wake, isBusy = () => false, onChange }: Deps) {
+export function createOutbox({ store, courier, pi, copilot, states, wake, isBusy = () => false, onChange }: Deps) {
   store.forgetSending()
 
   const checkReceiver = ({ personId, session, wake: sleeper }: Receiver) => {
@@ -78,13 +79,14 @@ export function createOutbox({ store, courier, pi, states, wake, isBusy = () => 
     list.format(to.filter((r) => r.personId !== personId).map((r) => store.people().find((p) => p.id === r.personId)?.name ?? r.personId))
   const pass = async (row: OutgoingRow, session: string): Promise<SendOutcome> => {
     const text = sentText(row)
-    // The session decides, not the person: an older one may be in the other tool.
+    // The session decides, not the person: an older one may be in another tool.
     const console = states().find((s) => s.personId === row.to)?.consoles?.find((c) => c.name === session)
     const { tool } = console ?? store.people().find((p) => p.id === row.to) ?? {}
-    if (tool !== 'pi') return courier(session, text)
+    if (!tool) return courier(session, text)
+    const link = { pi, copilot }[tool]
     const sessionId = console?.sessionId
-    if (!pi || !sessionId) return { ok: false, reason: 'This pi session is no longer open.', unknown: false }
-    return pi.send(sessionId, { id: row.id, text, urgent: row.urgent })
+    if (!link || !sessionId) return { ok: false, reason: `This ${TOOL_NAMES[tool]} session is no longer open.`, unknown: false }
+    return link.send(sessionId, { id: row.id, text, urgent: row.urgent })
   }
   const open = async (row: OutgoingRow, sleeper: string): Promise<Woken> => {
     const woken = await wake!(sleeper)

@@ -69,7 +69,7 @@ export const needsApproval = (text: string): boolean => asksOf(text).some((a) =>
 /** An older message may come from the tool its author worked in before. */
 export const toolOf = ({ sessionId, tool }: Pick<Item, 'sessionId' | 'tool'>, author: Person | undefined): Person['tool'] => (sessionId ? tool : author?.tool)
 
-/** Where the user can answer an open message. Null when nothing is open. pi takes a message from EverTower as typed by the user, so it can approve too. */
+/** Where the user can answer an open message. Null when nothing is open. pi and Copilot take a message from EverTower as typed by the user, so it can approve too. */
 export function placeOf(item: Item, state: PersonState | undefined, tool?: Person['tool']): AnswerPlace | null {
   if (item.forYou !== 'open') return null
   const consoles = state?.consoles ?? []
@@ -84,7 +84,7 @@ export function placeOf(item: Item, state: PersonState | undefined, tool?: Perso
   const context = askingPart(item)
   const questions = questionsIn(context)
   const asks = questions.length > 0 ? questions : [item.text]
-  const approvals = asks.map((a) => (tool === 'pi' ? [] : approvalsIn(a, context)))
+  const approvals = asks.map((a) => (tool ? [] : approvalsIn(a, context)))
   const actions = [...new Set(approvals.flat())]
   const needsConsole = asks.map((a, i) => approvals[i]!.length > 0 || ELSEWHERE.test(a))
   if (!needsConsole.includes(true)) return result('here', null)

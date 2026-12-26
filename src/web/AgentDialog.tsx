@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { fitsRole, isManIn, portraitsFor, suggestName } from '../shared/portraits.ts'
+import { TOOL_NAMES } from '../shared/tools.ts'
+import type { Tool } from '../shared/tools.ts'
 import type { Assignment, Lost, Obstacle, Person, Returning, RoleFile, RunningAgent, SessionChoices } from '../shared/types.ts'
 import { addPerson, continueAs } from './api.ts'
 import { AssignmentFields } from './Assignment.tsx'
@@ -33,10 +35,8 @@ function Facts({ agent, isClosed }: { agent: RunningAgent; isClosed: boolean }) 
   )
 }
 
-const TOOL_NAMES = { claude: 'Claude Code', pi: 'pi' } as const
-
 /** What it means that someone goes on in this session. */
-function Returns({ person: { name, role, movesFrom }, tool }: { person: Returning; tool: 'claude' | 'pi' }) {
+function Returns({ person: { name, role, movesFrom }, tool }: { person: Returning; tool: Tool }) {
   if (movesFrom) {
     return (
       <dl className="facts moves">
@@ -46,7 +46,7 @@ function Returns({ person: { name, role, movesFrom }, tool }: { person: Returnin
     )
   }
   return (
-    <p className="role hint">{tool === 'pi'
+    <p className="role hint">{tool !== 'claude'
       ? `${name} won’t remember earlier work in this session. To go on with it, close this session and use the command in the profile of ${name}.`
       : `From now on ${name} is a ${role}, as this session was started. Other sessions with another role no longer count as theirs.`}</p>
   )
@@ -130,7 +130,7 @@ export function AgentDialog({ agent: first, people, usedPhotos, onClose, onAdded
             <label htmlFor="agent-who">Who is it?</label>
             <select id="agent-who" value={who} onChange={(e) => { setWho(e.target.value); setPhoto(null); setTypedName(null); setSaidIsMan(null) }}>
               <option value={SOMEONE_NEW}>Someone new</option>
-              {choices.returning.map((p) => <option key={p.id} value={p.id}>{p.name}{p.movesFrom ? `, until now in ${TOOL_NAMES[p.movesFrom]}` : agent.tool === 'pi' && ', starting fresh'}{p.obstacle && ' (not possible yet)'}</option>)}
+              {choices.returning.map((p) => <option key={p.id} value={p.id}>{p.name}{p.movesFrom ? `, until now in ${TOOL_NAMES[p.movesFrom]}` : agent.tool && ', starting fresh'}{p.obstacle && ' (not possible yet)'}</option>)}
               {choices.successors.map((p) => <option key={p.id} value={p.id}>Successor of {p.name}{p.obstacle && ' (not possible yet)'}</option>)}
             </select>
           </>

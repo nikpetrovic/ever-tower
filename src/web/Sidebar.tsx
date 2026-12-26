@@ -2,6 +2,7 @@ import { useContext, useId, useState } from 'react'
 import { jobOf } from '../shared/profile.ts'
 import type { ReactNode } from 'react'
 import { isChat } from '../shared/chat.ts'
+import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Conversation, Person, RunningAgent } from '../shared/types.ts'
 import { Logo } from './Logo.tsx'
 import { StatusTag } from './Consoles.tsx'
@@ -112,7 +113,7 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
           {running.map((r) => (
             <button key={r.sessionId} type="button" className="entry" onClick={() => onAgent(r)}>
               <span className="face stranger" style={{ width: 34, height: 34 }} aria-hidden="true">+</span>
-              <span>{r.name}<small>{r.project}{r.tool && ' (pi)'}</small>{r.status === 'working' && <span className="working-in"><StatusTag status={r.status} /></span>}</span>
+              <span>{r.name}<small>{r.project}{r.tool && ` (${TOOL_NAMES[r.tool]})`}</small>{r.status === 'working' && <span className="working-in"><StatusTag status={r.status} /></span>}</span>
             </button>
           ))}
         </Part>
