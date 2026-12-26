@@ -40,7 +40,7 @@ async function main(): Promise<void> {
   await checkPort(config.port)
   const store = openStore(join(config.dataDir, 'tower.db'), config)
   const pi = config.pi && createPiLink(config.pi.linkDir)
-  const collector = createCollector({ config, store, listAgents, listPi: pi?.list })
+  const collector = createCollector({ config, store, listAgents, listPi: pi?.list, setPiRole: pi?.setRole })
   const waker = createWaker({ run: runInFolder(), listAgents })
   const wake = async (sessionId: string) => waker({ sessionId, cwd: collector.folderOf(sessionId) ?? '' })
   const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), pi, states: collector.states, wake, onChange: collector.outgoingChanged })

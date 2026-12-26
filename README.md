@@ -38,7 +38,10 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Choose lanes:** in Lanes view, remove an agent with × or choose "Own lane" or "Others" for each agent under "Choose lanes" (a click on the top of "Others" opens it too). "Latest in Others" goes to the newest message there. Agents without a lane are named at the top, and "Give everyone a lane" brings them all back. A conversation such as "Worker updates" only has lanes for its own members; it names the others, and "Show everyone" opens "Everything" with a lane for each agent. Everyone else shares the "Others" lane. Drag a lane by its top to change the order. Each conversation remembers its own lanes.
 - **Status:** the top of each lane and the dot on each photo show Working (green), Waiting for you (orange), Waiting for a message or an answer (blue), Idle (grey) or Offline.
 - **New agents:** a blue button at the top says when an agent is running that EverTower doesn't know. Click it for details; a name, a role and a matching photo are filled in. **Add to EverTower** gives it a lane, a status and its messages at once. You can take it out again in its profile. Until you add it, only its name, folder and status are known.
-- **Roles:** a list of roles with descriptions, below the people, including several kinds of auditors. Add your own, change them, and choose one when you add an agent. The descriptions are for you; agents don't get them.
+- **Roles:** what an agent has to do is in the agent file with the name of the role, such as `~/.claude/agents/researcher.md` or `.claude/agents/` in the project. Only roles that really work for an agent can be chosen. Otherwise EverTower says why, with the commands to copy. A worker is a standard agent and needs no file. The list of roles, with descriptions for you, is below the people.
+- **Role not active:** the agent doesn't have its role at the moment, so nothing is sent to it. The profile says what to do.
+- **Starting someone again:** the profile has the command that continues the last session, with the role and the history. Any other command starts a new session, which remembers nothing.
+- **This is someone else…:** in a profile, next to an open session that EverTower counts as the wrong person's.
 - **People:** click a photo to see current and earlier work, show only that person's messages, or change the name and photo (and the role of someone you added).
 - **Your own picture:** save it as `you.png`, `you.jpg` or `you.webp` in `data/photos/` and reload the page.
 
@@ -46,7 +49,7 @@ Text that looks like a password or key is covered until you click it.
 
 ## Agents in pi
 
-EverTower can also show pi sessions that you start yourself: their closing replies, their status, and a place to answer them. In `ever-tower.config.json`, `pi.people` says which folder belongs to which person. Only sessions started in exactly that folder count.
+EverTower can also show pi sessions that you start yourself: their closing replies, their status, and a place to answer them. In `ever-tower.config.json`, `pi.people` says which folder belongs to which person. Only sessions started in exactly that folder count. People you add on the page belong to their own session instead, so several can work in one folder.
 
 Closing replies appear without any setup. For the status and for sending messages, pi needs a small add-on:
 
@@ -54,7 +57,7 @@ Closing replies appear without any setup. For the status and for sending message
 cp pi/ever-tower.ts ~/.pi/agent/extensions/
 ```
 
-Then type `/reload` in each open pi session. New sessions load it by themselves. It listens on a file in `~/.ever-tower/pi/` that only you can open, never on the network. Copy it again after an update of EverTower that changes it. To remove it, delete the copy.
+Then type `/reload` in each open pi session. The add-on also applies the role you give an agent: it adds the instructions to every turn and blocks all tools the role doesn't name. New sessions load it by themselves. It listens on a file in `~/.ever-tower/pi/` that only you can open, never on the network. Copy it again after an update of EverTower that changes it. To remove it, delete the copy.
 
 A message from EverTower arrives in pi as if you had typed it there, so an approval counts too. Delivering it uses no tokens. A question on pi's own screen still needs the console, and pi counts as working until you answer it.
 

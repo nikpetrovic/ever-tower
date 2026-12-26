@@ -4,13 +4,18 @@ import addOn from '../../pi/ever-tower.ts'
 import { answer, prompt } from '../piFixtures.ts'
 
 const [file, cwd, sessionId] = process.argv.slice(2) as [string, string, string]
+const entries: { type: string; customType: string; data: unknown }[] = []
+let tools = ['read', 'bash']
 const save = (line: string) => appendFileSync(file, `${line}\n`)
 let busy = false
-type Handler = Parameters<Parameters<typeof addOn>[0]['on']>[1]
-const context = { cwd, hasUI: false, isIdle: () => !busy, ui: { notify: () => {} }, sessionManager: { getSessionId: () => sessionId, getSessionName: () => 'Fix the logo' } }
+const context = { cwd, hasUI: false, isIdle: () => !busy, ui: { notify: () => {} }, sessionManager: { getSessionId: () => sessionId, getSessionName: () => process.argv[5] ?? 'Fix the logo', getEntries: () => entries } }
 
 addOn({
-  on: (event, handler: Handler) => { if (event === 'session_start') handler({}, context) },
+  on: ((event: string, handler: (event: object, ctx: object) => void) => { if (event === 'session_start') handler({}, context) }) as Parameters<typeof addOn>[0]['on'],
+  appendEntry: (customType, data) => { entries.push({ type: 'custom', customType, data }) },
+  getAllTools: () => ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'web_search', 'fetch_content'].map((name) => ({ name })),
+  getActiveTools: () => tools,
+  setActiveTools: (names) => { tools = names },
   sendUserMessage: (text) => {
     busy = true
     save(prompt(text, new Date().toISOString()))

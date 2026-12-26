@@ -164,11 +164,11 @@ describe('collector', () => {
     const { c } = make()
     c.tick()
     await c.refreshStates()
-    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'working', sessions: ['One', 'Two'], consoles: [{ name: 'One', status: 'idle', attachId: null, sessionId: expect.any(String) }, { name: 'Two', status: 'working', attachId: null, sessionId: expect.any(String) }] })
+    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'working', sessions: ['One', 'Two'], consoles: [{ name: 'One', status: 'idle', attachId: null, sessionId: expect.any(String) }, { name: 'Two', status: 'working', attachId: null, sessionId: expect.any(String) }], restart: expect.stringContaining('claude --resume aw') })
     expect(c.states()).toContainEqual({ personId: 'news-worker', status: 'offline', sessions: [], consoles: [] })
     agents = async () => { throw new Error('timeout') }
     await c.refreshStates()
-    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'working', sessions: ['One', 'Two'], consoles: [{ name: 'One', status: 'idle', attachId: null, sessionId: expect.any(String) }, { name: 'Two', status: 'working', attachId: null, sessionId: expect.any(String) }] })
+    expect(c.states()).toContainEqual({ personId: 'admin-worker', status: 'working', sessions: ['One', 'Two'], consoles: [{ name: 'One', status: 'idle', attachId: null, sessionId: expect.any(String) }, { name: 'Two', status: 'working', attachId: null, sessionId: expect.any(String) }], restart: expect.stringContaining('claude --resume aw') })
     expect(c.warnings()).toContainEqual(expect.stringContaining('status'))
   })
   it('survives a locked database and catches up', () => {

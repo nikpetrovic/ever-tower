@@ -1,5 +1,10 @@
 /** Invented pi session entries. Never paste real session content here. */
 import { randomBytes } from 'node:crypto'
+import type { PiSession } from '../src/server/piLink.ts'
+
+/** An open session as the add-on reports it. */
+export const open = (sessionId: string, cwd: string, o: Partial<PiSession> = {}): PiSession =>
+  ({ sessionId, cwd, name: null, busy: false, takesRoles: true, tools: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'web_search', 'fetch_content'], role: null, ...o })
 
 const line = (entry: object) => JSON.stringify(entry)
 const START = '2026-01-02T10:00:00.000Z'

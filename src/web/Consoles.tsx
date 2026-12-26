@@ -9,15 +9,16 @@ export function CopyButton({ text }: { text: string }) {
 }
 
 /** A person's open sessions, and how to get to each one's console. */
-export function Consoles({ consoles }: { consoles: Console[] }) {
+export function Consoles({ consoles, onSomeoneElse }: { consoles: Console[]; onSomeoneElse?: (console: Console) => void }) {
   return (
     <ul className="consoles">
-      {consoles.map(({ name, status, attachId }, i) => (
+      {consoles.map(({ name, status, attachId, sessionId }, i) => (
         <li key={i}>
           <b>{name}</b> <StatusTag status={status} />
           {attachId
             ? <p>To open it, run this in a terminal:<br /><code>claude attach {attachId}</code> <CopyButton text={`claude attach ${attachId}`} /></p>
             : <p>Open in its own terminal window.</p>}
+          {onSomeoneElse && sessionId && <button type="button" className="quiet" onClick={() => onSomeoneElse(consoles[i]!)}>This is someone else…</button>}
         </li>
       ))}
     </ul>

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Item, Party } from '../shared/types.ts'
-import { repoForPath } from './config.ts'
+import { piPersonFor, repoForPath } from './config.ts'
 import { HELPER_NAME } from './courier.ts'
 import type { Config } from './config.ts'
 import { memberFor } from './roster.ts'
@@ -35,7 +35,7 @@ function createDirectory(config: Config, facts: Facts) {
   /** The one a liaison writes notes for. */
   const workerIn = (repo: string) => config.people.find((p) => p.tool !== 'pi' && p.repo === repo && p.role === 'worker')?.id ?? null
   const personFor = (s: SessionRow | undefined): string | null => {
-    if (s?.agent === PI_AGENT) return config.pi?.people.find((p) => p.path === s.cwd)?.person ?? null
+    if (s?.agent === PI_AGENT) return piPersonFor(config, s.id, s.cwd)
     const repo = s?.cwd ? repoForPath(config, s.cwd) : null
     return repo && s ? memberFor(config, repo, s.agent)?.id ?? null : null
   }
@@ -55,6 +55,7 @@ function createDirectory(config: Config, facts: Facts) {
   return {
     liaisonIn, workerIn, partyFor,
     isKnownSession: (id: string) => sessions.has(id),
+    agentOf: (id: string) => sessions.get(id)?.agent ?? null,
     personForSession: (id: string) => personFor(sessions.get(id)),
     learnAddress: (address: string, party: Party) => byAddress.set(address, party),
     find: (raw: string): Party | null => partyNamed(raw) ?? byAddress.get(raw) ?? null,
@@ -436,6 +437,8 @@ export function createJoiner(store: Store) {
     /** As of the last flush. */
     lastSession: (personId: string): LastSession | null => sleepers.get(personId) ?? null,
     isKnownSession: (sessionId: string): boolean => directory.isKnownSession(sessionId),
+    /** The agent a known session was started with. */
+    agentOf: (sessionId: string): string | null => directory.agentOf(sessionId),
     personForSession: (sessionId: string): string | null => directory.personForSession(sessionId),
   }
 }

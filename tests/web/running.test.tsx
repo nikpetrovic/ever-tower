@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunningAgent, TowerState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
 import { testConfig } from '../config.ts'
-import { towerState } from '../items.ts'
+import { choicesFor, towerState } from '../items.ts'
 
 const goal: RunningAgent = { sessionId: 't1', name: 'Project goal', project: 'ever-tower', path: '/x/ever-tower', status: 'working' }
 const book: RunningAgent = { sessionId: 'b1', name: 'pi session', project: 'book', path: '/x/book', status: 'idle', tool: 'pi' }
@@ -18,7 +18,7 @@ let fetched: ReturnType<typeof vi.fn<(url: string, request: RequestInit) => Prom
 beforeEach(() => {
   localStorage.clear()
   reload.mockClear()
-  fetched = vi.fn(async () => Response.json({ id: 'leo' }, { status: 201 }))
+  fetched = vi.fn(async (url: string) => (url.startsWith('/api/sessions/') ? Response.json(choicesFor(url.endsWith('t1') ? goal : book)) : Response.json({ id: 'leo' }, { status: 201 })))
   vi.stubGlobal('fetch', fetched)
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -56,7 +56,8 @@ describe('new agents', () => {
     expect(dialog().getAllByRole('radio')).toHaveLength(6)
     await userEvent.click(dialog().getByRole('radio', { name: 'Ben' }))
     expect(nameBox().value).toBe('Ben W Tower')
-    const role = dialog().getByLabelText('Role')
+    const role = dialog().getByLabelText<HTMLSelectElement>('Role')
+    await vi.waitFor(() => expect(role.disabled).toBe(false))
     await userEvent.selectOptions(role, 'writer')
     expect(nameBox().value).toBe('Ben W Tower')
     await userEvent.click(dialog().getByRole('radio', { name: 'Emma' }))
@@ -69,16 +70,17 @@ describe('new agents', () => {
     await userEvent.click(dialog().getByRole('radio', { name: 'Tom' }))
     expect(nameBox().value).toBe('My helper')
     await userEvent.click(dialog().getByRole('button', { name: 'Add to EverTower' }))
-    expect(fetched.mock.calls[0]![0]).toBe('/api/people')
-    expect(JSON.parse(String(fetched.mock.calls[0]![1].body))).toEqual({ sessionId: 't1', name: 'My helper', role: 'worker', photo: '/faces/tom.jpg' })
+    const [, request] = fetched.mock.calls.find(([url]) => url === '/api/people')!
+    expect(JSON.parse(String(request.body))).toEqual({ sessionId: 't1', name: 'My helper', role: 'worker', photo: '/faces/tom.jpg' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(reload).toHaveBeenCalled()
   })
   it('say why they could not be added, and stay open when the agent stops', async () => {
-    fetched.mockImplementation(async () => Response.json({ message: 'This agent is no longer running' }, { status: 404 }))
+    fetched.mockImplementation(async (url) => (url.startsWith('/api/sessions/') ? Response.json(choicesFor(goal)) : Response.json({ message: 'This agent is no longer running' }, { status: 404 })))
     const { rerender } = show({ running: [goal] })
     await click('1 new agent')
     rerender(<Tower state={towerState()} connected reload={reload} />)
+    await vi.waitFor(() => expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Add to EverTower' }).disabled).toBe(false))
     await userEvent.click(dialog().getByRole('button', { name: 'Add to EverTower' }))
     expect(dialog().getByRole('alert').textContent).toMatch(/no longer running/)
   })

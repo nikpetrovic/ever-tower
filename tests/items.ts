@@ -1,4 +1,4 @@
-import type { Item, Outgoing, Party, TowerState } from '../src/shared/types.ts'
+import type { Item, Obstacle, Outgoing, Party, RunningAgent, SessionChoices, TowerState } from '../src/shared/types.ts'
 import { DEFAULT_ROLES } from '../src/shared/roles.ts'
 import { testConfig } from './config.ts'
 
@@ -18,6 +18,10 @@ export const closing = (from: string, text: string, o: Partial<Omit<Item, 'from'
   item({ from, to: { type: 'you' }, kind: 'closing', via: 'closing', delivery: null, text, sessionId: `${from}-session`, ...o })
 export const reply = (to: string, text = 'Yes', outgoing: Partial<Outgoing> = {}) =>
   item({ from: { type: 'you' }, to, kind: 'within', via: 'reply', delivery: null, text, outgoing: { state: 'sent', reason: null, urgent: false, answers: null, ...outgoing } })
+
+/** What the server says about an open session. Everything is possible, except the roles in `blocked`. */
+export const choicesFor = (agent: RunningAgent, blocked: Record<string, Obstacle> = {}, o: Partial<SessionChoices> = {}): SessionChoices =>
+  ({ agent, owner: null, returning: [], roles: DEFAULT_ROLES.map(({ name, description }) => ({ name, description, obstacle: blocked[name] ?? null })), ...o })
 
 export const towerState = (o: Partial<TowerState> = {}): TowerState => ({
   people: testConfig.people,

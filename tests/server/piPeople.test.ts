@@ -6,6 +6,7 @@ import { createCollector } from '../../src/server/collector.ts'
 import type { Config } from '../../src/server/config.ts'
 import { createOutbox } from '../../src/server/outbox.ts'
 import { piFolderName } from '../../src/server/pi.ts'
+import type { PiSession } from '../../src/server/piLink.ts'
 import { openStore } from '../../src/server/store.ts'
 import type { Store } from '../../src/server/store.ts'
 import { piConfig } from '../config.ts'
@@ -13,7 +14,7 @@ import * as pi from '../piFixtures.ts'
 
 const at = (minute: number) => new Date(Date.now() + minute * 60_000).toISOString()
 let root: string, config: Config, store: Store
-let sessions: { sessionId: string; cwd: string; name: string | null; busy: boolean }[]
+let sessions: Pick<PiSession, 'sessionId' | 'cwd' | 'name' | 'busy'>[]
 const file = (id: string, folder = root) => {
   const dir = join(root, '.pi/agent/sessions', piFolderName(folder))
   mkdirSync(dir, { recursive: true })
@@ -21,7 +22,7 @@ const file = (id: string, folder = root) => {
 }
 const write = (f: string, ...lines: string[]) => appendFileSync(f, lines.map((l) => `${l}\n`).join(''))
 const make = () => {
-  const c = createCollector({ config, store, listAgents: async () => '[]', listPi: async () => sessions })
+  const c = createCollector({ config, store, listAgents: async () => '[]', listPi: async () => sessions.map((s) => pi.open(s.sessionId, s.cwd, s)) })
   const send = vi.fn(async (_session: string, m: { id: string; text: string }) => ({ ok: true as const, msgId: m.id, exact: true }))
   const outbox = createOutbox({ store, courier: vi.fn(), pi: { send }, states: c.states, onChange: c.outgoingChanged })
   return { c, send, outbox }

@@ -48,16 +48,13 @@ it('adds, changes and deletes a role', async () => {
   await userEvent.click(dialog().getByRole('button', { name: 'Delete writer' }))
   expect(dialog().getByRole('alert').textContent).toBe('Emma Book has this role')
 })
-it('can be created while adding an agent', async () => {
-  show({ running: [{ sessionId: 't1', name: 'Goal', project: 'book', path: '/x/book', status: 'idle' }] })
-  await click('1 new agent')
-  expect(dialog().getByText(/^Builds/)).toBeTruthy()
-  await userEvent.selectOptions(dialog().getByLabelText('Role'), 'New role…')
-  await userEvent.type(dialog().getByLabelText('Name of the new role'), 'editor')
-  await userEvent.type(dialog().getByLabelText('Description'), 'Corrects texts.')
-  await userEvent.click(dialog().getByRole('button', { name: 'Add to EverTower' }))
-  expect(sent(0)).toEqual(['POST', '/api/roles', { name: 'editor', description: 'Corrects texts.' }])
-  expect(sent(1)).toEqual(['POST', '/api/people', { sessionId: 't1', name: 'Leo E Book', role: 'editor', photo: '/faces/leo.jpg' }])
+it('says which roles have no instructions, so that nobody can get them', async () => {
+  show({ roles: [{ id: 'worker', name: 'worker', description: 'Builds.' }, { id: 'r', name: 'researcher', description: 'Finds.', file: '/me/agents/researcher.md' }, { id: 's', name: 'security auditor', description: 'Checks.', file: null }] })
+  await click('Roles')
+  const rows = dialog().getAllByRole('listitem').map((l) => l.textContent)
+  expect(rows[0]).toMatch(/needs no instructions/)
+  expect(rows[1]).toMatch(/Instructions: \/me\/agents\/researcher\.md/)
+  expect(rows[2]).toMatch(/nobody can get this role\. Create ~\/\.claude\/agents\/security-auditor\.md/)
 })
 it('shows the description in the profile, and changes the role of someone you added', async () => {
   const leo = { id: 'leo', repo: 'book', role: 'writer', name: 'Leo W Book', photo: '/faces/leo.jpg', added: true as const }

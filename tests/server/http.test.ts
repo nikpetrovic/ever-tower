@@ -27,6 +27,8 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'tower-'))
   config = { ...testConfig, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: testConfig.repos.map((r) => ({ ...r, path: join(root, r.name) })) }
   mkdirSync(join(root, '.claude/projects'), { recursive: true })
+  mkdirSync(join(root, '.claude/agents'))
+  for (const name of ['ever-news-liaison', 'ever-admin-liaison']) writeFileSync(join(root, `.claude/agents/${name}.md`), fx.agentFile(name))
   const store = openStore(join(config.dataDir, 'tower.db'), config)
   collector = createCollector({ config, store, listAgents: async () => JSON.stringify([{ sessionId: 'nl', name: 'ever-news-liaison', pid: 1, status: 'idle' }]) })
   courier = vi.fn(async () => ({ ok: true, msgId: 'm1', exact: true }))

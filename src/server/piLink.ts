@@ -5,14 +5,24 @@ import { z } from 'zod'
 import type { SendOutcome } from './courier.ts'
 
 /** Talks to the add-on in `pi/ever-tower.ts`, which runs inside every open pi session. */
-export interface PiSession { sessionId: string; cwd: string; name: string | null; busy: boolean }
+export interface PiSession {
+  sessionId: string; cwd: string; name: string | null; busy: boolean
+  /** False for an older add-on. */
+  takesRoles: boolean
+  /** Everything the session could use, also what is switched off. */
+  tools: string[]
+  /** The role that is applied. */
+  role: { name: string; print: string } | null
+}
+/** What the add-on applies. `print` stands for the exact instructions and tools. Null tools means no limits. */
+export interface PiRole { name: string; print: string; text: string; tools: string[] | null }
 export interface PiMessage { id: string; text: string; urgent: boolean }
 export type PiLink = ReturnType<typeof createPiLink>
 
 const TIME_LIMIT_MS = 1000
 const LONGEST_ANSWER = 100_000
 
-const statusAnswer = z.object({ ok: z.literal(true), sessionId: z.string().min(1), cwd: z.string(), name: z.string().nullable(), busy: z.boolean() })
+const statusAnswer = z.object({ ok: z.literal(true), sessionId: z.string().min(1), cwd: z.string(), name: z.string().nullable(), busy: z.boolean(), tools: z.array(z.string()).optional(), role: z.object({ name: z.string(), print: z.string() }).nullable().optional() })
 const sendAnswer = z.object({ ok: z.boolean(), error: z.string().optional() })
 
 /** One line there, one line back. `asked` tells whether the question may have arrived. */
@@ -54,12 +64,18 @@ export function createPiLink(dir: string, timeLimit = TIME_LIMIT_MS) {
     const found = await Promise.all(files.filter((f) => f.endsWith('.sock')).map(async (f) => {
       const path = join(dir, f)
       const { data } = statusAnswer.safeParse((await ask(path, { type: 'status' }, timeLimit)).answer)
-      return data ? [{ sessionId: data.sessionId, cwd: data.cwd, name: data.name, busy: data.busy, path }] : []
+      return data ? [{ sessionId: data.sessionId, cwd: data.cwd, name: data.name, busy: data.busy, takesRoles: data.role !== undefined, tools: data.tools ?? [], role: data.role ?? null, path }] : []
     }))
     return found.flat()
   }
   return {
     list: async (): Promise<PiSession[]> => (await open()).map(({ path, ...session }) => session),
+    /** Applies a role, or takes it away with null. True when the add-on has done it. */
+    async setRole(sessionId: string, role: PiRole | null): Promise<boolean> {
+      const session = (await open()).find((s) => s.sessionId === sessionId)
+      if (!session) return false
+      return sendAnswer.safeParse((await ask(session.path, { type: 'role', sessionId, role }, timeLimit)).answer).data?.ok === true
+    },
     async send(sessionId: string, { id, text, urgent }: PiMessage): Promise<SendOutcome> {
       const session = (await open()).find((s) => s.sessionId === sessionId)
       if (!session) return { ok: false, reason: 'This pi session is no longer open.', unknown: false }

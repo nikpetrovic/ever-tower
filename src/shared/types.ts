@@ -16,7 +16,27 @@ export interface Person {
   added?: true
 }
 
-export interface Role { id: string; name: string; description: string }
+export interface Role {
+  id: string
+  name: string
+  description: string
+  /** Where its instructions are. Null when there are none, so nobody can get it. Missing for a worker, who needs none. */
+  file?: string | null
+}
+
+/** Why something can't be done, and what the user can do instead. */
+export interface Obstacle { reason: string; ways: Way[] }
+export interface Way { title: string; steps: { text: string; command?: string }[] }
+
+/** Everything needed to decide who an open session is. */
+export interface SessionChoices {
+  agent: RunningAgent
+  /** Set when the session can't be added, because it is someone's already. */
+  owner: string | null
+  roles: { name: string; description: string; obstacle: Obstacle | null }[]
+  /** People whose session is closed and who can go on in this one. In Claude Code they get the role it was started with. */
+  returning: { id: string; name: string; role: string; obstacle: Obstacle | null }[]
+}
 
 /** An open session of nobody in EverTower. Nothing of its messages is known. */
 export interface RunningAgent {
@@ -113,6 +133,10 @@ export interface PersonState {
   consoles?: Console[]
   /** Only when no session is open. */
   asleep?: Asleep
+  /** Set when the role isn't real in an open session. Nothing is sent to them then. */
+  roleProblem?: Obstacle
+  /** The command that continues their last session. */
+  restart?: string
 }
 
 export interface TowerState {
