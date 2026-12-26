@@ -6,6 +6,7 @@ import { withoutEveryone } from '../shared/tags.ts'
 import type { Item } from '../shared/types.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { send } from './api.ts'
+import { EditMessage } from './EditMessage.tsx'
 import { withAnswer, withOldMessage } from './draft.ts'
 import type { Draft } from './draft.ts'
 import { Labels } from './Labels.tsx'
@@ -67,11 +68,12 @@ export function useNotes({ feed, draft, onDraft, onShow, chatSize }: Options) {
   const setAside = (i: Item, aside: boolean) =>
     send(aside ? 'PUT' : 'DELETE', `/api/items/${encodeURIComponent(i.id)}/aside`).then(() => setFailed(false), () => setFailed(true))
   const note = (i: Item) => (
-    <Note key={i.id} item={i} size={chatSize ?? Infinity} answers={(visible) => <ReadyAnswers item={i} asksAreVisible={visible} session={sessionOf(i)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
-      {canAnswer(i) && placeFor(i)?.place !== 'console' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
+    <Note key={i.id} item={i} size={chatSize ?? Infinity} answers={(visible) => !draft.edits && <ReadyAnswers item={i} asksAreVisible={visible} session={sessionOf(i)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
+      {!draft.edits && canAnswer(i) && placeFor(i)?.place !== 'console' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
       {i.forYou === 'open' && <button type="button" onClick={() => void setAside(i, true)}>Not needed</button>}
       {i.aside && <button type="button" onClick={() => void setAside(i, false)}>Still needed</button>}
-      {isLost(i) && <button type="button" onClick={() => onDraft(again(i))}>Write again</button>}
+      <EditMessage item={i} feed={feed} draft={draft} onDraft={onDraft} chatSize={chatSize} />
+      {!draft.edits && isLost(i) && !(i.copies ?? [i]).some((c) => c.outgoing?.editing || c.outgoing?.edited && c.outgoing.canEdit) && <button type="button" onClick={() => onDraft(again(i))}>Write again</button>}
       {onShow && <button type="button" onClick={() => onShow(i)}>Show in list</button>}
       <RemoveMessage item={i} />
     </>} />

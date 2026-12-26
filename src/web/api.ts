@@ -65,7 +65,7 @@ export async function sendPhoto(personId: string, file: File): Promise<void> {
   await check(await fetch(`/api/people/${personId}/photo`, { method: 'PUT', headers: { 'content-type': file.type }, body: file }))
 }
 
-export interface OutgoingMessage { id: string; to: { personId: string; session: string; wake?: string }[]; text: string; urgent: boolean; answers: string | null; audience: Outgoing['audience'] | null; /** The conversation it is written in. */ chat?: string }
+export interface OutgoingMessage { id: string; to: { personId: string; session: string; wake?: string }[]; text: string; urgent: boolean; answers: string | null; audience: Outgoing['audience'] | null; /** The conversation it is written in. */ chat?: string; /** The message it is a new version of. */ replaces?: string }
 
 export async function sendMessage(message: OutgoingMessage): Promise<void> {
   const response = await fetch('/api/messages', json('POST', message)).catch(() => {

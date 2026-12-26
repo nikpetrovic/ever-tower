@@ -307,11 +307,21 @@ function addMessages(app: FastifyInstance, { store, outbox }: Deps): void {
     answers: z.string().nullable(),
     audience: z.enum(['all', 'affected']).nullable().optional(),
     chat: z.string().min(1).optional(),
+    replaces: z.string().min(1).optional(),
   })
   app.post('/api/messages', (request, reply) => {
     // The result arrives as a live event: sending takes a few seconds.
     outbox.send(newMessage.parse(request.body)).catch((error) => console.error(error))
     return reply.code(202).send()
+  })
+  /** While the user writes a new version, the agents are asked to wait. */
+  app.put<{ Params: { id: string } }>('/api/messages/:id/edit', (request, reply) => {
+    outbox.hold(request.params.id).catch((error) => console.error(error))
+    return reply.code(204).send()
+  })
+  app.delete<{ Params: { id: string } }>('/api/messages/:id/edit', (request, reply) => {
+    outbox.release(request.params.id).catch((error) => console.error(error))
+    return reply.code(204).send()
   })
   app.delete<{ Params: { id: string } }>('/api/messages/:id', (request, reply) => {
     outbox.withdraw(request.params.id).catch((error) => console.error(error))

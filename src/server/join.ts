@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import type { Item, Party } from '../shared/types.ts'
+import type { Item, Outgoing, Party } from '../shared/types.ts'
 import { isInProject, piPersonFor, repoForPath } from './config.ts'
 import { HELPER_NAME } from './courier.ts'
 import type { Config } from './config.ts'
 import { memberFor } from './roster.ts'
+import { HOLD, holdId } from './outbox.ts'
 import type { OwnedSession } from './roster.ts'
 import { asksOf, needsApproval } from '../shared/asks.ts'
 import type { Tool } from '../shared/tools.ts'
@@ -152,14 +153,21 @@ function pairReplies({ outgoing, receipts }: Facts, d: Directory): Map<ReceiptRo
 function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): Item[] {
   const read = new Set(replies.values())
   // A note about a removed message matters to the user only when it didn't arrive.
-  const isShown = (o: OutgoingRow) => !o.removedAt && (!o.removes || (!read.has(o) && (o.state === 'failed' || o.state === 'unknown')))
+  const isShown = (o: OutgoingRow) => !o.removedAt && (!o.removes || (!o.id.startsWith(HOLD) && !read.has(o) && (o.state === 'failed' || o.state === 'unknown')))
+  const latest = new Map(facts.outgoing.filter((o) => !o.removes && !o.removedAt).map((o) => [o.to, o]))
+  const holds = new Map(facts.outgoing.filter((o) => o.id.startsWith(HOLD)).map((o) => [o.id, o]))
+  const editing = (o: OutgoingRow): Outgoing['editing'] => {
+    if (o.state === 'failed') return 'unneeded'
+    const hold = holds.get(holdId(o, o.editingAt!))
+    return !hold || hold.state === 'failed' || hold.state === 'unknown' && !read.has(hold) ? 'untold' : read.has(hold) ? 'read' : hold.state === 'sending' ? 'sending' : 'sent'
+  }
   return facts.outgoing.filter((o) => d.isPerson(o.to) && isShown(o)).map((o): Item => {
     const { urgent, answers, audience, chat } = o
     // Once it is read, only a warning about a message that was sent still matters.
     const outgoing = read.has(o) ? { state: 'read' as const, reason: o.state === 'sent' ? o.reason : null } : { state: o.state, reason: o.reason }
     return {
       id: o.id, kind: 'within', via: 'reply', at: o.at, dateOnly: false, from: { type: 'you' }, to: { type: 'person', personId: o.to },
-      text: o.text, summary: null, delivery: null, edited: false, forYou: null, outgoing: { ...outgoing, urgent, answers, ...(audience && { audience }) }, ...(chat && { chat }),
+      text: o.text, summary: null, delivery: null, edited: false, forYou: null, outgoing: { ...outgoing, urgent, answers, ...(audience && { audience }), ...(o.replaces && { edited: true as const }), ...((o.editingAt || latest.get(o.to) === o) && o.session && { session: o.session }), ...(o.editingAt ? { editing: editing(o) } : latest.get(o.to) === o && o.state !== 'sending' && { canEdit: true as const }) }, ...(chat && { chat }),
     }
   })
 }

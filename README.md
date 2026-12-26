@@ -118,6 +118,8 @@ With the first message to a session, EverTower tells the agent its name, its cha
 
 ## Removing messages
 
+**Edit** lets you rewrite the last message you sent to someone. EverTower asks the agents who got it to wait, and puts the text into the text box. **Send** replaces the old message with the new one, which is marked "Edited". **Keep the old one** tells them that the old message still counts. An agent who is busy sees the note only after its current step, and one who isn't running can't be asked to wait; the page says so. You edit a message where you wrote it: in its conversation, or under "To you".
+
 **Remove** takes a message out of the history for good. When you remove your own message, the agents who got it are told to ignore it, or to finish it if they have already started. A message from an agent is only hidden here, and nobody is told. Nothing changes in the agents' own sessions.
 
 ## Auditors

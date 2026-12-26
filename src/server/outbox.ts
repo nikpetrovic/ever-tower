@@ -1,7 +1,7 @@
 import type { PersonState } from '../shared/types.ts'
 import type { Courier, SendOutcome } from './courier.ts'
 import { introductionFor } from './introduction.ts'
-import { removalText, sentText } from '../shared/broadcast.ts'
+import { holdText, removalText, resumeText, sentText, startOf } from '../shared/broadcast.ts'
 import type { Outgoing } from '../shared/types.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { PiLink } from './piLink.ts'
@@ -10,7 +10,12 @@ import type { Woken } from './wake.ts'
 
 export interface Receiver { personId: string; /** Name of the session that gets the message. */ session: string; /** ID of the closed session to wake for it. */ wake?: string }
 /** `id` is made by the page, so that a repeated request can't send the message again. */
-export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null; /** The conversation it is written in. */ chat?: string }
+export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null; /** The conversation it is written in. */ chat?: string; /** The message that this one is a new version of. */ replaces?: string }
+
+/** Notes that ask an agent to wait begin with this. */
+export const HOLD = 'hold-'
+/** Every edit has its own note. */
+export const holdId = ({ id }: Pick<OutgoingRow, 'id'>, editingAt: string): string => `${HOLD}${editingAt}-${id}`
 
 interface Deps { store: Store; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; copilot?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
@@ -77,6 +82,11 @@ export function createOutbox({ store, courier, pi, copilot, states, wake, isBusy
   }
   const othersIn = (to: Receiver[], personId: string): string =>
     list.format(to.filter((r) => r.personId !== personId).map((r) => store.people().find((p) => p.id === r.personId)?.name ?? r.personId))
+  /** Pi and Copilot keep a normal message until all work is done. A note to wait can't: unless the message itself still waits there, before it. */
+  const isUrgentHold = ({ id, removes }: OutgoingRow): boolean => {
+    const held = id.startsWith(HOLD) && removes ? store.outgoingOf(removes)[0] : undefined
+    return held !== undefined && store.readerOf(held) !== undefined
+  }
   const pass = async (row: OutgoingRow, session: string): Promise<SendOutcome> => {
     const text = sentText(row)
     // The session decides, not the person: an older one may be in another tool.
@@ -86,7 +96,7 @@ export function createOutbox({ store, courier, pi, copilot, states, wake, isBusy
     const link = { pi, copilot }[tool]
     const sessionId = console?.sessionId
     if (!link || !sessionId) return { ok: false, reason: `This ${TOOL_NAMES[tool]} session is no longer open.`, unknown: false }
-    return link.send(sessionId, { id: row.id, text, urgent: row.urgent })
+    return link.send(sessionId, { id: row.id, text, urgent: row.urgent || isUrgentHold(row) })
   }
   const open = async (row: OutgoingRow, sleeper: string): Promise<Woken> => {
     const woken = await wake!(sleeper)
@@ -100,19 +110,97 @@ export function createOutbox({ store, courier, pi, copilot, states, wake, isBusy
     if (outcome.ok && row.intro) store.setIntroduction(to.wake ?? sessionKey(row.to, to.session), row.intro, row.at)
     onChange()
   }
+  /** The open session that got a message. A session may have another name by now, so the one that has read it counts first. */
+  const sessionOf = (row: OutgoingRow): string | null => {
+    const state = states().find((s) => s.personId === row.to)
+    const sessions = state?.sessions ?? []
+    const reader = store.readerOf(row)
+    const name = state?.consoles?.find((c) => c.sessionId === reader)?.name
+    const own = sessions.filter((s) => (name !== undefined ? s === name : row.session === undefined || s === row.session))
+    return own.length === 1 ? own[0]! : null
+  }
   /** Only the session that got the message can ignore it. Nothing for an agent that isn't running. */
-  const noteAbout = (row: OutgoingRow, at: string): OutgoingRow[] => {
+  const noteAbout = (row: OutgoingRow, at: string, id: string, text: string): OutgoingRow[] => {
     const state = states().find((s) => s.personId === row.to)
     const sessions = state?.sessions ?? []
     if (sessions.length === 0) return []
-    const own = sessions.filter((s) => row.session === undefined || s === row.session)
-    const note = { id: `removal-${row.id}`, at, to: row.to, text: removalText(row.text), urgent: false, answers: null, msgId: null, removes: row.id }
+    const session = sessionOf(row)
+    const note = { id, at, to: row.to, text, urgent: false, answers: null, msgId: null, removes: row.id }
     if (state?.roleProblem) return [{ ...note, state: 'failed', reason: 'The role of this agent isn’t active, so nothing is sent to it.' }]
-    return [own.length === 1
-      ? { ...note, session: own[0]!, state: 'sending', reason: null }
+    return [session !== null
+      ? { ...note, session, state: 'sending', reason: null }
       : { ...note, state: 'failed', reason: 'The session that got the message is closed, or can’t be told apart from another one.' }]
   }
+  /** What is on its way about a message, by its id. Agents have to get the notes about it and its new version in this order. */
+  const onItsWay = new Map<string, Promise<void>>()
+  const inTurn = (id: string | undefined, work: () => Promise<void>): Promise<void> => {
+    if (id === undefined) return work()
+    const turn = (onItsWay.get(id)?.then(work, work) ?? work()).finally(() => { if (onItsWay.get(id) === turn) onItsWay.delete(id) })
+    onItsWay.set(id, turn)
+    return turn
+  }
+  const deliverNotes = (notes: OutgoingRow[]): Promise<void> =>
+    Promise.all(notes.flatMap((n) => (n.session ? [inTurn(n.removes, () => deliver(n, { session: n.session! }))] : []))).then(() => undefined)
+  /** How the message begins that its agent has: when a new version didn't arrive, that is still the one before. */
+  const knownText = (row: OutgoingRow): string | undefined => (row.state === 'failed' ? row.replaces : row.text)
+  const removalNotes = (rows: OutgoingRow[], at: string): OutgoingRow[] => rows.filter((r) => !r.removes).flatMap((r) => {
+    const text = knownText(r)
+    return text === undefined ? [] : noteAbout(r, at, `removal-${r.id}`, removalText(text))
+  })
+  const wasTold = (row: OutgoingRow): boolean => {
+    const note = store.notesAbout(row.id).find((n) => n.id === holdId(row, row.editingAt!))
+    return note !== undefined && note.state !== 'failed'
+  }
+  /** The message that is being replaced, for a new version of it. */
+  const replacedBy = ({ replaces }: NewMessage): OutgoingRow[] => {
+    if (replaces === undefined) return []
+    const rows = store.outgoingOf(replaces)
+    if (rows.length === 0 || rows.some((r) => !r.editingAt)) throw new MessageRefused('The message you were editing no longer exists, or isn’t being edited any more.')
+    return rows
+  }
+  const nameOf = (id: string) => store.people().find((p) => p.id === id)?.name ?? id
+  /** Whether a receiver is the session that has the old version. */
+  const hasOld = (o: OutgoingRow, r: Receiver): boolean => r.personId === o.to && (r.wake ? [undefined, r.wake].includes(store.readerOf(o)) : r.session === sessionOf(o))
+  /** Someone who has the old version and can't be told about the new one would go on with the wrong one. */
+  const checkMissing = (old: OutgoingRow[], to: Receiver[]) => {
+    const missing = old.find((o) => knownText(o) !== undefined && !to.some((r) => r.personId === o.to) && (states().find((s) => s.personId === o.to)?.sessions ?? []).length === 0)
+    if (missing) throw new MessageRefused(`${nameOf(missing.to)} got the old version, but can’t be reached now. Nothing was sent. Start ${nameOf(missing.to)} and send again, or keep the old one.`)
+  }
+  /** Those who got the old version, but don't get the new one in the same session. */
+  const leftOut = (old: OutgoingRow[], to: Receiver[], at: string): OutgoingRow[] => removalNotes(old.filter((o) => !to.some((r) => hasOld(o, r))), at)
   return {
+    /** The user begins to write a new version of a message: its agents are asked to wait. Throws at once when that isn't possible. */
+    hold(id: string): Promise<void> {
+      const rows = store.outgoingOf(id)
+      if (rows.length === 0 || rows.some((r) => r.removes)) throw new MessageRefused('This message no longer exists.', 404)
+      if (rows.some((r) => r.state === 'sending')) throw new MessageRefused('This message is still being sent. Try again in a moment.')
+      if (rows.some((r) => store.hasLaterOutgoing(r))) throw new MessageRefused('You have already sent something newer. Write a new message instead.')
+      const fresh = rows.filter((r) => !r.editingAt)
+      const at = new Date().toISOString()
+      const notes = fresh.filter((r) => r.state !== 'failed').flatMap((r) => noteAbout(r, at, holdId(r, at), holdText(r.text)))
+      store.transaction(() => {
+        fresh.forEach((r) => store.setEditing(r.id, at))
+        notes.forEach((n) => store.addOutgoing(n))
+      })
+      onChange()
+      return deliverNotes(notes)
+    },
+    /** The old version stays. Those who were asked to wait are told. */
+    release(id: string): Promise<void> {
+      const rows = store.outgoingOf(id).filter((r) => r.editingAt)
+      const at = new Date().toISOString()
+      const notes = rows.filter(wasTold).flatMap((r) => {
+        const id = `resume-${at}-${r.id}`
+        const told = noteAbout(r, at, id, resumeText(r.text))
+        return told.length > 0 ? told : [{ id, at, to: r.to, text: resumeText(r.text), urgent: false, answers: null, msgId: null, removes: r.id, state: 'failed' as const, reason: 'This agent isn’t running. It was asked to wait, so tell it to go on when it is back.' }]
+      })
+      store.transaction(() => {
+        rows.forEach((r) => store.setEditing(r.id, null))
+        notes.forEach((n) => store.addOutgoing(n))
+      })
+      onChange()
+      return deliverNotes(notes)
+    },
     /**
      * Takes a message out of the history and tells everyone who got it. Throws at once when that isn't possible.
      * Otherwise ends when everyone has been told.
@@ -122,13 +210,13 @@ export function createOutbox({ store, courier, pi, copilot, states, wake, isBusy
       if (rows.length === 0) throw new MessageRefused('This message no longer exists.', 404)
       if (rows.some((r) => r.state === 'sending')) throw new MessageRefused('This message is still being sent. Try again in a moment.')
       const at = new Date().toISOString()
-      const notes = rows.filter((r) => r.state !== 'failed' && !r.removes).flatMap((r) => noteAbout(r, at))
+      const notes = removalNotes(rows, at)
       store.transaction(() => {
         rows.forEach((r) => store.removeOutgoing(r.id, at))
         notes.forEach((n) => store.addOutgoing(n))
       })
       onChange()
-      return Promise.all(notes.flatMap((n) => (n.session ? [deliver(n, { session: n.session })] : []))).then(() => undefined)
+      return deliverNotes(notes)
     },
     /** Throws at once when a receiver can't be reached; nothing is sent then. Otherwise ends when every result is known. */
     send(message: NewMessage): Promise<void> {
@@ -140,14 +228,27 @@ export function createOutbox({ store, courier, pi, copilot, states, wake, isBusy
       const chat = chatFor(message)
       const isShared = chat !== undefined && to.length > 1
       const at = new Date().toISOString()
-      const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at) })).map(({ receiver, intro }) => ({
-        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat }), ...(isShared && { also: othersIn(to, receiver.personId) }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
+      // Asked again after a lost connection, the old version is gone already.
+      const old = to.every((r) => store.hasOutgoing(`${id}:${r.personId}`)) ? [] : replacedBy(message)
+      checkMissing(old, to)
+      const replaces = (r: Receiver) => {
+        const before = old.find((o) => hasOld(o, r))
+        const known = before && knownText(before)
+        return known && startOf(known)
+      }
+      const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at), start: replaces(receiver) })).map(({ receiver, intro, start }) => ({
+        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat }), ...(isShared && { also: othersIn(to, receiver.personId) }), ...(start && { replaces: start }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
       }))
       const isNew = planned.filter(({ row }) => !store.hasOutgoing(row.id))
       isNew.forEach(({ receiver }) => checkReceiver(receiver))
-      const saved = store.transaction(() => isNew.filter(({ row }) => store.addOutgoing(row)))
+      const notes = leftOut(old, to, at)
+      const saved = store.transaction(() => {
+        old.forEach((o) => store.removeOutgoing(o.id, at))
+        notes.forEach((n) => store.addOutgoing(n))
+        return isNew.filter(({ row }) => store.addOutgoing(row))
+      })
       if (saved.length > 0) onChange()
-      return Promise.all(saved.map(({ receiver, row }) => deliver(row, receiver))).then(() => undefined)
+      return Promise.all([deliverNotes(notes), ...saved.map(({ receiver, row }) => inTurn(old.find((o) => o.to === row.to)?.id, () => deliver(row, receiver)))]).then(() => undefined)
     },
   }
 }

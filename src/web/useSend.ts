@@ -12,7 +12,7 @@ export function useSend(draft: Draft, people: Person[], onDraft: (draft: Draft) 
 
   const send = async (receivers: DraftReceiver[]): Promise<boolean> => {
     const message: Omit<OutgoingMessage, 'id'> = {
-      to: receivers.map(addressOf), text: draft.text, urgent: draft.urgent, answers: draft.answers?.itemId ?? null, audience: isChat ? null : audienceOf(draft, people), ...(chat && { chat }),
+      to: receivers.map(addressOf), text: draft.text, urgent: draft.urgent, answers: draft.answers?.itemId ?? null, audience: isChat ? null : audienceOf(draft, people), ...(chat && { chat }), ...(draft.edits && { replaces: draft.edits.id }),
     }
     // The same message keeps its id, so trying again after a lost connection can't send it twice.
     const content = JSON.stringify(message)

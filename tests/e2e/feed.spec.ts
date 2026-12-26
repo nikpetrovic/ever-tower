@@ -454,6 +454,17 @@ test('chats with two agents at once, apart from everything else', async ({ page 
   expect(await long.locator('.line.bullet').count()).toBe(2)
   await expect(long.getByRole('button', { name: 'Show more' })).toBeVisible()
 
+  // The last message can be written again; the page shows only the new version.
+  await long.getByRole('button', { name: 'Edit', exact: true }).click({ timeout: 7000 })
+  await expect(chat.getByText('Being edited.')).toBeVisible(LIVE)
+  await expect(chat.getByRole('combobox', { name: 'Message' })).toHaveValue(/^My list:/)
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-edit.png') })
+  await chat.getByRole('combobox', { name: 'Message' }).fill('My shorter list')
+  await page.keyboard.press('Enter')
+  await expect(chat.locator('.note.mine').last()).toContainText('My shorter list')
+  await expect(chat.locator('.note.mine').last()).toContainText('Edited.', { timeout: 7000 })
+  await expect(chat.locator('.note.mine')).toHaveCount(2)
+
   // One click goes only to the agent who asked.
   await chat.getByRole('button', { name: 'Yes' }).click({ timeout: 4000 })
   await expect(chat.locator('.note.mine').last()).toContainText('to Sam W News')

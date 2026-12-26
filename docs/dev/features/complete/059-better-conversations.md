@@ -1,6 +1,6 @@
 # 059: Better conversations
 
-**Status:** approved by the user, in progress (EVRTWR-059-FEAT, 26 December 2026)
+**Status:** done (EVRTWR-059-FEAT, 26 December 2026), approved by the user
 
 Marks: **[wish]** came through EverTower, **[call]** is my choice.
 

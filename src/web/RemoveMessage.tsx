@@ -10,7 +10,7 @@ function useConsequence(item: Item): string {
   const { everyone, states } = useContext(DirectoryContext)
   const author = useParty(item.from).name
   if (!item.outgoing) return `It disappears only here. ${author} isn’t told.`
-  const sent = (item.copies ?? [item]).filter((c) => c.outgoing!.state !== 'failed')
+  const sent = (item.copies ?? [item]).filter((c) => c.outgoing!.state !== 'failed' || c.outgoing!.edited)
   if (sent.length === 0) return 'It was not sent, so nobody has to be told.'
   const receivers = everyone.filter((p) => sent.some((c) => c.to?.type === 'person' && c.to.personId === p.id))
   const isRunning = (id: string) => (states.find((s) => s.personId === id)?.sessions.length ?? 0) > 0
@@ -28,7 +28,7 @@ export function RemoveMessage({ item }: { item: Item }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const consequence = useConsequence(item)
-  if ((item.copies ?? [item]).some((c) => c.outgoing?.state === 'sending')) return null
+  if ((item.copies ?? [item]).some((c) => c.outgoing?.state === 'sending' || c.outgoing?.editing)) return null
   if (!asks) return <button type="button" onClick={() => setAsks(true)}>Remove</button>
 
   const remove = async () => {
