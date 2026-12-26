@@ -181,6 +181,20 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     const last = lastPlaceOf(p, tool)
     return (last && roles.restart(tool, last.sessionId, last.path)) ?? undefined
   }
+  /** The command for the tool someone doesn't work in now. Their role may have changed since, or its file may be gone. */
+  const elsewhereOf = (p: Member): Pick<PersonState, 'restartElsewhere' | 'elsewhereProblem'> => {
+    const tool = homeOf(p) === 'pi' ? 'claude' : 'pi'
+    const last = lastPlaceOf(p, tool)
+    const plain = restartOf(p, tool)
+    if (!last || !plain) return {}
+    // In pi, EverTower gives the role again when the session opens.
+    if (tool === 'pi') return { restartElsewhere: plain }
+    const agent: RunningAgent = { sessionId: last.sessionId, name: p.name, project: basename(last.path), path: last.path, status: 'offline' }
+    const problem = roles.problemOf(p, { agent, startedWith: startedWith(agent) }, last)
+    if (!problem) return { restartElsewhere: plain }
+    const withRole = problem.ways.flatMap((w) => w.steps).find((s) => s.command?.includes(` --resume ${last.sessionId} `))?.command
+    return withRole ? { restartElsewhere: withRole } : { elsewhereProblem: problem.reason }
+  }
   /** Gives every open pi session the role of its person, and takes it from sessions of nobody. True when something changed. */
   const applyRoles = async (): Promise<boolean> => {
     const { people } = store.config()
@@ -203,8 +217,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     const roleUpdate = openNow.map((s) => roles.updateOf(p, s)).find((x) => x !== null)
     // It would bring back an agent without the role; the problem says what to do instead.
     const restart = home === 'claude' && roleProblem ? undefined : restartOf(p, home)
-    const restartElsewhere = restartOf(p, home === 'pi' ? 'claude' : 'pi')
-    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(roleUpdate && { roleUpdate }), ...(restart && { restart }), ...(restartElsewhere && { restartElsewhere }) }
+    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(roleUpdate && { roleUpdate }), ...(restart && { restart }), ...elsewhereOf(p) }
   }
   /** Open sessions that belong to nobody. One without a transcript yet may still turn out to be of someone in its project. */
   const findRunning = (): RunningAgent[] => {
