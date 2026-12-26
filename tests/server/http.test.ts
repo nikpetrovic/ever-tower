@@ -109,9 +109,10 @@ describe('server', () => {
     expect((await state()).conversations).toHaveLength(5)
   })
   it('refuses wrong conversations with a readable message', async () => {
-    const few = await call('POST', '/api/conversations', { name: 'x', members: ['admin-worker', 'admin-worker'], updates: 'none' })
+    const few = await call('POST', '/api/conversations', { name: 'x', members: [], updates: 'none' })
     expect(few.statusCode).toBe(400)
-    expect(few.json<{ message: string }>().message).toMatch(/two people/)
+    expect(few.json<{ message: string }>().message).toMatch(/Choose someone/)
+    expect((await call('POST', '/api/conversations', { name: 'x', members: ['admin-worker', 'admin-worker'], updates: 'none' })).json()).toMatchObject({ members: ['admin-worker'] })
     expect((await call('POST', '/api/conversations', { name: 'x', members: ['admin-worker', 'nobody'], updates: 'none' })).statusCode).toBe(400)
     expect((await call('POST', '/api/conversations', { name: '  ', members: ['admin-worker', 'news-worker'], updates: 'none' })).statusCode).toBe(400)
     expect((await call('PATCH', '/api/conversations/nope', { name: 'x' })).statusCode).toBe(404)

@@ -53,6 +53,38 @@ describe('tagging', () => {
   })
 })
 
+describe('Cancel', () => {
+  it('empties the text area, and is only there when there is something to cancel', async () => {
+    show()
+    expect(panel().queryByRole('button', { name: 'Cancel' })).toBeNull()
+    await userEvent.type(box(), 'Never mind')
+    await userEvent.click(panel().getByRole('checkbox', { name: 'Urgent' }))
+    await click('Cancel')
+    expect(box().value).toBe('')
+    expect(panel().getByRole<HTMLInputElement>('checkbox', { name: 'Urgent' }).checked).toBe(false)
+    expect(document.activeElement).toBe(box())
+    expect(panel().queryByRole('button', { name: 'Cancel' })).toBeNull()
+    expect(fetched).not.toHaveBeenCalled()
+  })
+  it('ends an answer, and leaves the question open', async () => {
+    show(question)
+    await click('Answer')
+    await userEvent.keyboard('Blue')
+    await click('Cancel')
+    expect(box().value).toBe('')
+    expect(panel().queryByRole('button', { name: /^Don’t answer/ })).toBeNull()
+    expect(panel().getByRole('button', { name: 'Answer' })).toBeTruthy()
+  })
+  it('takes the last error away too', async () => {
+    fetched.mockImplementation(async () => Response.json({ message: 'No luck' }, { status: 409 }))
+    show()
+    await userEvent.type(box(), 'Hi{Enter}')
+    expect(panel().getByRole('alert').textContent).toBe('No luck')
+    await click('Cancel')
+    expect(panel().queryByRole('alert')).toBeNull()
+  })
+})
+
 describe('the Enter key', () => {
   it('sends the message, and Shift+Enter starts a new line', async () => {
     show()

@@ -47,6 +47,13 @@ describe('a conversation you created', () => {
     expect(sent()).toMatchObject({ text: 'Hello', chat: 'c1', audience: null, answers: null,
       to: [{ personId: 'news-liaison', session: 'ever-news-liaison', wake: 's-nora' }, { personId: 'news-worker', session: 'Build widgets' }] })
   })
+  it('can be with one agent', async () => {
+    const one = { id: 'c2', name: 'Only Sam', members: ['news-worker'], updates: 'none' as const }
+    render(<Tower state={towerState({ items: [], states, conversations: [...towerState().conversations, one] })} connected reload={async () => {}} />)
+    await open(/^Only Sam/)
+    await userEvent.type(main().getByRole('combobox', { name: 'Message' }), 'Hello{Enter}')
+    expect(sent()).toMatchObject({ text: 'Hello', chat: 'c2', to: [{ personId: 'news-worker' }] })
+  })
   it('keeps what you are writing apart from other conversations', async () => {
     show()
     await userEvent.type(screen.getByRole('combobox', { name: 'Message' }), 'For everyone')

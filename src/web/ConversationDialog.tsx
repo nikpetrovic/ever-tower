@@ -7,8 +7,6 @@ import { Face } from './people.tsx'
 
 interface Props { people: Person[]; editing: Conversation | null; onClose: () => void; onSaved: (createdId?: string) => Promise<void> }
 
-const MIN_PEOPLE = 2
-
 export function ConversationDialog({ people, editing, onClose, onSaved }: Props) {
   const [members, setMembers] = useState<string[]>([])
   const [typedName, setTypedName] = useState<string | null>(editing?.name ?? null)
@@ -33,14 +31,14 @@ export function ConversationDialog({ people, editing, onClose, onSaved }: Props)
       : createConversation({ name, members: chosen.map((p) => p.id), updates: 'none' }).then((c) => c.id)))
   }
   const title = editing ? 'Edit conversation' : 'New conversation'
-  const ready = name.trim() !== '' && (editing !== null || chosen.length >= MIN_PEOPLE)
+  const ready = name.trim() !== '' && (editing !== null || chosen.length > 0)
   return (
     <Modal label={title} className="dialog" onClose={onClose}>
       <form onSubmit={save}>
         <h1>{title}</h1>
         {!editing && (
           <>
-            <p>Choose two or more people. What you write there goes to all of them.</p>
+            <p>Choose one or more people. What you write there goes to all of them.</p>
             <div className="choices">
               {people.map((p) => (
                 <button key={p.id} type="button" aria-pressed={members.includes(p.id)} onClick={() => toggle(p.id)}>
