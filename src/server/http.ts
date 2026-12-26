@@ -11,7 +11,7 @@ import type { Config } from './config.ts'
 import type { Outbox } from './outbox.ts'
 import { fitsRole, PORTRAITS } from '../shared/portraits.ts'
 import { isFixed, isSameRole } from '../shared/roles.ts'
-import { addPerson, changeRole } from './roster.ts'
+import { addPerson, changeRole, continueIn } from './roster.ts'
 import type { Store } from './store.ts'
 
 const PAGE_DIR = resolve(import.meta.dirname, '../../dist')
@@ -148,23 +148,20 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
     const choices = collector.choicesFor(request.params.id)
     return choices ? reply.header('cache-control', 'no-store').send(choices) : refuse(reply, 404, 'This session is closed')
   })
-  /** Someone goes on in a session that is nobody's. In Claude Code that also changes the role. */
+  /** Someone goes on in a session that is nobody's, also in the other tool. Within Claude Code that changes the role. */
   app.post<{ Params: { id: string } }>('/api/people/:id/sessions', async (request, reply) => {
-    const { sessionId } = z.object({ sessionId: z.string().min(1) }).parse(request.body)
+    const { sessionId, print } = z.object({ sessionId: z.string().min(1), print: z.string().optional() }).parse(request.body)
     const choice = collector.choicesFor(sessionId)?.returning.find((p) => p.id === request.params.id)
     if (!choice) return refuse(reply, 409, 'This person can’t go on in this session')
     if (choice.obstacle) return refuse(reply, 409, choice.obstacle.reason)
+    if (choice.file && choice.file.print !== print) return refuse(reply, 409, 'The file of this role has changed. Look at what it allows, then try again.')
     const found = collector.findSession(sessionId)
     const person = store.people().find((p) => p.id === choice.id)
     if (!found || !person) return refuse(reply, 409, 'This person can’t go on in this session')
-    if (!isFitting(person.photo, choice.role)) return refuse(reply, 400, NEEDS_MAN)
-    store.transaction(() => {
-      if (found.tool === 'pi') return void store.giveSession(sessionId, choice.id)
-      if (!store.roles().some((r) => r.name === choice.role)) store.saveRole({ id: randomUUID(), name: choice.role, description: '' })
-      store.setAgentOf(choice.id, found.agent)
-    })
-    if (found.tool === 'claude') changeRole(store, choice.id, choice.role)
+    if (choice.role !== person.role && !isFitting(person.photo, choice.role)) return refuse(reply, 400, NEEDS_MAN)
+    continueIn(store, person, found, { role: choice.role, before: choice.movesFrom ? collector.sessionsOf(person.id) : null, others: collector.sessionsWithAgent(found) })
     collector.peopleChanged()
+    if (choice.file && print) collector.approveRole(person.id, print)
     await collector.refreshStates()
     return reply.code(204).send()
   })
@@ -187,7 +184,7 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
     if (choice.obstacle) return refuse(reply, 409, choice.obstacle.reason)
     if (found.tool === 'pi' && choice.file?.print !== print) return refuse(reply, 409, 'The file of this role has changed. Look at what it allows, then add the agent again.')
     if (!store.roles().some((r) => r.name === choice.name)) store.saveRole({ id: randomUUID(), name: choice.name, description: choice.description.slice(0, 500) })
-    const added = addPerson(store, found, person)
+    const added = addPerson(store, found, person, collector.sessionsWithAgent(found))
     // If the file changes at this very moment, the profile asks once more.
     if (print) collector.approveRole(added.id, print)
     collector.peopleChanged()
@@ -197,7 +194,10 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
   })
   app.delete<{ Params: { id: string } }>('/api/people/:id', (request, reply) => {
     if (!isPerson(request.params.id)) return refuse(reply, 404, 'Unknown person')
+    // Someone else may get the same agent later, but not these sessions. In pi they are always written down.
+    const theirs = collector.sessionsOf(request.params.id).filter((x) => x.tool === 'claude')
     if (!store.removeAdded(request.params.id)) return refuse(reply, 400, 'This person is in ever-tower.config.json and can only be removed there')
+    theirs.forEach(store.giveSession)
     collector.peopleChanged()
     return reply.code(204).send()
   })

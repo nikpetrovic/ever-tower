@@ -70,8 +70,11 @@ export function createOutbox({ store, courier, pi, states, wake, onChange }: Dep
     list.format(to.filter((r) => r.personId !== personId).map((r) => store.people().find((p) => p.id === r.personId)?.name ?? r.personId))
   const pass = async (row: OutgoingRow, session: string): Promise<SendOutcome> => {
     const text = sentText(row)
-    if (store.people().find((p) => p.id === row.to)?.tool !== 'pi') return courier(session, text)
-    const sessionId = states().find((s) => s.personId === row.to)?.consoles?.find((c) => c.name === session)?.sessionId
+    // The session decides, not the person: an older one may be in the other tool.
+    const console = states().find((s) => s.personId === row.to)?.consoles?.find((c) => c.name === session)
+    const { tool } = console ?? store.people().find((p) => p.id === row.to) ?? {}
+    if (tool !== 'pi') return courier(session, text)
+    const sessionId = console?.sessionId
     if (!pi || !sessionId) return { ok: false, reason: 'This pi session is no longer open.', unknown: false }
     return pi.send(sessionId, { id: row.id, text, urgent: row.urgent })
   }

@@ -319,10 +319,10 @@ describe('Marina in pi', () => {
     const marina = await begin()
     inPi = [...inPi, pi.open('m2', news())]
     await look()
-    expect((await choices('m2')).returning).toEqual([])
+    expect((await choices('m2')).returning.find((p) => p.id === marina.id)!.obstacle!.reason).toMatch(/still has the session/)
     inPi = [pi.open('m2', news())]
     await look()
-    expect((await choices('m2')).returning).toEqual([{ id: marina.id, name: 'Marina R News', role: 'researcher', obstacle: null }])
+    expect((await choices('m2')).returning.filter((p) => p.id === marina.id)).toEqual([{ id: marina.id, name: 'Marina R News', role: 'researcher', obstacle: null }])
     expect((await call('POST', `/api/people/${marina.id}/sessions`, { sessionId: 'm2' })).statusCode).toBe(204)
     expect(of(marina.id)).toMatchObject({ status: 'idle' })
     expect(of(marina.id)).not.toHaveProperty('roleProblem')

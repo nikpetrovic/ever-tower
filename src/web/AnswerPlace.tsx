@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import type { AnswerPlace } from '../shared/asks.ts'
-import { placeOf } from '../shared/asks.ts'
+import { placeOf, toolOf } from '../shared/asks.ts'
 import type { Item } from '../shared/types.ts'
 import { CopyButton } from './Consoles.tsx'
 import { DirectoryContext } from './people.tsx'
@@ -23,7 +23,7 @@ const Command = ({ text }: { text: string }) => <><br /><code>{text}</code> <Cop
 export function AnswerPlaceHint({ item }: { item: Item }) {
   const { people, states } = useContext(DirectoryContext)
   const { from, sessionId } = item
-  const tool = from.type === 'person' ? people.find((p) => p.id === from.personId)?.tool : undefined
+  const tool = from.type === 'person' ? toolOf(item, people.find((p) => p.id === from.personId)) : undefined
   const found = from.type === 'person' ? placeOf(item, states.find((s) => s.personId === from.personId), tool) : null
   if (!found) return null
   const { place, why, console, wakes } = found

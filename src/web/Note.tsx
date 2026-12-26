@@ -1,6 +1,6 @@
 import { useContext, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { placeOf } from '../shared/asks.ts'
+import { placeOf, toolOf } from '../shared/asks.ts'
 import { formatTime } from '../shared/profile.ts'
 import { withoutEveryone } from '../shared/tags.ts'
 import type { Item } from '../shared/types.ts'
@@ -58,7 +58,7 @@ export function useNotes({ feed, draft, onDraft, onShow, chatSize }: Options) {
   }
   const placeFor = ({ from, ...i }: Item) => {
     if (from.type !== 'person') return null
-    return placeOf({ from, ...i }, states.find((s) => s.personId === from.personId), people.find((p) => p.id === from.personId)?.tool)
+    return placeOf({ from, ...i }, states.find((s) => s.personId === from.personId), toolOf(i, people.find((p) => p.id === from.personId)))
   }
   /** A question of a closed session can't be answered here, so nothing waits for it. */
   const waitsForYou = (i: Item) => i.from.type === 'person' && i.forYou === 'open' && placeFor(i)?.why !== 'closed'

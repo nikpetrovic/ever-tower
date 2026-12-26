@@ -1,7 +1,7 @@
 import { useContext, useRef, useState } from 'react'
 import type { MouseEvent, RefObject } from 'react'
 import { readyAnswers } from '../shared/answers.ts'
-import { placeOf } from '../shared/asks.ts'
+import { placeOf, toolOf } from '../shared/asks.ts'
 import { findSecrets } from '../shared/mask.ts'
 import type { Item } from '../shared/types.ts'
 import { sendMessage } from './api.ts'
@@ -34,7 +34,7 @@ export function ReadyAnswers({ item, asksAreVisible, session, isAnswered, draft,
   const ids = useRef(new Map<string, string>())
   const { from } = item
   if (from.type !== 'person' || isAnswered) return null
-  const answers = readyAnswers(item, placeOf(item, states.find((s) => s.personId === from.personId), people.find((p) => p.id === from.personId)?.tool))
+  const answers = readyAnswers(item, placeOf(item, states.find((s) => s.personId === from.personId), toolOf(item, people.find((p) => p.id === from.personId))))
   if (answers.length === 0) return null
   if (!asksAreVisible) return <p className="role">Choose “Show all” to answer with one click.</p>
 

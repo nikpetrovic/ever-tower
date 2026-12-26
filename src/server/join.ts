@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Item, Party } from '../shared/types.ts'
-import { piPersonFor, repoForPath } from './config.ts'
+import { isInProject, piPersonFor, repoForPath } from './config.ts'
 import { HELPER_NAME } from './courier.ts'
 import type { Config } from './config.ts'
 import { memberFor } from './roster.ts'
+import type { OwnedSession, Tool } from './roster.ts'
 import { asksOf, needsApproval } from '../shared/asks.ts'
 import { sentText } from '../shared/broadcast.ts'
 import { isReaction } from '../shared/reactions.ts'
@@ -31,10 +32,12 @@ function createDirectory(config: Config, facts: Facts) {
   const byName = new Map(facts.sessions.flatMap((s) => s.names.map((n) => [n, s] as const)))
   const byAddress = new Map<string, Party>()
 
-  const liaisonIn = (repo: string) => config.people.find((p) => p.tool !== 'pi' && p.repo === repo && p.role === 'liaison')?.id ?? null
+  const liaisonIn = (repo: string) => config.people.find((p) => isInProject(p) && p.repo === repo && p.role === 'liaison')?.id ?? null
   /** The one a liaison writes notes for. */
-  const workerIn = (repo: string) => config.people.find((p) => p.tool !== 'pi' && p.repo === repo && p.role === 'worker')?.id ?? null
+  const workerIn = (repo: string) => config.people.find((p) => isInProject(p) && p.repo === repo && p.role === 'worker')?.id ?? null
   const personFor = (s: SessionRow | undefined): string | null => {
+    const owner = s ? config.owners?.[s.id] : undefined
+    if (owner !== undefined) return owner
     if (s?.agent === PI_AGENT) return piPersonFor(config, s.id, s.cwd)
     const repo = s?.cwd ? repoForPath(config, s.cwd) : null
     return repo && s ? memberFor(config, repo, s.agent)?.id ?? null : null
@@ -56,7 +59,12 @@ function createDirectory(config: Config, facts: Facts) {
     liaisonIn, workerIn, partyFor,
     isKnownSession: (id: string) => sessions.has(id),
     agentOf: (id: string) => sessions.get(id)?.agent ?? null,
-    personForSession: (id: string) => personFor(sessions.get(id)),
+    personForSession: (id: string) => {
+      const owner = config.owners?.[id]
+      return owner === undefined ? personFor(sessions.get(id)) : owner
+    },
+    toolOf: (id: string): Tool => (sessions.get(id)?.agent === PI_AGENT ? 'pi' : 'claude'),
+    sessionsOf: (person: string): OwnedSession[] => [...sessions.values()].flatMap((s) => (s.cwd && personFor(s) === person ? [{ session: s.id, person, tool: s.agent === PI_AGENT ? 'pi' as const : 'claude' as const, path: s.cwd }] : [])),
     learnAddress: (address: string, party: Party) => byAddress.set(address, party),
     find: (raw: string): Party | null => partyNamed(raw) ?? byAddress.get(raw) ?? null,
     isLiaison: (id: string) => config.people.some((p) => p.id === id && p.role === 'liaison'),
@@ -311,7 +319,7 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
     if (!personId) return []
     const chat = isToYou(c) ? chatAt(c.sessionId, c.at) : undefined
     return [{
-      id: c.recordId, kind: 'closing', via: 'closing', at: c.at, dateOnly: false, from: { type: 'person', personId }, to: isToYou(c) ? { type: 'you' } : null, sessionId: c.sessionId,
+      id: c.recordId, kind: 'closing', via: 'closing', at: c.at, dateOnly: false, from: { type: 'person', personId }, to: isToYou(c) ? { type: 'you' } : null, sessionId: c.sessionId, ...(d.toolOf(c.sessionId) === 'pi' && { tool: 'pi' as const }),
       text: c.text, summary: null, delivery: null, edited: false, forYou: isAsking.has(c) ? stateOf(c) : null, outgoing: null, ...(chat && { chat }),
     }]
   })
@@ -319,7 +327,7 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
 
 export interface LastSession { sessionId: string; name: string; lastUsed: string; cwd: string }
 
-/** The session each person last talked in with the user or another agent. Sessions without a word to anyone don't count. */
+/** The session each person last talked in, for each tool, with the user or another agent. Sessions without a word to anyone don't count. */
 function lastSessions(facts: Facts, d: Directory): Map<string, LastSession> {
   const talked = new Set([...facts.closings, ...facts.typed].map((r) => r.sessionId))
   const used = new Map<string, string>()
@@ -331,8 +339,9 @@ function lastSessions(facts: Facts, d: Directory): Map<string, LastSession> {
     const personId = d.personForSession(id)
     const lastUsed = used.get(id)
     if (!personId || !lastUsed || !cwd || !talked.has(id)) continue
-    const before = last.get(personId)
-    if (!before || time(lastUsed) > time(before.lastUsed)) last.set(personId, { sessionId: id, name: names.at(-1) ?? id, lastUsed, cwd })
+    const key = `${d.toolOf(id)} ${personId}`
+    const before = last.get(key)
+    if (!before || time(lastUsed) > time(before.lastUsed)) last.set(key, { sessionId: id, name: names.at(-1) ?? id, lastUsed, cwd })
   }
   return last
 }
@@ -435,7 +444,9 @@ export function createJoiner(store: Store) {
     },
     items: (): Item[] => [...shown.values()],
     /** As of the last flush. */
-    lastSession: (personId: string): LastSession | null => sleepers.get(personId) ?? null,
+    lastSession: (personId: string, tool: Tool): LastSession | null => sleepers.get(`${tool} ${personId}`) ?? null,
+    /** Every known session of someone, in both tools. */
+    sessionsOf: (personId: string): OwnedSession[] => directory.sessionsOf(personId),
     isKnownSession: (sessionId: string): boolean => directory.isKnownSession(sessionId),
     /** The agent a known session was started with. */
     agentOf: (sessionId: string): string | null => directory.agentOf(sessionId),

@@ -11,7 +11,7 @@ export interface Person {
   photo: string
   /** How they talk when it isn't about work. */
   character?: string
-  /** Missing for Claude Code. */
+  /** Where they work now, and where new sessions of theirs are expected. Missing for Claude Code. An older session may be in the other tool. */
   tool?: 'pi'
   /** Added on the page, so it can be removed there. */
   added?: true
@@ -45,6 +45,17 @@ export interface Way { title: string; steps: { text: string; command?: string }[
 
 export interface RoleFile { path: string; tools: string[] | null; instructions: string; /** Which version this is. */ print: string }
 
+export interface Returning {
+  id: string
+  name: string
+  role: string
+  obstacle: Obstacle | null
+  /** Set when they worked in the other tool until now. */
+  movesFrom?: 'claude' | 'pi'
+  /** Only in pi, when the user has to approve the instructions first. */
+  file?: RoleFile
+}
+
 /** Everything needed to decide who an open session is. */
 export interface SessionChoices {
   agent: RunningAgent
@@ -52,7 +63,7 @@ export interface SessionChoices {
   owner: string | null
   roles: { name: string; description: string; obstacle: Obstacle | null; /** Where its instructions are, and what it may use: null for every tool. */ file?: RoleFile }[]
   /** People whose session is closed and who can go on in this one. In Claude Code they get the role it was started with. */
-  returning: { id: string; name: string; role: string; obstacle: Obstacle | null }[]
+  returning: Returning[]
 }
 
 /** An open session of nobody in EverTower. Nothing of its messages is known. */
@@ -93,6 +104,8 @@ export interface Item {
   via: 'message' | 'note' | 'recap' | 'reply' | 'closing'
   /** Only for closing replies: the session that wrote it. */
   sessionId?: string
+  /** The tool of that session. Missing for Claude Code. */
+  tool?: 'pi'
   /** ISO time */
   at: string
   /** True for inbox bullets that existed on the first run: only their date is known. */
@@ -137,6 +150,8 @@ export interface Console {
   /** For `claude attach`. Null for sessions in their own terminal window. */
   attachId: string | null
   sessionId?: string
+  /** Missing for Claude Code. */
+  tool?: 'pi'
 }
 
 /** The session that continues when the user writes to someone who is offline. */
@@ -156,6 +171,8 @@ export interface PersonState {
   roleUpdate?: RoleUpdate
   /** The command that continues their last session. */
   restart?: string
+  /** The same for their last session in the tool they don't work in now. */
+  restartElsewhere?: string
 }
 
 export interface TowerState {

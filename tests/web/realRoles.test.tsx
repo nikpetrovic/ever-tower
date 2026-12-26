@@ -100,6 +100,34 @@ describe('adding an agent', () => {
   })
 })
 
+describe('someone who worked in the other tool', () => {
+  const file = { path: '/me/researcher.md', print: 'v1', instructions: 'Find it.', tools: ['Read'] }
+  const person = { id: 'm', name: 'Marina R News', role: 'researcher', obstacle: null, movesFrom: 'claude' as const, file }
+  it('can go on in pi, after the user has seen what stays behind and the instructions', async () => {
+    answer = choicesFor({ ...session, tool: 'pi' }, {}, { returning: [person] })
+    await open()
+    await userEvent.selectOptions(await dialog().findByLabelText('Who is it?'), 'Marina R News, until now in Claude Code')
+    expect(dialog().getByText(/What Marina R News remembers from Claude Code/)).toBeTruthy()
+    expect(dialog().getByText('Find it.')).toBeTruthy()
+    await userEvent.click(dialog().getByRole('button', { name: 'Continue as Marina R News' }))
+    expect(posted()).toEqual([['/api/people/m/sessions', { sessionId: 's1', print: 'v1' }]])
+  })
+  it('can’t while the old session is open', async () => {
+    answer = choicesFor({ ...session, tool: 'pi' }, {}, { returning: [{ ...person, obstacle: { reason: 'Marina R News still has the session “A” open in Claude Code.', ways: [] } }] })
+    await open()
+    await userEvent.selectOptions(await dialog().findByLabelText('Who is it?'), 'Marina R News, until now in Claude Code (not possible yet)')
+    expect(dialog().getByText(/still has the session “A” open/)).toBeTruthy()
+    expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Continue as Marina R News' }).disabled).toBe(true)
+  })
+  it('has both commands in the profile', async () => {
+    show({ people: [...testConfig.people, marina], states: [...others, working, { ...off, roleProblem: undefined, restartElsewhere: "cd '/x' && claude --resume old" }] })
+    await click(/^Marina R News/)
+    const profile = within(screen.getByRole('complementary', { name: 'Profile of Marina R News' }))
+    expect(profile.getByRole('heading', { name: 'Earlier session in Claude Code' })).toBeTruthy()
+    expect(profile.getByText("cd '/x' && claude --resume old")).toBeTruthy()
+  })
+})
+
 describe('someone whose role isn’t active', () => {
   const now = { people: [...testConfig.people, marina], states: [...others, working, off] }
   it('is marked everywhere, with the reason in the profile', async () => {

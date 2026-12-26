@@ -379,3 +379,5 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .role-change .button:disabled { opacity: .4; cursor: default; }
 
 .instructions { max-height: 160px; margin: 8px 0 14px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: var(--panel); font-family: var(--console-font); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.facts.moves { font-size: 14px; }

@@ -536,6 +536,65 @@ test('gives an agent in pi a role that really works, and blocks one that doesn�
   }
 })
 
+test('moves someone from Claude Code to pi and back, as the same person', async ({ page }) => {
+  await stopTower()
+  const cwd = repo('ever-news')
+  const dir = join(root, '.pi/agent/sessions', piFolderName(cwd))
+  const file = join(dir, '2026-01-02T10-00-00-000Z_b1.jsonl')
+  const linkDir = join(root, 'link')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(root, '.claude/agents/researcher.md'), '---\nname: researcher\ntools: Read, WebSearch\n---\nFind it.\n')
+  appendFileSync(file, `${header('b1', { cwd })}\n${answer('Hello from pi.')}\n`)
+  writeFileSync(join(root, 'config.json'), JSON.stringify({
+    ...piConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: piConfig.repos.map((r) => ({ ...r, path: repo(r.name) })),
+    pi: { dir: join(root, '.pi'), linkDir, people: [{ path: root, person: 'max' }] },
+  }))
+  const inClaude = agentNamed('ever-news', 'mc', 'Weather', 'idle')
+  append('ever-news', 'mc', fx.agentSetting('researcher', 'mc'), fx.closing('Hello from Claude.', { sessionId: 'mc', cwd, id: 'mc1' }))
+  setAgents(inClaude)
+  await startTower()
+  await page.goto(`http://localhost:${port}`)
+  const dialog = page.getByRole('dialog', { name: 'Agent details' })
+  const marina = page.locator('.sidebar .entry', { hasText: 'Marina R News' })
+  await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 6000 })
+  await dialog.getByLabel('Role').selectOption('researcher')
+  await dialog.getByLabel('Name').fill('Marina R News')
+  await dialog.getByRole('button', { name: 'Add to EverTower' }).click()
+  await expect(marina).toBeVisible()
+
+  const pi = spawn(process.execPath, ['tests/e2e/fakePi.ts', file, cwd, 'b1', 'In pi'], { env: { ...process.env, EVER_TOWER_PI_DIR: linkDir }, stdio: 'inherit' })
+  try {
+    await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 6000 })
+    const go = dialog.getByRole('button', { name: 'Continue as Marina R News' })
+    await dialog.getByLabel('Who is it?').selectOption({ label: 'Marina R News, until now in Claude Code (not possible yet)' })
+    await expect(dialog).toContainText('still has the session “Weather” open')
+    await expect(go).toBeDisabled()
+    // The user closes it, and the window goes on by itself.
+    setAgents()
+    await expect(go).toBeEnabled({ timeout: 9000 })
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'move.png') })
+    await go.click()
+    await expect(marina).toHaveCount(1)
+    await expect(marina).not.toContainText('Role')
+    await marina.click()
+    const profile = page.getByRole('complementary', { name: 'Profile of Marina R News' })
+    await expect(profile).toContainText('pi --session b1')
+    await expect(profile).toContainText('claude --resume mc')
+    for (const text of ['Hello from Claude.', 'Hello from pi.']) await expect(page.locator('main').getByText(text).first()).toBeVisible()
+  } finally {
+    pi.kill()
+  }
+  await page.waitForTimeout(100)
+  append('ever-news', 'mc2', fx.agentSetting('researcher', 'mc2'), fx.closing('Back in Claude.', { sessionId: 'mc2', cwd, id: 'mc2' }))
+  setAgents(agentNamed('ever-news', 'mc2', 'Weather', 'idle'))
+  await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 8000 })
+  await dialog.getByLabel('Who is it?').selectOption({ value: await dialog.getByLabel('Who is it?').locator('option', { hasText: 'Marina R News' }).getAttribute('value') ?? '' })
+  await expect(dialog.getByRole('button', { name: 'Continue as Marina R News' })).toBeEnabled({ timeout: 9000 })
+  await dialog.getByRole('button', { name: 'Continue as Marina R News' }).click()
+  await expect(marina).toHaveCount(1)
+  await expect(page.locator('main').getByText('Back in Claude.').first()).toBeVisible()
+})
+
 test('defines a role once and keeps it', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   await page.getByRole('button', { name: 'Roles' }).click()

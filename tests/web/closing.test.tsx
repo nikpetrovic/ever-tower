@@ -89,7 +89,7 @@ describe('closing replies from pi', () => {
   afterEach(cleanup)
   const showPi = (consoles: Console[]) => {
     const states = [{ personId: 'max', status: 'idle' as const, sessions: consoles.map((c) => c.name), consoles }]
-    render(<Tower state={towerState({ people: piConfig.people, states, items: [closing('max', 'Should I merge it?', { forYou: 'open', sessionId: '01a2-b3' })] })} connected reload={async () => {}} />)
+    render(<Tower state={towerState({ people: piConfig.people, states, items: [closing('max', 'Should I merge it?', { forYou: 'open', sessionId: '01a2-b3', tool: 'pi' })] })} connected reload={async () => {}} />)
   }
   it('can be approved here', () => {
     showPi([{ name: 'Logo', status: 'idle', attachId: null, sessionId: '01a2-b3' }])

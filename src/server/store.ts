@@ -9,7 +9,7 @@ import type { Config } from './config.ts'
 import { characterFor } from '../shared/characters.ts'
 import type { InboxNote } from './inbox.ts'
 import { withAdded } from './roster.ts'
-import type { AddedRow, Found } from './roster.ts'
+import type { AddedRow, Found, OwnedSession, Tool } from './roster.ts'
 import type { Position } from './tail.ts'
 
 /** Facts as read from the files. Everything shown on the page is derived from these. */
@@ -59,7 +59,8 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
   CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT, character TEXT);
   CREATE TABLE IF NOT EXISTS added (id TEXT PRIMARY KEY, path TEXT, agent TEXT, tool TEXT, repo TEXT, role TEXT, name TEXT, photo TEXT, removed INTEGER);
-  CREATE TABLE IF NOT EXISTS added_sessions (session TEXT PRIMARY KEY, person TEXT);
+  CREATE TABLE IF NOT EXISTS added_sessions (session TEXT PRIMARY KEY, person TEXT, tool TEXT, path TEXT);
+  CREATE TABLE IF NOT EXISTS homes (person TEXT PRIMARY KEY, tool TEXT);
   CREATE TABLE IF NOT EXISTS approved_roles (person TEXT PRIMARY KEY, role TEXT, file TEXT);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
@@ -102,7 +103,7 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also']], ['people', ['character']]] as const) {
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also']], ['people', ['character']], ['added_sessions', ['tool', 'path']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
   }
@@ -120,8 +121,11 @@ export function openStore(file: string, config: Config) {
 
   const addedWhere = (condition: string, ...values: string[]): AddedRow[] =>
     all<Omit<AddedRow, 'sessions'>>(`SELECT id, path, agent, tool, repo, role, name, photo FROM added WHERE ${condition} ORDER BY rowid`, ...values)
-      .map((r) => ({ ...r, sessions: all<{ session: string }>('SELECT session FROM added_sessions WHERE person = ? ORDER BY rowid', r.id).map((s) => s.session) }))
+      .map((r) => ({ ...r, sessions: all<{ session: string }>("SELECT session FROM added_sessions WHERE person = ? AND COALESCE(tool, 'pi') = 'pi' ORDER BY rowid", r.id).map((s) => s.session) }))
   const added = () => addedWhere('removed = 0')
+  // Before both tools were kept here, every session was one in pi, in the folder of its person.
+  const owned = () => all<OwnedSession>("SELECT session, person, COALESCE(tool, 'pi') AS tool, COALESCE(path, (SELECT path FROM added WHERE id = person)) AS path FROM added_sessions ORDER BY rowid").map((s) => ({ ...s }))
+  const homes = () => new Map(all<{ person: string; tool: Tool }>('SELECT person, tool FROM homes').map((h) => [h.person, h.tool]))
   let current: Config | null = null
 
   const store = {
@@ -201,26 +205,31 @@ export function openStore(file: string, config: Config) {
 
     // The user's own settings
     /** The settings file with everyone the user has added. */
-    config: (): Config => (current ??= withAdded(config, added())),
-    /** Also finds someone who was removed. */
+    config: (): Config => (current ??= withAdded(config, added(), owned(), homes())),
+    /** Finds someone who was removed. Nobody else gives up their place for a new agent. */
     findAdded: ({ path, agent, tool, sessionId }: Found): AddedRow | undefined =>
-      addedWhere('path = ? AND tool = ?', path, tool).find((r) => (tool === 'pi' ? r.sessions.length === 0 || r.sessions.includes(sessionId) : r.agent === agent)),
+      addedWhere('id = (SELECT person FROM added_sessions WHERE session = ?)', sessionId)[0]
+      ?? addedWhere('removed = 1 AND path = ? AND tool = ?', path, tool).find((r) => (tool === 'pi' ? r.sessions.length === 0 || r.sessions.includes(sessionId) : r.agent === agent)),
     /** From now on someone in Claude Code is started with this agent. */
     setAgentOf: (person: string, agent: string | null): void => {
       run('UPDATE added SET agent = ? WHERE id = ?', agent, person)
       current = null
     },
     /** From now on this session is theirs, and nobody else's. */
-    giveSession: (sessionId: string, person: string): void => {
-      run('DELETE FROM added_sessions WHERE session = ?', sessionId)
-      run('INSERT INTO added_sessions VALUES (?, ?)', sessionId, person)
+    giveSession: ({ session, person, tool, path }: OwnedSession): void => {
+      run('INSERT OR REPLACE INTO added_sessions (session, person, tool, path) VALUES (?, ?, ?, ?)', session, person, tool, path)
+      current = null
+    },
+    /** The tool someone works in from now on. */
+    setHome: (person: string, tool: Tool): void => {
+      run('INSERT OR REPLACE INTO homes VALUES (?, ?)', person, tool)
       current = null
     },
     saveAdded: (r: AddedRow): void => {
       run(`INSERT INTO added VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
         ON CONFLICT (id) DO UPDATE SET role = excluded.role, name = excluded.name, photo = excluded.photo, removed = 0`, r.id, r.path, r.agent, r.tool, r.repo, r.role, r.name, r.photo)
       run('DELETE FROM people WHERE id = ?', r.id)
-      r.sessions.forEach((s) => store.giveSession(s, r.id))
+      r.sessions.forEach((session) => store.giveSession({ session, person: r.id, tool: r.tool, path: r.path }))
       current = null
     },
     roles: (): Role[] => all<Role>('SELECT id, name, description FROM roles ORDER BY rowid').map((r) => ({ ...r })),

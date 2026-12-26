@@ -43,6 +43,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Limits:** write them as `tools: Read, Grep`. When EverTower can't tell for sure what a role may do, nobody gets it, and the page names the line to correct.
 - **Role not active:** the agent doesn't have its role at the moment, so nothing is sent to it. The profile says what to do.
 - **Starting someone again:** the profile has the command that continues the last session, with the role and the history. Any other command starts a new session, which remembers nothing.
+- **Moving between Claude Code and pi:** close the old session, start the other tool in the same project, open the new agent on the page and choose the person under "Who is it?". Name, photo, role, messages and conversations come along. What they remember doesn't, so ask for a short handover note first. The profile has the commands for the last session in each tool.
 - **This is someone else…:** in a profile, next to an open session that EverTower counts as the wrong person's.
 - **People:** click a photo to see current and earlier work, show only that person's messages, or change the name and photo (and the role of someone you added).
 - **Your own picture:** save it as `you.png`, `you.jpg` or `you.webp` in `data/photos/` and reload the page.
