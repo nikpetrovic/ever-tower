@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { isChat } from '../shared/chat.ts'
 import type { Conversation, Person } from '../shared/types.ts'
 import { createConversation, send } from './api.ts'
 import { Modal } from './Modal.tsx'
@@ -53,7 +54,7 @@ export function ConversationDialog({ people, editing, onClose, onSaved }: Props)
         <input id="conversation-name" type="text" value={name} maxLength={80} onChange={(e) => setTypedName(e.target.value)} />
         {error && <p className="error" role="alert">{error}</p>}
         <div className="actions">
-          {editing && <button type="button" className="danger" onClick={() => void run(() => send('DELETE', `/api/conversations/${editing.id}`))}>Delete</button>}
+          {editing && isChat(editing) && <button type="button" className="danger" onClick={() => void run(() => send('DELETE', `/api/conversations/${editing.id}`))}>Delete</button>}
           <button type="button" onClick={onClose}>Cancel</button>
           <button type="submit" className="primary" disabled={!ready}>{editing ? 'Save' : 'Create conversation'}</button>
         </div>

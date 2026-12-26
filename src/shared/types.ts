@@ -141,6 +141,8 @@ export interface Conversation {
   name: string
   members: string[] | 'all'
   updates: 'none' | 'with' | 'only'
+  /** Out of the way, until the user opens it again. Only for conversations the user created. */
+  closed?: true
 }
 
 /** An open session, and how the user gets to it. */

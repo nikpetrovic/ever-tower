@@ -5,6 +5,7 @@ import fastifyStatic from '@fastify/static'
 import Fastify from 'fastify'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
+import { isChat } from '../shared/chat.ts'
 import type { Conversation, TowerState } from '../shared/types.ts'
 import type { Collector } from './collector.ts'
 import type { Config } from './config.ts'
@@ -64,6 +65,8 @@ function addConversations(app: FastifyInstance, { store }: Deps): void {
     members: z.array(z.string().refine(isPerson, 'Unknown person')).min(1, 'Choose someone for the conversation'),
     updates: z.enum(['none', 'with']),
   })
+  const conversationChange = z.object({ name: name.optional(), closed: z.boolean().optional() })
+    .refine((c) => c.name !== undefined || c.closed !== undefined, 'Nothing to change')
   const find = (id: string) => store.conversations().find((c) => c.id === id)
 
   app.post('/api/conversations', (request, reply) => {
@@ -76,12 +79,16 @@ function addConversations(app: FastifyInstance, { store }: Deps): void {
     const conversation = find(request.params.id)
     if (!conversation) return refuse(reply, 404, 'This conversation no longer exists')
     if (conversation.members === 'all') return refuse(reply, 400, 'This conversation can’t be changed')
-    const renamed = { ...conversation, name: z.object({ name }).parse(request.body).name }
-    store.saveConversation(renamed)
-    return reply.send(renamed)
+    const { closed, ...change } = conversationChange.parse(request.body)
+    if (closed && !isChat(conversation)) return refuse(reply, 400, 'Only conversations you created can be closed')
+    const { closed: before, ...rest } = conversation
+    const changed: Conversation = { ...rest, ...(change.name !== undefined && { name: change.name }), ...((closed ?? before) && { closed: true as const }) }
+    store.saveConversation(changed)
+    return reply.send(changed)
   })
   app.delete<{ Params: { id: string } }>('/api/conversations/:id', (request, reply) => {
-    if (find(request.params.id)?.members === 'all') return refuse(reply, 400, 'This conversation can’t be deleted')
+    const conversation = find(request.params.id)
+    if (conversation && !isChat(conversation)) return refuse(reply, 400, 'Only conversations you created can be deleted')
     store.deleteConversation(request.params.id)
     return reply.code(204).send()
   })

@@ -64,7 +64,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS approved_roles (person TEXT PRIMARY KEY, role TEXT, file TEXT);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
-  CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT);
+  CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT, closed TEXT);
 `
 
 function firstConversations({ repos, people }: Config): Conversation[] {
@@ -103,7 +103,7 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also']], ['people', ['character']], ['added_sessions', ['tool', 'path']]] as const) {
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
   }
@@ -271,11 +271,11 @@ export function openStore(file: string, config: Config) {
       return person
     },
     conversations: (): Conversation[] =>
-      all<{ id: string; name: string; members: string; updates: Conversation['updates'] }>('SELECT id, name, members, updates FROM conversations ORDER BY position')
-        .map((c) => ({ ...c, members: JSON.parse(c.members) as Conversation['members'] })),
+      all<{ id: string; name: string; members: string; updates: Conversation['updates']; closed: string | null }>('SELECT id, name, members, updates, closed FROM conversations ORDER BY position')
+        .map(({ closed, ...c }) => ({ ...c, members: JSON.parse(c.members) as Conversation['members'], ...(closed && { closed: true as const }) })),
     saveConversation: (c: Conversation): void => {
-      run(`INSERT INTO conversations VALUES (?, (SELECT COALESCE(MAX(position), 0) + 1 FROM conversations), ?, ?, ?)
-        ON CONFLICT (id) DO UPDATE SET name = excluded.name, members = excluded.members, updates = excluded.updates`, c.id, c.name, JSON.stringify(c.members), c.updates)
+      run(`INSERT INTO conversations (id, position, name, members, updates, closed) VALUES (?, (SELECT COALESCE(MAX(position), 0) + 1 FROM conversations), ?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET name = excluded.name, members = excluded.members, updates = excluded.updates, closed = excluded.closed`, c.id, c.name, JSON.stringify(c.members), c.updates, c.closed ? 'yes' : null)
     },
     deleteConversation: (id: string): void => { run('DELETE FROM conversations WHERE id = ?', id) },
 

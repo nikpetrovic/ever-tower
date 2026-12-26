@@ -1,4 +1,6 @@
-import { useContext } from 'react'
+import { useContext, useId, useState } from 'react'
+import type { ReactNode } from 'react'
+import { isChat } from '../shared/chat.ts'
 import type { Conversation, Person, RunningAgent } from '../shared/types.ts'
 import { Logo } from './Logo.tsx'
 import { StatusTag } from './Consoles.tsx'
@@ -9,7 +11,7 @@ import { describing, DirectoryContext, Face, useActivity } from './people.tsx'
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -18,35 +20,88 @@ function WorkingIn({ person }: { person: Person }) {
   return status === 'working' && <span className="working-in"><StatusTag status={status} changes={changes} />{describing(person, sessions).map((name, i) => <small key={i}>{name}</small>)}</span>
 }
 
-export function Sidebar({ conversations, unread, people, running, current, onChoose, onNew, onPerson, onAgent, onRoles }: Props) {
+const Badge = ({ count = 0 }: { count?: number }) => count > 0 && <>{' '}<span className="badge" title={`${count} new`}>{count}</span></>
+
+/** A part of the menu with its own heading. */
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId()
+  return <section aria-labelledby={id}><h2 id={id}>{title}</h2>{children}</section>
+}
+
+type ChatsProps = Pick<Props, 'unread' | 'people' | 'current' | 'onChoose' | 'onNew' | 'onClosed'> & { chats: Conversation[] }
+
+function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: ChatsProps) {
+  const [showsClosed, setShowsClosed] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const change = async (c: Conversation, closed: boolean) => {
+    try {
+      setError(null)
+      await onClosed(c, closed)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+  const closed = chats.filter((c) => c.closed)
+  const label = (c: Conversation) => (
+    <>
+      <span className="members">{people.filter((p) => c.members.includes(p.id)).slice(0, 2).map((p) => <Face key={p.id} person={p} size={26} />)}</span>
+      <span>{c.name}</span><Badge count={unread[c.id]} />
+    </>
+  )
+  return (
+    <Part title="Your conversations">
+      {chats.filter((c) => !c.closed).map((c) => (
+        <div key={c.id} className="closable">
+          <button type="button" className="entry" aria-current={c.id === current || undefined} onClick={() => onChoose(c.id)}>{label(c)}</button>
+          <button type="button" className="close-entry" aria-label={`Close ${c.name}`} title="Close. You find it under “Closed” again." onClick={() => void change(c, true)}>×</button>
+        </div>
+      ))}
+      <button type="button" className="entry new" onClick={onNew}>+ New conversation</button>
+      {closed.length > 0 && (
+        <button type="button" className="entry quiet-entry" aria-expanded={showsClosed} onClick={() => setShowsClosed(!showsClosed)}>
+          Closed ({closed.length})<Badge count={closed.reduce((sum, c) => sum + (unread[c.id] ?? 0), 0)} />
+        </button>
+      )}
+      {showsClosed && closed.map((c) => (
+        <button key={c.id} type="button" className="entry quiet-entry" aria-label={`Open ${c.name} again`} title="Open again" onClick={() => void change(c, false)}>{label(c)}</button>
+      ))}
+      {error && <p className="error" role="alert">{error}</p>}
+    </Part>
+  )
+}
+
+export function Sidebar({ conversations, unread, people, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles }: Props) {
   const { states } = useContext(DirectoryContext)
+  const readyMade = (c: Conversation) => (
+    <button key={c.id} type="button" className="entry" aria-current={c.id === current || undefined} onClick={() => onChoose(c.id)}>{c.name}<Badge count={unread[c.id]} /></button>
+  )
   return (
     <aside className="sidebar">
       <Logo />
-      <h2>Conversations</h2>
-      <nav>
-        {conversations.map((c) => (
-          <button key={c.id} type="button" className="entry" aria-current={c.id === current || undefined} onClick={() => onChoose(c.id)}>
-            {c.name}{unread[c.id]! > 0 && <>{' '}<span className="badge" title={`${unread[c.id]} new`}>{unread[c.id]}</span></>}
+      <nav aria-label="Conversations">
+        {conversations.filter((c) => c.members === 'all').map(readyMade)}
+        <Chats chats={conversations.filter(isChat)} {...{ unread, people, current, onChoose, onNew, onClosed }} />
+        <Part title="Teams and groups">{conversations.filter((c) => c.members !== 'all' && !isChat(c)).map(readyMade)}</Part>
+      </nav>
+      <Part title="People">
+        {people.map((p) => (
+          <button key={p.id} type="button" className="entry" onClick={() => onPerson(p.id)}>
+            <Face person={p} size={34} />
+            <span>{p.name}<small>{p.repo} {p.role}</small>{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
           </button>
         ))}
-        <button type="button" className="entry" onClick={onNew}>+ New conversation</button>
-      </nav>
-      <h2>People</h2>
-      {people.map((p) => (
-        <button key={p.id} type="button" className="entry" onClick={() => onPerson(p.id)}>
-          <Face person={p} size={34} />
-          <span>{p.name}<small>{p.repo} {p.role}</small>{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
-        </button>
-      ))}
-      <button type="button" className="entry" onClick={onRoles}>Roles</button>
-      {running.length > 0 && <h2>Also running</h2>}
-      {running.map((r) => (
-        <button key={r.sessionId} type="button" className="entry" onClick={() => onAgent(r)}>
-          <span className="face stranger" style={{ width: 34, height: 34 }} aria-hidden="true">+</span>
-          <span>{r.name}<small>{r.project}{r.tool && ' (pi)'}</small>{r.status === 'working' && <span className="working-in"><StatusTag status={r.status} /></span>}</span>
-        </button>
-      ))}
+      </Part>
+      {running.length > 0 && (
+        <Part title="Also running">
+          {running.map((r) => (
+            <button key={r.sessionId} type="button" className="entry" onClick={() => onAgent(r)}>
+              <span className="face stranger" style={{ width: 34, height: 34 }} aria-hidden="true">+</span>
+              <span>{r.name}<small>{r.project}{r.tool && ' (pi)'}</small>{r.status === 'working' && <span className="working-in"><StatusTag status={r.status} /></span>}</span>
+            </button>
+          ))}
+        </Part>
+      )}
+      <Part title="Settings"><button type="button" className="entry" onClick={onRoles}>Roles</button></Part>
     </aside>
   )
 }
