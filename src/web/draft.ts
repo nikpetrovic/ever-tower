@@ -10,6 +10,8 @@ export interface Draft {
   only?: string[]
   /** Chosen session per person, for people who have several. */
   sessions: Readonly<Record<string, string>>
+  /** The sent message that is being rewritten, and what was in the text box before. */
+  edits?: { id: string; before: Draft }
   /** The last message that was sent from this draft, and its id. */
   lastTry: { content: string; id: string } | null
 }
@@ -27,7 +29,7 @@ const ownText = ({ text, answers }: Draft) => (answers && text.startsWith(answer
 export const hasContent = (draft: Draft): boolean => ownText(draft).trim() !== ''
 
 /** Whether there is anything to cancel. */
-export const isStarted = (draft: Draft): boolean => draft.text !== '' || draft.answers !== null || draft.only !== undefined
+export const isStarted = (draft: Draft): boolean => draft.text !== '' || draft.answers !== null || draft.only !== undefined || draft.edits !== undefined
 
 /** The answer goes to the session that asked, when it is known. */
 export function withAnswer(draft: Draft, item: Item, session?: string): Draft {
@@ -45,6 +47,22 @@ export function withOldMessage(draft: Draft, { text, outgoing, to }: Item): Draf
   const answers = outgoing?.answers && to?.type === 'person' ? { itemId: outgoing.answers, personId: to.personId, quote: '' } : draft.answers
   return { ...draft, text: [text, draft.text].filter((t) => t !== '').join('\n\n'), answers, urgent: outgoing?.urgent ?? false }
 }
+
+/** Puts a sent message into the text box, to write a new version. `asked` is the message it answers. */
+export function withEdit(draft: Draft, item: Item, asked: Item | undefined, chatSize?: number): Draft {
+  const to = (item.copies ?? [item]).flatMap((c) => (c.to?.type === 'person' ? [c.to.personId] : []))
+  // The new version belongs in the session that has the old one.
+  const sessions = Object.fromEntries((item.copies ?? [item]).flatMap((c) => (c.to?.type === 'person' && c.outgoing?.session ? [[c.to.personId, c.outgoing.session]] : [])))
+  const answers = asked?.from.type === 'person' ? { itemId: asked.id, personId: asked.from.personId, quote: '' } : null
+  return {
+    ...EMPTY_DRAFT, text: item.text, answers, sessions, urgent: item.outgoing?.urgent ?? false,
+    ...(chatSize !== undefined && to.length < chatSize && { only: to }), edits: { id: item.id, before: draft.edits?.before ?? draft },
+  }
+}
+
+/** After a new version was sent: what was there before, and what was typed in the meantime. */
+export const afterEdit = (before: Draft, typed: string | null): Draft =>
+  (typed === null ? before : { ...before, text: [before.text, typed].filter((t) => t !== '').join('\n\n') })
 
 export function receiverFor(person: Person, draft: Draft, states: PersonState[]): DraftReceiver {
   const state = states.find((s) => s.personId === person.id)

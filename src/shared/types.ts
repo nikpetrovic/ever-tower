@@ -126,6 +126,14 @@ export interface Outgoing {
   audience?: 'all' | 'affected'
   /** Only when everyone has to reply. */
   replied?: boolean
+  /** The newest version of a message that was edited. */
+  edited?: true
+  /** It can still be edited: nothing was sent to this agent after it. */
+  canEdit?: true
+  /** Name of the session that got it, for the last message to someone. */
+  session?: string
+  /** The user is writing a new version. Whether its agent knows: the note to wait is on its way, sent, read, or couldn't be sent. "unneeded" when the message never arrived. */
+  editing?: 'sending' | 'sent' | 'read' | 'untold' | 'unneeded'
 }
 
 export interface Reaction { personId: string; emoji: string }

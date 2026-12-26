@@ -9,16 +9,37 @@ const FIRST_LINE: Record<NonNullable<Outgoing['audience']>, string> = {
 /** In a conversation with several agents, everyone gets a copy and answers separately. */
 const sharedLine = (also: string) => `TO YOU AND ${also.toUpperCase()}: I wrote this to all of you. You don’t see each other’s answers, so write to each other if you need to.`
 
+const START_LENGTH = 120
+/** How a message begins, for an agent who has to recognise it. */
+export const startOf = (text: string): string => shorten(text, START_LENGTH)
+const replacesLine = (start: string) => `NEW VERSION: this replaces my earlier message that began with “${start}”. Follow only this one. If you have already started on the old one, change your work to match.\n`
+
 /** What is really sent: agents recognise an urgent message, and one to everyone, by its first lines. An introduction comes last. */
-export const sentText = ({ text, urgent, audience, also, intro }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string; also?: string; intro?: string }): string =>
-  [urgent && 'URGENT', audience && FIRST_LINE[audience], also && sharedLine(also), text, intro && `\n---\n${intro}`].filter((line) => line !== false && line !== undefined && line !== '').join('\n')
+export const sentText = ({ text, urgent, audience, also, replaces, intro }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string; also?: string; replaces?: string; intro?: string }): string =>
+  [urgent && 'URGENT', audience && FIRST_LINE[audience], also && sharedLine(also), replaces && replacesLine(replaces), text, intro && `\n---\n${intro}`].filter((line) => line !== false && line !== undefined && line !== '').join('\n')
 
 const REMOVED_LENGTH = 400
+
+const quoted = (text: string) => shorten(text, REMOVED_LENGTH).split('\n').map((line) => `> ${line}`).join('\n')
+
+/** What an agent gets when the user begins to edit a message it was sent. */
+export const holdText = (text: string): string => [
+  'WAIT: I am rewriting this message, which I sent you earlier from EverTower:',
+  quoted(text),
+  'Don’t act on it until the new version comes. If you have already started, pause that work where it is safe. No reply is needed.',
+].join('\n\n')
+
+/** What it gets when the user keeps the message as it was. */
+export const resumeText = (text: string): string => [
+  'I am not changing this message after all. It counts as I sent it:',
+  quoted(text),
+  'Go on with it. If it is already done, no reply is needed.',
+].join('\n\n')
 
 /** What an agent gets when the user removes a message it was sent. */
 export const removalText = (text: string): string => [
   'I have removed this message, which I sent you earlier from EverTower:',
-  shorten(text, REMOVED_LENGTH).split('\n').map((line) => `> ${line}`).join('\n'),
+  quoted(text),
   'If you have not started on it, ignore it, also in the future. If you have already started, finish it. If you passed it on to another agent, tell them the same. No reply is needed.',
 ].join('\n\n')
 

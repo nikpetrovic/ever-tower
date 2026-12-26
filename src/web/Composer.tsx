@@ -4,10 +4,11 @@ import { findSecrets } from '../shared/mask.ts'
 import { formatTime } from '../shared/profile.ts'
 import { findTag, matchPeople, taggedPeople } from '../shared/tags.ts'
 import type { Item, Person } from '../shared/types.ts'
-import { audienceOf, chatReceivers, EMPTY_DRAFT, hasContent, isStarted, receiversOf, strangerIn, withoutAnswer } from './draft.ts'
+import { afterEdit, audienceOf, chatReceivers, EMPTY_DRAFT, hasContent, isStarted, receiversOf, strangerIn, withoutAnswer } from './draft.ts'
 import type { Draft, DraftReceiver } from './draft.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { DirectoryContext, listNames } from './people.tsx'
+import { send as request } from './api.ts'
 import { SessionChoice } from './SessionChoice.tsx'
 import { TagBox } from './TagBox.tsx'
 import { UrgentDialog } from './UrgentDialog.tsx'
@@ -72,6 +73,8 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
   const { people, states } = useContext(DirectoryContext)
   const box = useRef<HTMLTextAreaElement>(null)
   const answered = useRef(draft.answers)
+  const edited = useRef(draft.edits?.id)
+  const [keepError, setKeepError] = useState<string | null>(null)
   const question = draft.answers && feed.find((i) => i.id === draft.answers?.itemId)
   // An answer from the panel belongs to the conversation where the question was asked.
   const { busy, error, send, clearError } = useSend(draft, people, onDraft, { chat: chat?.id ?? question?.chat, isChat: chat !== undefined })
@@ -87,6 +90,14 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
     }
     answered.current = draft.answers
   }, [draft.answers])
+
+  useLayoutEffect(() => {
+    if (draft.edits && draft.edits.id !== edited.current) {
+      box.current?.focus()
+      box.current?.setSelectionRange(draft.text.length, draft.text.length)
+    }
+    edited.current = draft.edits?.id
+  }, [draft.edits])
 
   const chosen = chat ? chatReceivers(draft, chat.members, states) : receiversOf(draft, people, states)
   const isUnreachable = (r: DraftReceiver) => chat !== undefined && r.session === null && r.closed === null
@@ -107,7 +118,9 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
     if (!await send(chosen)) return
     setConfirming(false)
     // What was typed in the meantime is kept.
-    if (latest.current.text === draft.text) change(EMPTY_DRAFT)
+    const isSame = latest.current.text === draft.text
+    if (draft.edits) change(afterEdit(draft.edits.before, isSame ? null : latest.current.text))
+    else if (isSame) change(EMPTY_DRAFT)
   }
   const submit = () => {
     if (draft.urgent) {
@@ -120,9 +133,16 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
     // The second click of a double click must not answer a question that has only just appeared.
     if (e.detail <= 1) submit()
   }
-  const cancel = () => {
+  const cancel = async () => {
     clearError()
-    change(EMPTY_DRAFT)
+    setKeepError(null)
+    try {
+      if (draft.edits) await request('DELETE', `/api/messages/${encodeURIComponent(draft.edits.id)}/edit`)
+    } catch (e) {
+      setKeepError(e instanceof Error ? e.message : String(e))
+      return
+    }
+    change(draft.edits?.before ?? EMPTY_DRAFT)
     box.current?.focus()
   }
   const onEnter = () => {
@@ -132,6 +152,7 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
   const label = draft.urgent ? 'Send…' : busy ? 'Sending…' : warnsOfSecret ? 'Send anyway' : 'Send'
   return (
     <form className="composer" aria-label="Write to the agents" onSubmit={(e) => e.preventDefault()}>
+      {draft.edits && <p className="role" role="status">You are editing a message you sent. What you send now replaces it.</p>}
       {audience && <Everyone audience={audience} receivers={receivers} people={people} />}
       {listed.length > 0 && <ul className="receivers" aria-label="Receivers">{listed.map((r) => <Receiver key={r.person.id} receiver={r} draft={draft} onDraft={change} />)}</ul>}
       {chat && <ChatHints draft={draft} onDraft={change} chat={chat} unreachable={chosen.filter((r) => isUnreachable(r) && !r.blocked).map((r) => r.person)} blocked={chosen.filter((r) => r.blocked).map((r) => r.person)} outsiders={taggedPeople(draft.text, people).filter((p) => !chat.members.some((m) => m.id === p.id))} />}
@@ -140,10 +161,11 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
       {!chat && !audience && !draft.urgent && !draft.answers && receivers.length > 0 && CALLS_EVERYONE.test(draft.text) && <p className="role" role="status">Only {receivers.map((r) => r.person.name).join(', ')} {receivers.length > 1 ? 'get' : 'gets'} this. Type @all to reach everyone.</p>}
       {stranger && !draft.urgent && <p className="error" role="status">“{stranger}” is nobody here. Choose a name, or type @all.</p>}
       {warnsOfSecret && <p className="error">This looks like it contains a password or key. The agent will see it.</p>}
+      {keepError && <p className="error" role="alert">{keepError}</p>}
       {error && !confirming && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         {!chat && <label><input type="checkbox" checked={draft.urgent} onChange={(e) => change({ ...draft, urgent: e.target.checked })} /> Urgent</label>}
-        {isStarted(draft) && !busy && <button type="button" onClick={cancel}>Cancel</button>}
+        {isStarted(draft) && !busy && <button type="button" onClick={() => void cancel()}>{draft.edits ? 'Keep the old one' : 'Cancel'}</button>}
         <button type="button" className="primary" disabled={!isReady} onClick={onClick}>{label}</button>
       </div>
       {confirming && <UrgentDialog draft={draft} feed={feed} busy={busy} error={error} onDraft={change} onClose={() => setConfirming(false)} onSend={(chosen) => void sendTo(chosen)} />}
