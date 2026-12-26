@@ -119,6 +119,7 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
         </Part>
       )}
       <Part title="Settings"><button type="button" className="entry" onClick={onRoles}>Roles</button></Part>
+      <Part title="Help"><a className="entry" href="/guide/index.html" target="_blank" title="Opens in a new tab">Installation guide</a></Part>
     </aside>
   )
 }
