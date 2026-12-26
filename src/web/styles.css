@@ -49,6 +49,7 @@ small { display: block; color: var(--soft); font-size: 13px; line-height: 1.3; }
 .entry.new { color: var(--link); }
 .quiet-entry { color: var(--soft); font-size: 14px; }
 .entry { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border-radius: 6px; overflow-wrap: anywhere; }
+a.entry { color: inherit; text-decoration: none; }
 .entry:hover { background: #e2eaf0; }
 .entry[aria-current] { background: var(--chosen); font-weight: 600; }
 

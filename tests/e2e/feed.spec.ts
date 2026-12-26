@@ -733,6 +733,33 @@ test('wakes an offline agent that is tagged, and delivers the message', async ({
   expect(readFileSync(transcript, 'utf8')).toContain('Now fix the snow.')
 })
 
+test('opens the installation guide from the menu, and copies a command', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto(`http://localhost:${port}`)
+  const opened = context.waitForEvent('page')
+  await page.getByRole('link', { name: 'Installation guide' }).click()
+  const guide = await opened
+  const errors: string[] = []
+  guide.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  await guide.reload()
+  await expect(guide.getByRole('heading', { name: 'Installation guide' })).toBeVisible()
+  const setup = guide.locator('#copilot .command').first()
+  await setup.getByRole('button').click()
+  await expect(setup.getByRole('button')).toHaveText('Copied')
+  expect(await guide.evaluate(() => navigator.clipboard.readText())).toBe('npm run setup:copilot')
+  await guide.getByRole('navigation').getByRole('link', { name: 'pi', exact: true }).click()
+  await expect(guide.locator('#pi')).toBeInViewport()
+  if (process.env.SHOTS) {
+    await guide.goto(guide.url().split('#')[0]!)
+    await guide.screenshot({ path: join(process.env.SHOTS, 'guide.png'), fullPage: true })
+    await guide.setViewportSize({ width: 390, height: 800 })
+    expect(await guide.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await guide.screenshot({ path: join(process.env.SHOTS, 'guide-phone.png') })
+    await page.screenshot({ path: join(process.env.SHOTS, 'guide-menu.png') })
+  }
+  expect(errors).toEqual([])
+})
+
 test('adds a Copilot session as a worker, writes to it and shows its reply', async ({ page }) => {
   await stopTower()
   const cwd = repo('ever-news')

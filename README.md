@@ -6,7 +6,9 @@ It only reads your agents' files and runs only on this computer (`127.0.0.1`). I
 
 ## Start
 
-Needs Node 24 or newer and Claude Code.
+The [installation guide](src/web/public/guide/index.html) has every step, also for GitHub Copilot and pi, for updates, and for when something goes wrong. Open the file in a browser, or click **Installation guide** in EverTower's menu.
+
+In short: it needs Node 24 or newer and Claude Code.
 
 ```bash
 npm install
