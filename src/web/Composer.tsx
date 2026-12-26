@@ -25,36 +25,43 @@ interface Chat { id: string; members: Person[] }
 const EVERYONE_HINT = 'Write to everyone, or type @ to choose who gets it. Shift+Enter starts a new line.'
 
 function Receiver({ receiver, draft, onDraft }: Props & { receiver: DraftReceiver }) {
-  const { person, sessions, asleep } = receiver
+  const { person, sessions, asleep, blocked } = receiver
   return (
     <li>
       <span>{person.name}</span>
       {draft.answers?.personId === person.id && <button type="button" aria-label={`Don’t answer ${person.name}`} onClick={() => onDraft(withoutAnswer(draft))}>×</button>}
-      <SessionChoice receiver={receiver} draft={draft} onDraft={onDraft} />
+      {!blocked && <SessionChoice receiver={receiver} draft={draft} onDraft={onDraft} />}
+      {blocked && <p className="error">The role of {person.name} isn’t active, so nothing is sent. {blocked} The profile says what to do.</p>}
       {asleep && <p className="asleep">{person.name} is offline. Sending wakes them up: “{asleep.name}”, last used {day.format(new Date(asleep.lastUsed))}, {formatTime(asleep.lastUsed)}.</p>}
-      {sessions.length === 0 && !asleep && <p className="error">{person.name} is not running.</p>}
+      {sessions.length === 0 && !asleep && !blocked && <p className="error">{person.name} is not running.</p>}
     </li>
   )
 }
 
 /** Says that a message goes to everyone, and what that means. */
 function Everyone({ audience, receivers, people }: { audience: 'all' | 'affected'; receivers: DraftReceiver[]; people: Person[] }) {
-  const absent = people.filter((p) => !receivers.some((r) => r.person.id === p.id))
+  const { states } = useContext(DirectoryContext)
+  const isBlocked = (p: Person) => states.some((s) => s.personId === p.id && s.roleProblem)
+  const missing = people.filter((p) => !receivers.some((r) => r.person.id === p.id))
+  const absent = missing.filter((p) => !isBlocked(p))
+  const blocked = missing.filter(isBlocked)
   if (receivers.length === 0) return <p className="error" role="status">No agent is running.</p>
   return (
     <div className="everyone" role="status">
       <p>{`To everyone running (${receivers.length}). ${audience === 'all' ? 'Everyone has to reply.' : 'Only agents affected by it reply.'}`}</p>
       {absent.length > 0 && <p className="role">Not running: {absent.map((p) => p.name).join(', ')}</p>}
+      {blocked.length > 0 && <p className="error">Role not active, so nothing is sent to: {blocked.map((p) => p.name).join(', ')}</p>}
     </div>
   )
 }
 
 /** Who of a chat doesn't get the message. */
-function ChatHints({ draft, onDraft, chat, unreachable, outsiders }: Props & { chat: Chat; unreachable: Person[]; outsiders: Person[] }) {
+function ChatHints({ draft, onDraft, chat, unreachable, blocked, outsiders }: Props & { chat: Chat; unreachable: Person[]; blocked: Person[]; outsiders: Person[] }) {
   return (
     <>
       {draft.only && <p className="role" role="status">Only to {listNames(chat.members.filter((p) => draft.only!.includes(p.id)))}. <button type="button" className="quiet" onClick={() => onDraft({ ...draft, only: undefined })}>Send to everyone here</button></p>}
       {unreachable.length > 0 && <p className="error" role="status">{listNames(unreachable)} {unreachable.length > 1 ? 'are' : 'is'} not running and won’t get this.</p>}
+      {blocked.length > 0 && <p className="error" role="status">Role not active, so nothing is sent to {listNames(blocked)}.</p>}
       {outsiders.length > 0 && <p className="error" role="status">{listNames(outsiders)} {outsiders.length > 1 ? 'aren’t' : 'isn’t'} in this conversation and won’t get this.</p>}
     </>
   )
@@ -127,7 +134,7 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
     <form className="composer" aria-label="Write to the agents" onSubmit={(e) => e.preventDefault()}>
       {audience && <Everyone audience={audience} receivers={receivers} people={people} />}
       {listed.length > 0 && <ul className="receivers" aria-label="Receivers">{listed.map((r) => <Receiver key={r.person.id} receiver={r} draft={draft} onDraft={change} />)}</ul>}
-      {chat && <ChatHints draft={draft} onDraft={change} chat={chat} unreachable={chosen.filter(isUnreachable).map((r) => r.person)} outsiders={taggedPeople(draft.text, people).filter((p) => !chat.members.some((m) => m.id === p.id))} />}
+      {chat && <ChatHints draft={draft} onDraft={change} chat={chat} unreachable={chosen.filter((r) => isUnreachable(r) && !r.blocked).map((r) => r.person)} blocked={chosen.filter((r) => r.blocked).map((r) => r.person)} outsiders={taggedPeople(draft.text, people).filter((p) => !chat.members.some((m) => m.id === p.id))} />}
       {question && <AnswerPlaceHint item={question} />}
       <TagBox box={box} text={draft.text} people={chat?.members ?? people} placeholder={chat ? `Write to ${listNames(chat.members)}. Shift+Enter starts a new line.` : EVERYONE_HINT} offersAll={!chat} onChange={(text) => change({ ...draft, text })} onEnter={onEnter} />
       {!chat && !audience && !draft.urgent && !draft.answers && receivers.length > 0 && CALLS_EVERYONE.test(draft.text) && <p className="role" role="status">Only {receivers.map((r) => r.person.name).join(', ')} {receivers.length > 1 ? 'get' : 'gets'} this. Type @all to reach everyone.</p>}

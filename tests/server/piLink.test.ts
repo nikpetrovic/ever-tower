@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import addOn from '../../pi/ever-tower.ts'
 import { createPiLink } from '../../src/server/piLink.ts'
 
-let dir: string, idle: boolean, sessionId: string, handlers: Record<string, (event: object, ctx: unknown) => void>
+let dir: string, idle: boolean, sessionId: string, handlers: Record<string, (event: object, ctx: unknown) => unknown>
+let entries: object[], active: string[]
+const ALL = ['read', 'bash', 'web_search', 'codemode']
 const sendUserMessage = vi.fn()
-const ctx = { cwd: '/x', hasUI: false, isIdle: () => idle, ui: { notify: vi.fn() }, sessionManager: { getSessionId: () => sessionId, getSessionName: () => 'Fix logo' } }
+const ctx = { cwd: '/x', hasUI: false, isIdle: () => idle, ui: { notify: vi.fn() }, sessionManager: { getSessionId: () => sessionId, getSessionName: () => 'Fix logo', getEntries: () => entries } }
 const servers: Server[] = []
 const rawServer = (name: string, answer: (line: string) => string | null) => new Promise<void>((done) => {
   const s = createServer((socket) => { socket.on('error', () => undefined); socket.on('data', (d) => { const a = answer(String(d)); if (a !== null) socket.end(a) }) })
@@ -18,15 +20,29 @@ const rawServer = (name: string, answer: (line: string) => string | null) => new
 })
 const message = { id: 'm1', text: 'Line one\nčć "two"', urgent: false }
 
+/** Starts the add-on like pi does, also after /reload. */
+const load = () => {
+  addOn({
+    on: (name: string, fn: (event: object, ctx: unknown) => unknown) => { handlers[name] = fn }, sendUserMessage,
+    appendEntry: (customType: string, data: object) => { entries.push({ type: 'custom', customType, data }) },
+    getAllTools: () => ALL.map((name) => ({ name })), getActiveTools: () => active, setActiveTools: (names: string[]) => { active = names },
+  } as never)
+  handlers.session_start!({}, ctx)
+}
+const turn = () => { const event = { systemPromptOptions: { sections: { rules: 'x' } as Record<string, string> } }; handlers.before_agent_start!(event, ctx); return event.systemPromptOptions.sections }
+const call = (toolName: string) => handlers.tool_call!({ toolName }, ctx)
+const researcher = { name: 'researcher', print: 'abc', text: 'Find it.', tools: ['read', 'web_search'] }
+
 beforeEach(async () => {
   dir = join(mkdtempSync(join(tmpdir(), 'pi-')), 'link')
   process.env.EVER_TOWER_PI_DIR = dir
   idle = true
   sessionId = 'p1'
   handlers = {}
+  entries = []
+  active = ['read', 'bash']
   sendUserMessage.mockReset()
-  addOn({ on: (name: string, fn: (event: object, ctx: unknown) => void) => { handlers[name] = fn }, sendUserMessage } as never)
-  handlers.session_start!({}, ctx)
+  load()
   await vi.waitFor(() => expect(existsSync(join(dir, `${process.pid}.sock`))).toBe(true))
 })
 afterEach(() => {
@@ -46,7 +62,7 @@ describe('connection to pi', () => {
   })
   it('lists open sessions with their status', async () => {
     const link = createPiLink(dir)
-    expect(await link.list()).toEqual([{ sessionId: 'p1', cwd: '/x', name: 'Fix logo', busy: false }])
+    expect(await link.list()).toEqual([{ sessionId: 'p1', cwd: '/x', name: 'Fix logo', busy: false, takesRoles: true, tools: ALL, role: null }])
     idle = false
     expect(await link.list()).toMatchObject([{ busy: true }])
   })
@@ -74,6 +90,11 @@ describe('connection to pi', () => {
     expect(await link.send('p1', message)).toMatchObject({ ok: false, unknown: false })
     expect(await link.send('p1', message)).toMatchObject({ ok: true })
   })
+  it('recognises an older add-on, which can’t apply roles', async () => {
+    await rawServer('2.sock', () => '{"ok":true,"sessionId":"old","cwd":"/x","name":null,"busy":false}\n')
+    expect((await createPiLink(dir).list()).find((s) => s.sessionId === 'old')).toMatchObject({ takesRoles: false, tools: [], role: null })
+    expect(await createPiLink(dir, 200).setRole('gone', researcher)).toBe(false)
+  })
   it('ignores leftovers, silent and strange programs', async () => {
     writeFileSync(join(dir, '1.sock'), '')
     await rawServer('2.sock', () => null)
@@ -85,5 +106,72 @@ describe('connection to pi', () => {
   it('says when it can’t know whether the message arrived', async () => {
     await rawServer('2.sock', (l) => (l.includes('"status"') ? '{"ok":true,"sessionId":"p9","cwd":"/x","name":null,"busy":false}\n' : null))
     expect(await createPiLink(dir, 200).send('p9', message)).toMatchObject({ ok: false, unknown: true })
+  })
+})
+
+describe('a role in pi', () => {
+  it('adds its instructions to every turn, and allows only its tools', async () => {
+    const link = createPiLink(dir)
+    expect(turn()).toEqual({ rules: 'x' })
+    expect(call('bash')).toBeUndefined()
+    expect(await link.setRole('p1', researcher)).toBe(true)
+    expect(await link.list()).toMatchObject([{ role: { name: 'researcher', print: 'abc' } }])
+    expect(turn()).toEqual({ rules: 'x', 'ever-tower-role': 'Find it.' })
+    expect(active).toEqual(['read', 'web_search'])
+    // Another add-on may switch a tool on again.
+    active = [...active, 'bash']
+    expect(call('bash')).toMatchObject({ block: true, reason: expect.stringMatching(/researcher/) })
+    expect(call('codemode')).toMatchObject({ block: true })
+    expect(call('read')).toBeUndefined()
+    turn()
+    expect(active).toEqual(['read', 'web_search'])
+  })
+  it('stays after /reload and when the session is opened again, but not in a copy of the session', async () => {
+    const link = createPiLink(dir)
+    await link.setRole('p1', researcher)
+    handlers.session_shutdown!({}, ctx)
+    load()
+    expect(turn()).toMatchObject({ 'ever-tower-role': 'Find it.' })
+    expect(call('bash')).toMatchObject({ block: true })
+    handlers.session_shutdown!({}, ctx)
+    sessionId = 'fork'
+    load()
+    expect(turn()).toEqual({ rules: 'x' })
+    expect(call('bash')).toBeUndefined()
+  })
+  it('can be taken away, which brings the tools back', async () => {
+    const link = createPiLink(dir)
+    await link.setRole('p1', researcher)
+    turn()
+    expect(await link.setRole('p1', null)).toBe(true)
+    expect(active).toEqual(['read', 'bash'])
+    expect(turn()).toEqual({ rules: 'x' })
+    expect(await link.list()).toMatchObject([{ role: null }])
+    handlers.session_shutdown!({}, ctx)
+    load()
+    expect(turn()).toEqual({ rules: 'x' })
+  })
+  it('gives all tools back after /reload too, which keeps the limited ones switched on', async () => {
+    const link = createPiLink(dir)
+    for (const next of [null, { ...researcher, name: 'writer', tools: null }]) {
+      await link.setRole('p1', researcher)
+      handlers.session_shutdown!({}, ctx)
+      load()
+      expect(active).toEqual(['read', 'web_search'])
+      expect(await link.setRole('p1', next)).toBe(true)
+      expect(active).toEqual(['read', 'bash'])
+    }
+  })
+  it('without limits leaves the tools alone', async () => {
+    await createPiLink(dir).setRole('p1', { ...researcher, tools: null })
+    turn()
+    expect(active).toEqual(['read', 'bash'])
+    expect(call('bash')).toBeUndefined()
+  })
+  it('is refused for another session, or when it makes no sense', async () => {
+    const link = createPiLink(dir)
+    expect(await link.setRole('p2', researcher)).toBe(false)
+    expect(await link.setRole('p1', { ...researcher, text: 5 as never })).toBe(false)
+    expect(entries).toEqual([])
   })
 })

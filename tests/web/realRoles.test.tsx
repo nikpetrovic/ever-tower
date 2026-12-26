@@ -1,0 +1,134 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react'
+import { userEvent } from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Obstacle, PersonState, RunningAgent, SessionChoices, TowerState } from '../../src/shared/types.ts'
+import { Tower } from '../../src/web/App.tsx'
+import { testConfig } from '../config.ts'
+import { choicesFor, towerState } from '../items.ts'
+
+const session: RunningAgent = { sessionId: 's1', name: 'Weather', project: 'ever-news', path: '/x/ever-news', status: 'idle' }
+const RESTART = "cd '/x/ever-news' && claude --resume s1 --agent researcher"
+const needsRestart: Obstacle = { reason: 'This session can’t become a researcher while it is running.', ways: [{ title: 'Restart it', steps: [{ text: 'Type /exit in its console.' }, { text: 'Run this.', command: RESTART }] }] }
+const marina = { id: 'm', repo: 'ever-news', role: 'researcher', name: 'Marina R News', photo: '/faces/emma.jpg', added: true as const, tool: 'pi' as const }
+const off: PersonState = { personId: 'm', status: 'idle', sessions: ['Weather'], consoles: [{ name: 'Weather', status: 'idle', attachId: null, sessionId: 's1' }], roleProblem: { reason: 'The role isn’t applied yet.', ways: [] }, restart: "cd '/x' && pi --session s1" }
+const working: PersonState = { personId: 'news-worker', status: 'idle', sessions: ['News'], consoles: [{ name: 'News', status: 'idle', attachId: null, sessionId: 'nw' }] }
+const others = testConfig.people.filter((p) => p.id !== 'news-worker').map((p): PersonState => ({ personId: p.id, status: 'offline', sessions: [] }))
+
+let answer: SessionChoices | null
+const reload = vi.fn(async () => {})
+const fetched = vi.fn<(url: string, request?: RequestInit) => Promise<Response>>()
+const show = (o: Partial<TowerState> = {}) => render(<Tower state={towerState(o)} connected reload={reload} />)
+const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
+const dialog = () => within(screen.getByRole('dialog', { name: 'Agent details' }))
+const addButton = () => dialog().getByRole<HTMLButtonElement>('button', { name: 'Add to EverTower' })
+const posted = () => fetched.mock.calls.filter(([, r]) => r?.method && r.method !== 'GET').map(([url, r]) => [url, JSON.parse(String(r!.body))])
+const open = async (o: Partial<TowerState> = {}) => { show({ running: [session], ...o }); await click('1 new agent') }
+
+beforeEach(() => {
+  localStorage.clear()
+  answer = choicesFor(session)
+  fetched.mockReset().mockImplementation(async (url) => (url.startsWith('/api/sessions/') ? (answer ? Response.json(answer) : new Response(null, { status: 404 })) : new Response(null, { status: 204 })))
+  vi.stubGlobal('fetch', fetched)
+})
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+describe('adding an agent', () => {
+  it('can’t be done with a role that wouldn’t work, and says what to do instead', async () => {
+    answer = choicesFor(session, { researcher: needsRestart })
+    await open()
+    await vi.waitFor(() => expect(addButton().disabled).toBe(false))
+    await userEvent.selectOptions(dialog().getByLabelText('Role'), 'researcher')
+    expect(dialog().getByText(needsRestart.reason)).toBeTruthy()
+    expect(dialog().getByText(RESTART)).toBeTruthy()
+    expect(dialog().getByRole('option', { name: 'researcher (not possible yet)' })).toBeTruthy()
+    expect(dialog().queryByLabelText('Name')).toBeNull()
+    expect(addButton().disabled).toBe(true)
+  })
+  it('goes on by itself once the steps are done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    answer = choicesFor(session, { researcher: needsRestart, worker: needsRestart })
+    await open()
+    await vi.waitFor(() => expect(dialog().getByLabelText<HTMLSelectElement>('Role').disabled).toBe(false))
+    await userEvent.selectOptions(dialog().getByLabelText('Role'), 'researcher')
+    answer = null
+    await vi.advanceTimersByTimeAsync(3100)
+    await vi.waitFor(() => expect(dialog().getByRole('alert').textContent).toMatch(/closed.*continues when it is open again/))
+    // The steps stay: the user is following them.
+    expect(dialog().getByText(RESTART)).toBeTruthy()
+    answer = choicesFor(session, { worker: needsRestart })
+    await vi.advanceTimersByTimeAsync(3100)
+    await vi.waitFor(() => expect(dialog().queryByText(RESTART)).toBeNull())
+    expect(addButton().disabled).toBe(false)
+  })
+  it('offers nothing before the session has been checked', async () => {
+    fetched.mockImplementation(() => new Promise(() => {}))
+    await open()
+    expect(addButton().disabled).toBe(true)
+    expect(dialog().getByText(/^Checking/)).toBeTruthy()
+  })
+  it('can continue someone from pi, and says that the history is gone', async () => {
+    answer = choicesFor({ ...session, tool: 'pi' }, {}, { returning: [{ id: 'm', name: 'Marina R News', role: 'researcher', obstacle: null }] })
+    await open()
+    await userEvent.selectOptions(await dialog().findByLabelText('Who is it?'), 'Marina R News, starting fresh')
+    expect(dialog().getByText(/won’t remember earlier work/)).toBeTruthy()
+    await userEvent.click(dialog().getByRole('button', { name: 'Continue as Marina R News' }))
+    expect(posted()).toEqual([['/api/people/m/sessions', { sessionId: 's1' }]])
+  })
+})
+
+describe('someone whose role isn’t active', () => {
+  const now = { people: [...testConfig.people, marina], states: [...others, working, off] }
+  it('is marked everywhere, with the reason in the profile', async () => {
+    show(now)
+    expect(screen.getByRole('button', { name: /^Marina R News.*Role not active/ })).toBeTruthy()
+    await click('Lanes')
+    expect(document.querySelector('[data-lane="m"]')!.textContent).toMatch(/Role not active/)
+    await click(/^Marina R News/)
+    const profile = within(screen.getByRole('complementary', { name: 'Profile of Marina R News' }))
+    expect(profile.getByText('The role isn’t applied yet.')).toBeTruthy()
+    expect(profile.getByText("cd '/x' && pi --session s1")).toBeTruthy()
+  })
+  it('gets no message, also not with one to everyone or an urgent one', async () => {
+    show(now)
+    const box = screen.getByRole('combobox', { name: 'Message' })
+    await userEvent.type(box, '@Marina R News hi')
+    expect(screen.getByText(/The role of Marina R News isn’t active, so nothing is sent/)).toBeTruthy()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true)
+    await userEvent.clear(box)
+    await userEvent.type(box, 'Hello all')
+    expect(screen.getByText(/nothing is sent to: Marina R News/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Urgent' }))
+    await click('Send…')
+    expect(within(screen.getByRole('dialog')).queryByRole('checkbox', { name: 'Marina R News' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Urgent' }))
+    await click('Send')
+    expect((posted()[0]![1] as { to: { personId: string }[] }).to.map((t) => t.personId)).toEqual(['news-worker'])
+  })
+  it('gets no message in a chat', async () => {
+    show({ ...now, conversations: [...towerState().conversations, { id: 'c1', name: 'Two', members: ['m', 'news-worker'], updates: 'none' }] })
+    await click(/^Two/)
+    expect(screen.getByText('Role not active, so nothing is sent to Marina R News.')).toBeTruthy()
+    await userEvent.type(screen.getByRole('combobox', { name: 'Message' }), 'Hi{Enter}')
+    expect((posted()[0]![1] as { to: { personId: string }[] }).to.map((t) => t.personId)).toEqual(['news-worker'])
+  })
+})
+
+it('a session counted as someone else’s can be corrected from the profile', async () => {
+  answer = choicesFor({ ...session, sessionId: 'nw' }, { worker: { reason: 'This session is Sam W News’s.', ways: [] } }, { owner: 'Sam W News' })
+  show({ states: [...others, working] })
+  await click(/^Sam W News/)
+  await click('This is someone else…')
+  expect(fetched).toHaveBeenCalledWith('/api/sessions/nw')
+  expect(await dialog().findByText('EverTower counts this session as Sam W News’s.')).toBeTruthy()
+  expect(dialog().getByText('/x/ever-news')).toBeTruthy()
+})
+it('a role that can’t be changed says what to do', async () => {
+  show({ people: [...testConfig.people, marina], states: [...others, working, { ...off, roleProblem: undefined }] })
+  fetched.mockImplementation(async () => Response.json({ message: needsRestart.reason, obstacle: needsRestart }, { status: 409 }))
+  await click(/^Marina R News/)
+  await click('Edit profile')
+  await userEvent.selectOptions(screen.getByLabelText('Role'), 'writer')
+  expect(await screen.findByText(RESTART)).toBeTruthy()
+})

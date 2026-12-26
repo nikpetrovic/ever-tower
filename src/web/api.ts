@@ -1,9 +1,18 @@
-import type { Conversation, Outgoing, Role, TowerState } from '../shared/types.ts'
+import type { Conversation, Obstacle, Outgoing, Role, SessionChoices, TowerState } from '../shared/types.ts'
+
+/** The server's answer when something can't be done, with what to do instead when it knows. */
+export class Refusal extends Error {
+  readonly obstacle: Obstacle | null
+  constructor(message: string, obstacle: Obstacle | null) {
+    super(message)
+    this.obstacle = obstacle
+  }
+}
 
 async function check(response: Response): Promise<Response> {
   if (response.ok) return response
-  const { message } = await response.json().catch(() => ({ message: null })) as { message: string | null }
-  throw new Error(message ?? `ever-tower answered with an error (${response.status})`)
+  const { message, obstacle } = await response.json().catch(() => ({ message: null })) as { message: string | null; obstacle?: Obstacle }
+  throw new Refusal(message ?? `ever-tower answered with an error (${response.status})`, obstacle ?? null)
 }
 
 export const loadState = async (): Promise<TowerState> => (await check(await fetch('/api/state'))).json() as Promise<TowerState>
@@ -23,6 +32,17 @@ export async function createRole(role: Omit<Role, 'id'>): Promise<void> {
 
 export async function addPerson(person: { sessionId: string; name: string; role: string; photo: string }): Promise<void> {
   await check(await fetch('/api/people', json('POST', person)))
+}
+
+/** Null when the session is closed. */
+export async function loadChoices(sessionId: string): Promise<SessionChoices | null> {
+  const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`)
+  return response.status === 404 ? null : (await check(response)).json() as Promise<SessionChoices>
+}
+
+/** Someone goes on in a new session, without the history of the old one. */
+export async function continueAs(personId: string, sessionId: string): Promise<void> {
+  await check(await fetch(`/api/people/${personId}/sessions`, json('POST', { sessionId })))
 }
 
 export async function sendPhoto(personId: string, file: File): Promise<void> {

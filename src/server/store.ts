@@ -58,6 +58,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS inboxes (repo TEXT PRIMARY KEY, text TEXT);
   CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT, character TEXT);
   CREATE TABLE IF NOT EXISTS added (id TEXT PRIMARY KEY, path TEXT, agent TEXT, tool TEXT, repo TEXT, role TEXT, name TEXT, photo TEXT, removed INTEGER);
+  CREATE TABLE IF NOT EXISTS added_sessions (session TEXT PRIMARY KEY, person TEXT);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT);
@@ -115,7 +116,10 @@ export function openStore(file: string, config: Config) {
   const all = <T>(sql: string, ...values: string[]) => prepare(sql).all(...values) as T[]
   const get = <T>(sql: string, ...values: string[]) => prepare(sql).get(...values) as T | undefined
 
-  const added = () => all<AddedRow>('SELECT id, path, agent, tool, repo, role, name, photo FROM added WHERE removed = 0 ORDER BY rowid').map((r) => ({ ...r }))
+  const addedWhere = (condition: string, ...values: string[]): AddedRow[] =>
+    all<Omit<AddedRow, 'sessions'>>(`SELECT id, path, agent, tool, repo, role, name, photo FROM added WHERE ${condition} ORDER BY rowid`, ...values)
+      .map((r) => ({ ...r, sessions: all<{ session: string }>('SELECT session FROM added_sessions WHERE person = ? ORDER BY rowid', r.id).map((s) => s.session) }))
+  const added = () => addedWhere('removed = 0')
   let current: Config | null = null
 
   const store = {
@@ -197,12 +201,24 @@ export function openStore(file: string, config: Config) {
     /** The settings file with everyone the user has added. */
     config: (): Config => (current ??= withAdded(config, added())),
     /** Also finds someone who was removed. */
-    findAdded: ({ path, agent, tool }: Found): AddedRow | undefined =>
-      all<AddedRow>('SELECT id, path, agent, tool, repo, role, name, photo FROM added WHERE path = ? AND tool = ?', path, tool).find((r) => r.agent === agent),
+    findAdded: ({ path, agent, tool, sessionId }: Found): AddedRow | undefined =>
+      addedWhere('path = ? AND tool = ?', path, tool).find((r) => (tool === 'pi' ? r.sessions.length === 0 || r.sessions.includes(sessionId) : r.agent === agent)),
+    /** From now on someone in Claude Code is started with this agent. */
+    setAgentOf: (person: string, agent: string | null): void => {
+      run('UPDATE added SET agent = ? WHERE id = ?', agent, person)
+      current = null
+    },
+    /** From now on this session is theirs, and nobody else's. */
+    giveSession: (sessionId: string, person: string): void => {
+      run('DELETE FROM added_sessions WHERE session = ?', sessionId)
+      run('INSERT INTO added_sessions VALUES (?, ?)', sessionId, person)
+      current = null
+    },
     saveAdded: (r: AddedRow): void => {
       run(`INSERT INTO added VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
         ON CONFLICT (id) DO UPDATE SET role = excluded.role, name = excluded.name, photo = excluded.photo, removed = 0`, r.id, r.path, r.agent, r.tool, r.repo, r.role, r.name, r.photo)
       run('DELETE FROM people WHERE id = ?', r.id)
+      r.sessions.forEach((s) => store.giveSession(s, r.id))
       current = null
     },
     roles: (): Role[] => all<Role>('SELECT id, name, description FROM roles ORDER BY rowid').map((r) => ({ ...r })),

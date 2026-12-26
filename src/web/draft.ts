@@ -15,7 +15,7 @@ export interface Draft {
 }
 export const EMPTY_DRAFT: Draft = { text: '', answers: null, urgent: false, sessions: {}, lastTry: null }
 
-export interface DraftReceiver { person: Person; sessions: string[]; session: string | null; /** The chosen session, when it is no longer open. */ closed: string | null; /** Nobody is awake: sending opens this session again. */ asleep?: Asleep }
+export interface DraftReceiver { person: Person; sessions: string[]; session: string | null; /** The chosen session, when it is no longer open. */ closed: string | null; /** Nobody is awake: sending opens this session again. */ asleep?: Asleep; /** Why nothing can be sent to them. */ blocked?: string }
 
 /** What the server needs to know about a receiver. */
 export const addressOf = ({ person, session, asleep }: DraftReceiver): { personId: string; session: string; wake?: string } =>
@@ -49,6 +49,7 @@ export function withOldMessage(draft: Draft, { text, outgoing, to }: Item): Draf
 export function receiverFor(person: Person, draft: Draft, states: PersonState[]): DraftReceiver {
   const state = states.find((s) => s.personId === person.id)
   const sessions = [...new Set(state?.sessions ?? [])]
+  if (state?.roleProblem) return { person, sessions, session: null, closed: null, blocked: state.roleProblem.reason }
   if (sessions.length === 0 && state?.asleep) return { person, sessions, session: state.asleep.name, closed: null, asleep: state.asleep }
   const chosen = draft.sessions[person.id]
   if (chosen !== undefined) {
@@ -75,7 +76,7 @@ export const strangerIn = (draft: Draft, people: Person[]): string | null => {
 /** Someone with several sessions gets a message to everyone where the work is, unless the user chooses another one. */
 function broadcastReceiver(person: Person, draft: Draft, states: PersonState[]): DraftReceiver {
   const receiver = receiverFor(person, draft, states)
-  if (receiver.session || receiver.closed) return receiver
+  if (receiver.session || receiver.closed || receiver.blocked) return receiver
   const working = states.find((s) => s.personId === person.id)?.consoles?.find((c) => c.status === 'working')?.name
   return { ...receiver, session: working ?? receiver.sessions[0] ?? null }
 }
@@ -86,7 +87,7 @@ export const chatReceivers = (draft: Draft, members: Person[], states: PersonSta
 
 /** Everyone who is running, or else the author of the answered note and everyone tagged, with the session that gets the message. */
 export function receiversOf(draft: Draft, people: Person[], states: PersonState[]): DraftReceiver[] {
-  if (audienceOf(draft, people)) return people.map((p) => broadcastReceiver(p, draft, states)).filter((r) => r.sessions.length > 0)
+  if (audienceOf(draft, people)) return people.map((p) => broadcastReceiver(p, draft, states)).filter((r) => r.sessions.length > 0 && !r.blocked)
   const tagged = taggedPeople(ownText(draft), people)
   return people.filter((p) => tagged.includes(p) || p.id === draft.answers?.personId).map((p) => receiverFor(p, draft, states))
 }

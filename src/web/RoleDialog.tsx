@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { isFixed, isSameRole } from '../shared/roles.ts'
+import { agentNameOf, isFixed, isSameRole } from '../shared/roles.ts'
 import type { Person, Role } from '../shared/types.ts'
 import { createRole, send } from './api.ts'
 import { Modal } from './Modal.tsx'
@@ -48,7 +48,7 @@ export function RoleDialog({ roles, people, onClose, onSaved }: Props) {
   return (
     <Modal label="Roles" className="dialog" onClose={onClose}>
       <h1>Roles</h1>
-      <p>Choose one of these when you add an agent. The descriptions are for you: agents don’t get them.</p>
+      <p>Choose one of these when you add an agent. What the agent has to do is in the agent file with the name of the role; the descriptions here are for you.</p>
       <ul className="roles">
         {roles.map((r) => (
           <li key={r.id}>
@@ -59,6 +59,9 @@ export function RoleDialog({ roles, people, onClose, onSaved }: Props) {
                   <b>{r.name}</b>
                   <small>{people.filter((p) => isSameRole(p.role, r.name)).map((p) => p.name).join(', ') || 'Nobody yet'}</small>
                   <p>{r.description || 'No description yet.'}</p>
+                  {r.file === null && <p className="error">No instructions yet, so nobody can get this role. Create ~/.claude/agents/{agentNameOf(r.name)}.md</p>}
+                  {r.file && <p className="role">Instructions: <code>{r.file}</code></p>}
+                  {r.file === undefined && <p className="role">A standard agent. It needs no instructions.</p>}
                   <button type="button" className="quiet" aria-label={`Edit ${r.name}`} onClick={() => { setEditing(r.id); setError(null) }}>Edit</button>
                   {!isFixed(r) && <button type="button" className="quiet" aria-label={`Delete ${r.name}`} onClick={() => void run(() => send('DELETE', `/api/roles/${r.id}`))}>Delete</button>}
                 </>

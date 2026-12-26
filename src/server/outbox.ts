@@ -42,6 +42,7 @@ export function createOutbox({ store, courier, pi, states, wake, onChange }: Dep
   const checkReceiver = ({ personId, session, wake: sleeper }: Receiver) => {
     const state = states().find((s) => s.personId === personId)
     const sessions = state?.sessions ?? []
+    if (state?.roleProblem) throw new MessageRefused(`${store.people().find((p) => p.id === personId)?.name ?? personId} doesn’t have the right role at the moment. ${state.roleProblem.reason}`)
     // It may have been opened since the page was drawn; the waker looks again.
     if (wake && sleeper && (state?.asleep?.sessionId === sleeper || state?.consoles?.some((c) => c.sessionId === sleeper))) return
     const count = sessions.filter((s) => s === session).length
@@ -88,10 +89,12 @@ export function createOutbox({ store, courier, pi, states, wake, onChange }: Dep
   }
   /** Only the session that got the message can ignore it. Nothing for an agent that isn't running. */
   const noteAbout = (row: OutgoingRow, at: string): OutgoingRow[] => {
-    const sessions = states().find((s) => s.personId === row.to)?.sessions ?? []
+    const state = states().find((s) => s.personId === row.to)
+    const sessions = state?.sessions ?? []
     if (sessions.length === 0) return []
     const own = sessions.filter((s) => row.session === undefined || s === row.session)
     const note = { id: `removal-${row.id}`, at, to: row.to, text: removalText(row.text), urgent: false, answers: null, msgId: null, removes: row.id }
+    if (state?.roleProblem) return [{ ...note, state: 'failed', reason: 'The role of this agent isn’t active, so nothing is sent to it.' }]
     return [own.length === 1
       ? { ...note, session: own[0]!, state: 'sending', reason: null }
       : { ...note, state: 'failed', reason: 'The session that got the message is closed, or can’t be told apart from another one.' }]

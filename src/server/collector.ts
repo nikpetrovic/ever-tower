@@ -1,14 +1,16 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { Console, Person, PersonState, RunningAgent, TowerEvent } from '../shared/types.ts'
-import { repoForPath } from './config.ts'
-import type { Config, RepoConfig } from './config.ts'
+import type { Console, Obstacle, Person, PersonState, RunningAgent, SessionChoices, TowerEvent } from '../shared/types.ts'
+import { piPersonFor, repoForPath } from './config.ts'
+import type { Config, Member, RepoConfig } from './config.ts'
 import { compareInbox } from './inbox.ts'
 import { HELPER_NAME } from './courier.ts'
 import { createJoiner } from './join.ts'
 import { parsePiLines, piFolderName, sessionIdOf } from './pi.ts'
-import type { PiSession } from './piLink.ts'
+import type { PiRole, PiSession } from './piLink.ts'
+import { createRolesInUse } from './rolesInUse.ts'
+import type { LastPlace, OpenSession } from './rolesInUse.ts'
 import type { Found } from './roster.ts'
 import { combineStatus, parseAgents } from './status.ts'
 import type { AgentSession } from './status.ts'
@@ -19,7 +21,7 @@ import { parseLine } from './transcript.ts'
 const FILES_EVERY_MS = 1000
 const STATUS_EVERY_MS = 2000
 
-interface Deps { config: Config; store: Store; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]> }
+interface Deps { config: Config; store: Store; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]>; setPiRole?: (sessionId: string, role: PiRole | null) => Promise<boolean> }
 export type Collector = ReturnType<typeof createCollector>
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
@@ -27,8 +29,9 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 /** Claude Code names a project's folder after its path. */
 const folderName = (path: string) => path.replace(/[^a-zA-Z0-9]/g, '-')
 
-export function createCollector({ config, store, listAgents, listPi = async () => [] }: Deps) {
+export function createCollector({ config, store, listAgents, listPi = async () => [], setPiRole = async () => false }: Deps) {
   const joiner = createJoiner(store)
+  const roles = createRolesInUse({ store, claudeDir: config.claudeDir })
   const listeners = new Set<(e: TowerEvent) => void>()
   const projectsDir = join(config.claudeDir, 'projects')
   const isOwnFolder = (dir: string) => store.config().repos.some((r) => dir === folderName(r.path))
@@ -50,6 +53,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
   const emit = (e: TowerEvent) => listeners.forEach((fn) => fn(e))
   const warnings = () => [
     ...troubles.values(),
+    ...roles.warnings(),
     ...(unreadable ? [`${unreadable} transcript record(s) could not be read. Claude Code may have changed its format, so messages may be missing.`] : []),
   ]
   const emitWarnings = () => {
@@ -114,31 +118,84 @@ export function createCollector({ config, store, listAgents, listPi = async () =
 
   const readPi = () => {
     const { pi } = store.config()
-    for (const { path, person } of pi?.people ?? []) {
+    for (const path of new Set(pi?.people.map((p) => p.path))) {
       const dir = join(pi!.dir, 'agent/sessions', piFolderName(path))
       // The folder appears with the first session.
       if (!statSync(dir, { throwIfNoEntry: false })) continue
-      for (const name of readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) guarded(join(dir, name), `Can't read ${name}`, () => readPiFile(join(dir, name), person))
+      for (const name of readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
+        const person = piPersonFor(store.config(), sessionIdOf(name) ?? '', path)
+        if (person) guarded(join(dir, name), `Can't read ${name}`, () => readPiFile(join(dir, name), person))
+      }
     }
   }
 
   /** Sessions are chosen by name, so every open one needs its own. */
   const piConsoles = (sessions: PiSession[], person: Person): Console[] => {
-    const paths = store.config().pi?.people.filter((p) => p.person === person.id).map((p) => p.path) ?? []
-    const own = sessions.filter((s) => paths.includes(s.cwd)).map((s) => ({ ...s, name: s.name ?? `${person.repo} ${person.role}` }))
+    const own = sessions.filter((s) => piPersonFor(store.config(), s.sessionId, s.cwd) === person.id).map((s) => ({ ...s, name: s.name ?? `${person.repo} ${person.role}` }))
     const isRepeated = (name: string) => own.filter((s) => s.name === name).length > 1
     return own.map(({ sessionId, name, busy }) => ({
       name: isRepeated(name) ? `${name} (${sessionId.slice(-4)})` : name, status: busy ? 'working' : 'idle', attachId: null, sessionId,
     }))
   }
 
-  const stateOf = (p: Person): PersonState => {
+  const inClaude = ({ sessionId, name, cwd, status }: AgentSession): RunningAgent => ({ sessionId, name, project: basename(cwd!), path: cwd!, status })
+  const inPi = (s: PiSession): RunningAgent =>
+    ({ sessionId: s.sessionId, name: s.name ?? 'pi session', project: basename(s.cwd), path: s.cwd, status: s.busy ? 'working' : 'idle', tool: 'pi' })
+  /** The agent a session was started with. Undefined until its transcript shows that it has begun. */
+  const startedWith = ({ sessionId, path }: RunningAgent): string | null | undefined => {
+    if (joiner.isKnownSession(sessionId)) return joiner.agentOf(sessionId)
+    const file = join(projectsDir, folderName(path), `${sessionId}.jsonl`)
+    const lines = statSync(file, { throwIfNoEntry: false }) ? readNewLines(file, null).lines : []
+    const agent = lines.filter((l) => l.includes('"agent-setting"')).flatMap((l) => parseLine(l).events).findLast((e) => e.type === 'session' && e.agent !== undefined)
+    if (agent?.type === 'session') return agent.agent!
+    return lines.some((l) => /"type":\s*"(?:user|assistant)"/.test(l)) ? null : undefined
+  }
+  const openPi = (s: PiSession): OpenSession => ({ agent: inPi(s), startedWith: null, pi: s })
+  const openClaude = (s: AgentSession): OpenSession => ({ agent: inClaude(s), startedWith: startedWith(inClaude(s)) })
+  const openSession = (sessionId: string): OpenSession | null => {
+    const pi = open.inPi.find((s) => s.sessionId === sessionId)
+    if (pi) return openPi(pi)
+    const claude = open.agents.find((s) => s.sessionId === sessionId && s.status !== 'offline' && s.cwd && s.name !== HELPER_NAME)
+    return claude ? openClaude(claude) : null
+  }
+  /** Set only for sessions that can't be given to someone else. A folder in the settings file doesn't bind its sessions. */
+  const ownerOf = (sessionId: string): Person | null => {
+    const { pi } = store.config()
+    const id = open.inPi.some((s) => s.sessionId === sessionId) ? pi?.people.find((p) => p.sessions?.includes(sessionId))?.person : joiner.personForSession(sessionId)
+    return store.people().find((p) => p.id === id) ?? null
+  }
+  const openSessionsOf = (p: Person): OpenSession[] => (p.tool === 'pi'
+    ? open.inPi.filter((s) => piPersonFor(store.config(), s.sessionId, s.cwd) === p.id).map(openPi)
+    : open.agents.filter((s) => s.status !== 'offline' && s.cwd && joiner.personForSession(s.sessionId) === p.id).map(openClaude))
+  const lastPlaceOf = (p: Person): LastPlace | null => {
+    const last = joiner.lastSession(p.id)
+    return last ? { sessionId: last.sessionId, path: last.cwd } : openSessionsOf(p).map((s) => ({ sessionId: s.agent.sessionId, path: s.agent.path }))[0] ?? null
+  }
+  const restartOf = (p: Person): string | undefined => {
+    const last = lastPlaceOf(p)
+    return (last && roles.restart(p.tool ?? 'claude', last.sessionId, last.path)) ?? undefined
+  }
+  /** Gives every open pi session the role of its person, and takes it from sessions of nobody. True when something changed. */
+  const applyRoles = async (): Promise<boolean> => {
+    const { people } = store.config()
+    const changes = open.inPi.filter((s) => s.takesRoles).flatMap((s) => {
+      const role = roles.wanted(people.find((p) => p.id === piPersonFor(store.config(), s.sessionId, s.cwd)), openPi(s))
+      return role === undefined || (role?.print ?? null) === (s.role?.print ?? null) ? [] : [{ sessionId: s.sessionId, role }]
+    })
+    return (await Promise.all(changes.map((c) => setPiRole(c.sessionId, c.role)))).includes(true)
+  }
+
+  const stateOf = (p: Member): PersonState => {
     const own = p.tool === 'pi' ? piConsoles(open.inPi, p) : open.agents.filter((s) => s.status !== 'offline' && joiner.personForSession(s.sessionId) === p.id)
     const consoles = own.map(({ name, status, attachId, sessionId }) => ({ name, status, attachId, sessionId }))
     const last = own.length === 0 && p.tool !== 'pi' ? joiner.lastSession(p.id) : null
     // Its name in the list is the one it has when it continues.
     const asleep = last && { sessionId: last.sessionId, name: open.agents.find((s) => s.sessionId === last.sessionId)?.name ?? last.name, lastUsed: last.lastUsed }
-    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(asleep && { asleep }) }
+    const openNow = openSessionsOf(p)
+    const roleProblem = (openNow.length > 0 ? openNow : [null]).map((s) => roles.problemOf(p, s, lastPlaceOf(p))).find((x) => x !== null)
+    // It would bring back an agent without the role; the problem says what to do instead.
+    const restart = p.tool !== 'pi' && roleProblem ? undefined : restartOf(p)
+    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(restart && { restart }) }
   }
   /** Open sessions that belong to nobody. One without a transcript yet may still turn out to be of someone in its project. */
   const findRunning = (): RunningAgent[] => {
@@ -146,12 +203,12 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     const isOfSomeone = (s: AgentSession) => joiner.personForSession(s.sessionId) !== null || (!joiner.isKnownSession(s.sessionId) && repoForPath(all, s.cwd!) !== null)
     return [
       ...open.agents.filter((s) => s.status !== 'offline' && s.cwd && s.name !== HELPER_NAME && !isOfSomeone(s))
-        .map(({ sessionId, name, cwd, status }) => ({ sessionId, name, project: basename(cwd!), path: cwd!, status })),
-      ...open.inPi.filter((s) => all.pi && !all.pi.people.some((p) => p.path === s.cwd))
-        .map((s): RunningAgent => ({ sessionId: s.sessionId, name: s.name ?? 'pi session', project: basename(s.cwd), path: s.cwd, status: s.busy ? 'working' : 'idle', tool: 'pi' })),
+        .map(inClaude),
+      ...open.inPi.filter((s) => all.pi && !piPersonFor(all, s.sessionId, s.cwd)).map(inPi),
     ]
   }
   const showStates = () => {
+    roles.forget()
     const nextStates = store.config().people.map(stateOf)
     if (!isDeepStrictEqual(nextStates, states)) {
       states = nextStates
@@ -215,20 +272,39 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       collector.tick()
       showStates()
     },
-    /** What is needed to add a running agent. Only now its transcript is opened, to see which agent it was started with. */
+    /** What is needed to add a running agent, unless it is someone's already. */
     findSession(sessionId: string): Found | null {
-      const found = running.find((r) => r.sessionId === sessionId)
+      const found = openSession(sessionId)
+      return found && !ownerOf(sessionId) ? { sessionId, path: found.agent.path, agent: found.startedWith ?? null, tool: found.agent.tool ?? 'claude' } : null
+    },
+    /** Who an open session could be. Only now its transcript is opened, to see which agent it was started with. */
+    choicesFor(sessionId: string): SessionChoices | null {
+      const found = openSession(sessionId)
       if (!found) return null
-      if (found.tool === 'pi') return { path: found.path, agent: null, tool: 'pi' }
-      const file = join(projectsDir, folderName(found.path), `${sessionId}.jsonl`)
-      const lines = statSync(file, { throwIfNoEntry: false }) ? readNewLines(file, null).lines : []
-      const agent = lines.filter((l) => l.includes('"agent-setting"')).flatMap((l) => parseLine(l).events).findLast((e) => e.type === 'session' && e.agent !== undefined)
-      return { path: found.path, agent: agent?.type === 'session' ? agent.agent! : null, tool: 'claude' }
+      roles.forget()
+      const { pi } = store.config()
+      const project = repoForPath(store.config(), found.agent.path)?.name
+      const worksThere = (p: Person) => (found.pi ? p.tool === 'pi' && pi?.people.some((x) => x.person === p.id && x.path === found.agent.path) : p.tool !== 'pi' && p.repo === project)
+      const returning = ownerOf(sessionId) ? [] : store.people().filter((p) => p.added && worksThere(p) && openSessionsOf(p).length === 0)
+      return roles.choicesFor(found, ownerOf(sessionId), returning)
+    },
+    /** Why someone can't get this role now. */
+    problemOfChange(personId: string, role: string): Obstacle | null {
+      const person = store.config().people.find((p) => p.id === personId)
+      roles.forget()
+      return person ? roles.problemOfChange(person, role, openSessionsOf(person), lastPlaceOf(person), restartOf(person)) : null
+    },
+    rolesWithFiles: () => {
+      roles.forget()
+      return roles.withFiles(store.roles())
     },
     async refreshStates(): Promise<void> {
       try {
         const [agents, inPi] = await Promise.all([listAgents(), listPi()])
         open = { agents: parseAgents(agents), inPi }
+        roles.forget()
+        // Only what the sessions themselves report afterwards counts.
+        if (await applyRoles()) open = { ...open, inPi: await listPi() }
         troubles.delete('status')
         showStates()
       } catch (error) {

@@ -8,6 +8,7 @@ import { HELPER_NAME } from '../../src/server/courier.ts'
 import { buildServer } from '../../src/server/http.ts'
 import { createOutbox } from '../../src/server/outbox.ts'
 import { piFolderName } from '../../src/server/pi.ts'
+import type { PiSession } from '../../src/server/piLink.ts'
 import { openStore } from '../../src/server/store.ts'
 import type { Store } from '../../src/server/store.ts'
 import type { Person, TowerEvent, TowerState } from '../../src/shared/types.ts'
@@ -18,7 +19,7 @@ import * as pi from '../piFixtures.ts'
 const LEO = { name: 'Leo W Tower', role: 'worker', photo: '/faces/leo.jpg' }
 const EMMA = { name: 'Emma R Book', role: 'researcher', photo: '/faces/emma.jpg' }
 let root: string, config: Config, store: Store, collector: ReturnType<typeof createCollector>, app: ReturnType<typeof buildServer>
-let agents: object[], inPi: { sessionId: string; cwd: string; name: string | null; busy: boolean }[]
+let agents: object[], inPi: Pick<PiSession, 'sessionId' | 'cwd' | 'name' | 'busy'>[]
 
 const write = (cwd: string, sessionId: string, ...lines: string[]) => {
   const dir = join(root, '.claude/projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
@@ -39,10 +40,12 @@ beforeEach(async () => {
     pi: { dir: join(root, '.pi'), linkDir: join(root, 'link'), people: [{ path: root, person: 'max' }] },
   }
   mkdirSync(join(root, '.claude/projects'), { recursive: true })
+  mkdirSync(join(root, '.claude/agents'))
+  for (const name of ['researcher', 'book-liaison']) writeFileSync(join(root, `.claude/agents/${name}.md`), fx.agentFile(name))
   agents = []
   inPi = []
   store = openStore(join(config.dataDir, 'tower.db'), config)
-  collector = createCollector({ config, store, listAgents: async () => JSON.stringify(agents), listPi: async () => inPi })
+  collector = createCollector({ config, store, listAgents: async () => JSON.stringify(agents), listPi: async () => inPi.map((s) => pi.open(s.sessionId, s.cwd, s)) })
   app = buildServer({ config, store, collector, outbox: createOutbox({ store, courier: async () => ({ ok: true, msgId: 'm', exact: true }), states: collector.states, onChange: collector.outgoingChanged }) })
 })
 const tower = () => join(root, 'tower')
@@ -109,7 +112,7 @@ describe('agents that are not in EverTower', () => {
     write(book, 'res', fx.agentSetting('researcher', 'res'), fx.closing('From research', { sessionId: 'res', cwd: book }))
     agents = [running('plain', book), running('res', book)]
     await look()
-    const writer = (await add('plain', { name: 'Tom W Book', role: 'writer', photo: '/faces/tom.jpg' })).json<Person>()
+    const writer = (await add('plain', { name: 'Tom W Book', role: 'worker', photo: '/faces/tom.jpg' })).json<Person>()
     expect((await state()).running).toMatchObject([{ sessionId: 'res' }])
     const emma = (await add('res', EMMA)).json<Person>()
     expect(emma).toMatchObject({ role: 'researcher', repo: 'book' })
@@ -151,6 +154,7 @@ describe('agents that are not in EverTower', () => {
   })
   it('keep apart from a project with the same folder name', async () => {
     const other = join(root, 'elsewhere/ever-news')
+    write(other, 'e', fx.userTurn('Hi', { sessionId: 'e', cwd: other }))
     agents = [running('e', other)]
     await look()
     expect((await add('e', LEO)).json()).toMatchObject({ repo: 'elsewhere/ever-news' })

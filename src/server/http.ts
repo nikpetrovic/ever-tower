@@ -96,6 +96,7 @@ function addRoles(app: FastifyInstance, { store }: Deps): void {
     description: z.string().trim().max(500, 'The description is too long'),
   })
   const find = (id: string) => store.roles().find((r) => r.id === id)
+  const havingRole = (role: string) => store.people().filter((p) => isSameRole(p.role, role)).map((p) => p.name)
   const isTaken = (role: string, id?: string) => store.roles().some((r) => r.id !== id && isSameRole(r.name, role))
 
   app.post('/api/roles', (request, reply) => {
@@ -113,6 +114,9 @@ function addRoles(app: FastifyInstance, { store }: Deps): void {
       if (isFixed(before)) return refuse(reply, 400, `EverTower needs the role “${before.name}” under this name`)
       if (fixed) return refuse(reply, 400, `${fixed.name} has this role in ever-tower.config.json`)
       if (isTaken(role.name, role.id)) return refuse(reply, 409, `The role “${role.name}” exists already`)
+      // The name leads to the instructions, so another name would be another role.
+      const having = havingRole(before.name)
+      if (having.length > 0) return refuse(reply, 409, `Still the role of ${having.join(', ')}, whose instructions go by this name`)
     }
     store.saveRole(role)
     return reply.send(role)
@@ -121,7 +125,7 @@ function addRoles(app: FastifyInstance, { store }: Deps): void {
     const role = find(request.params.id)
     if (!role) return refuse(reply, 404, 'This role no longer exists')
     if (isFixed(role)) return refuse(reply, 400, `EverTower needs the role “${role.name}”`)
-    const having = store.people().filter((p) => isSameRole(p.role, role.name)).map((p) => p.name)
+    const having = havingRole(role.name)
     if (having.length > 0) return refuse(reply, 409, `Still the role of ${having.join(', ')}`)
     store.deleteRole(role.id)
     return reply.code(204).send()
@@ -134,17 +138,47 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
   const newPerson = z.object({
     sessionId: z.string().min(1),
     name,
-    role: knownRole,
+    role: z.string().trim().min(1).max(40, 'The name of the role is too long'),
     photo: z.string().refine((photo) => PORTRAITS.some((p) => p.photo === photo), 'Please choose one of the photos'),
   }).refine(({ role, photo }) => isFitting(photo, role), NEEDS_MAN)
 
-  app.post('/api/people', (request, reply) => {
+  app.get<{ Params: { id: string } }>('/api/sessions/:id', (request, reply) => {
+    const choices = collector.choicesFor(request.params.id)
+    return choices ? reply.header('cache-control', 'no-store').send(choices) : refuse(reply, 404, 'This session is closed')
+  })
+  /** Someone goes on in a session that is nobody's. In Claude Code that also changes the role. */
+  app.post<{ Params: { id: string } }>('/api/people/:id/sessions', async (request, reply) => {
+    const { sessionId } = z.object({ sessionId: z.string().min(1) }).parse(request.body)
+    const choice = collector.choicesFor(sessionId)?.returning.find((p) => p.id === request.params.id)
+    if (!choice) return refuse(reply, 409, 'This person can’t go on in this session')
+    if (choice.obstacle) return refuse(reply, 409, choice.obstacle.reason)
+    const found = collector.findSession(sessionId)
+    const person = store.people().find((p) => p.id === choice.id)
+    if (!found || !person) return refuse(reply, 409, 'This person can’t go on in this session')
+    if (!isFitting(person.photo, choice.role)) return refuse(reply, 400, NEEDS_MAN)
+    store.transaction(() => {
+      if (found.tool === 'pi') return void store.giveSession(sessionId, choice.id)
+      if (!store.roles().some((r) => r.name === choice.role)) store.saveRole({ id: randomUUID(), name: choice.role, description: '' })
+      store.setAgentOf(choice.id, found.agent)
+    })
+    if (found.tool === 'claude') changeRole(store, choice.id, choice.role)
+    collector.peopleChanged()
+    await collector.refreshStates()
+    return reply.code(204).send()
+  })
+  app.post('/api/people', async (request, reply) => {
     const { sessionId, ...person } = newPerson.parse(request.body)
     if (store.people().some((p) => p.name.toLowerCase() === person.name.toLowerCase())) return refuse(reply, 409, `There is already someone called ${person.name}`)
     const found = collector.findSession(sessionId)
     if (!found) return refuse(reply, 404, 'This agent is no longer running, or is already in EverTower')
+    const choice = collector.choicesFor(sessionId)?.roles.find((r) => r.name === person.role)
+    if (!choice) return refuse(reply, 400, 'Unknown role')
+    if (choice.obstacle) return refuse(reply, 409, choice.obstacle.reason)
+    if (!store.roles().some((r) => r.name === choice.name)) store.saveRole({ id: randomUUID(), name: choice.name, description: choice.description.slice(0, 500) })
     const added = addPerson(store, found, person)
     collector.peopleChanged()
+    // The role is applied now, not with the next look.
+    await collector.refreshStates()
     return reply.code(201).send(added)
   })
   app.delete<{ Params: { id: string } }>('/api/people/:id', (request, reply) => {
@@ -154,15 +188,19 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
     return reply.code(204).send()
   })
 
-  app.patch<{ Params: { id: string } }>('/api/people/:id', (request, reply) => {
+  app.patch<{ Params: { id: string } }>('/api/people/:id', async (request, reply) => {
     const { id } = request.params
     const person = store.people().find((p) => p.id === id)
     if (!person) return refuse(reply, 404, 'Unknown person')
     const { role, ...patch } = z.object({ name: name.optional(), role: knownRole.optional(), character: z.string().trim().min(1, 'Please describe the character').max(200, 'The character is too long').optional() }).parse(request.body)
     if (role !== undefined) {
       if (!isFitting(person.photo, role)) return refuse(reply, 400, NEEDS_MAN)
-      if (!changeRole(store, id, role)) return refuse(reply, 400, 'This person’s role is in ever-tower.config.json')
+      if (!person.added) return refuse(reply, 400, 'This person’s role is in ever-tower.config.json')
+      const problem = collector.problemOfChange(id, role)
+      if (problem) return reply.code(409).send({ message: problem.reason, obstacle: problem })
+      changeRole(store, id, role)
       collector.peopleChanged()
+      await collector.refreshStates()
     }
     return reply.send(store.updatePerson(id, patch))
   })
@@ -249,7 +287,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), states: collector.states(), running: collector.running(), roles: store.roles(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
+      people: store.people(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

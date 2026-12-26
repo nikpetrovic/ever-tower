@@ -4,7 +4,7 @@ import { isChat } from '../shared/chat.ts'
 import { attachReactions } from '../shared/reactions.ts'
 import { selectItems } from '../shared/select.ts'
 import type { Filters } from '../shared/select.ts'
-import type { Conversation, Item, Person, RunningAgent, TowerState } from '../shared/types.ts'
+import type { Console, Conversation, Item, Person, RunningAgent, TowerState } from '../shared/types.ts'
 import { AgentDialog } from './AgentDialog.tsx'
 import { ChatView } from './ChatView.tsx'
 import { ConversationDialog } from './ConversationDialog.tsx'
@@ -37,6 +37,10 @@ export function App() {
   if (!state) return <p className="starting">Connecting to ever-tower…</p>
   return <Tower state={state} connected={connected} reload={reload} />
 }
+
+/** Its folder is not known here; the dialog asks for it. */
+const sessionOf = ({ repo, tool }: Person, { sessionId, name, status }: Console): RunningAgent =>
+  ({ sessionId: sessionId!, name, project: repo, path: '…', status, ...(tool && { tool }) })
 
 export function Tower({ state, connected, reload }: { state: TowerState; connected: boolean; reload: () => Promise<void> }) {
   const [storedView, setView] = useStored('view', 'List')
@@ -147,9 +151,9 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         </main>
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
         {showsRoles && <RoleDialog roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
-        {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} roles={roles} people={people} onClose={closeAgent} onAdded={reload} />}
+        {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={people} onClose={closeAgent} onAdded={reload} />}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
-        {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} />}
+        {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} />}
       </div>
     </DirectoryContext>
   )

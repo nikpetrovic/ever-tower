@@ -49,6 +49,9 @@ const stopTower = () => new Promise((done) => { tower.removeAllListeners('exit')
 
 test.beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'tower-e2e-'))
+  // Without instructions nobody has a role, and gets no messages.
+  mkdirSync(join(root, '.claude/agents'), { recursive: true })
+  for (const name of ['ever-news-liaison', 'ever-admin-liaison']) writeFileSync(join(root, `.claude/agents/${name}.md`), `---\nname: ${name}\n---\nPass it on.\n`)
   port = await freePort()
   mkdirSync(join(root, 'bin'))
   mkdirSync(join(repo('ever-news'), '.claude/liaison'), { recursive: true })
@@ -478,6 +481,47 @@ test('announces a new agent, and adds it with a name and a photo', async ({ page
   await expect(person).toHaveCount(0)
   await expect(panel).not.toContainText('Which logo do you like?')
   await expect(page.locator('.sidebar .entry', { hasText: 'Project goal' })).toBeVisible()
+})
+
+test('gives an agent in pi a role that really works, and blocks one that doesn’t', async ({ page }) => {
+  await stopTower()
+  const cwd = repo('ever-news')
+  const dir = join(root, '.pi/agent/sessions', piFolderName(cwd))
+  const file = join(dir, '2026-01-02T10-00-00-000Z_m1.jsonl')
+  const linkDir = join(root, 'link')
+  mkdirSync(dir, { recursive: true })
+  mkdirSync(join(root, '.claude/agents'), { recursive: true })
+  writeFileSync(join(root, '.claude/agents/researcher.md'), '---\nname: researcher\ntools: Read, WebSearch\n---\nFind it.\n')
+  appendFileSync(file, `${header('m1', { cwd })}\n${answer('Ready.')}\n`)
+  writeFileSync(join(root, 'config.json'), JSON.stringify({
+    ...piConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: piConfig.repos.map((r) => ({ ...r, path: repo(r.name) })),
+    pi: { dir: join(root, '.pi'), linkDir, people: [{ path: root, person: 'max' }] },
+  }))
+  await startTower()
+  await page.goto(`http://localhost:${port}`)
+  const pi = spawn(process.execPath, ['tests/e2e/fakePi.ts', file, cwd, 'm1', 'Weather'], { env: { ...process.env, EVER_TOWER_PI_DIR: linkDir }, stdio: 'inherit' })
+  try {
+    await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 6000 })
+    const dialog = page.getByRole('dialog', { name: 'Agent details' })
+    const add = dialog.getByRole('button', { name: 'Add to EverTower' })
+    await expect(add).toBeEnabled()
+    await dialog.getByLabel('Role').selectOption('writer')
+    await expect(dialog).toContainText('~/.claude/agents/writer.md')
+    await expect(add).toBeDisabled()
+    await dialog.getByLabel('Role').selectOption('researcher')
+    await dialog.getByLabel('Name').fill('Marina R News')
+    await add.click()
+    const marina = page.locator('.sidebar .entry', { hasText: 'Marina R News' })
+    await expect(marina).toBeVisible()
+    await expect(marina).not.toContainText('Role not active')
+    await marina.click()
+    await expect(page.getByRole('complementary', { name: 'Profile of Marina R News' })).toContainText('pi --session m1')
+    // Without her instructions the role can no longer be shown as real.
+    rmSync(join(root, '.claude/agents/researcher.md'))
+    await expect(marina).toContainText('Role not active', { timeout: 6000 })
+  } finally {
+    pi.kill()
+  }
 })
 
 test('defines a role once and keeps it', async ({ page }) => {

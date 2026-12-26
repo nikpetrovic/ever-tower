@@ -13,15 +13,15 @@ export interface RepoConfig {
   exact?: true
 }
 
-/** Without `agent`, someone gets every session of the project that nobody else does. Null means sessions without an agent. */
+/** Without `agent`, or with null, someone gets the sessions of the project that were started without an agent. */
 export interface Member extends Person { agent?: string | null }
 
 export interface PiConfig {
   dir: string
   /** Where open sessions with the add-on can be reached. */
   linkDir: string
-  /** Who works in which folder. Folders below it don't count. */
-  people: { path: string; person: string }[]
+  /** Who works in which folder. Folders below it don't count. With `sessions`, only those are theirs. */
+  people: { path: string; person: string; sessions?: string[] }[]
 }
 
 export interface Config {
@@ -72,6 +72,12 @@ export function loadConfig(file: string): Config {
     people: people.map((p) => (inPi.includes(p.id) ? { ...p, tool: 'pi' as const } : p)),
     ...(pi && { pi: { dir: toPath(pi.dir), linkDir: toPath(pi.linkDir), people: pi.people.map((p) => ({ ...p, path: toPath(p.path) })) } }),
   }
+}
+
+/** Who a pi session belongs to: the one it was given to, or else the one who has its folder. */
+export function piPersonFor(config: Config, sessionId: string, cwd: string | null): string | null {
+  const people = config.pi?.people ?? []
+  return (people.find((p) => p.sessions?.includes(sessionId)) ?? people.find((p) => !p.sessions && p.path === cwd))?.person ?? null
 }
 
 const WORKTREES = `.claude${sep}worktrees${sep}`

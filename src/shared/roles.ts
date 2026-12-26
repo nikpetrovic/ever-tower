@@ -27,4 +27,7 @@ export const FIRST_ROLE_IDS: string[] = FIRST_ROLES.map((r) => r.id)
 /** EverTower knows these by name: a worker looks different, and a liaison writes the notes in the inbox. */
 export const isFixed = (role: Role): boolean => role.id === 'worker' || role.id === 'liaison'
 
+/** The agent whose instructions belong to a role: "security auditor" is "security-auditor". */
+export const agentNameOf = (role: string): string => role.trim().toLowerCase().replace(/\s+/g, '-')
+
 export const isSameRole = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()

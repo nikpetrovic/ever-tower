@@ -26,9 +26,10 @@ export function UrgentDialog({ draft, feed, busy, error, onDraft, onClose, onSen
   const [ticked, setTicked] = useState(tagged)
   const all = people.map((p) => receiverFor(p, draft, states))
   // There is nothing to interrupt when someone is offline, so only a tag wakes them.
-  const canGet = (r: DraftReceiver) => r.sessions.length > 0 || (r.asleep !== undefined && tagged.has(r.person.id))
+  const canGet = (r: DraftReceiver) => !r.blocked && (r.sessions.length > 0 || (r.asleep !== undefined && tagged.has(r.person.id)))
   const running = all.filter(canGet)
-  const absent = all.filter((r) => !canGet(r))
+  const absent = all.filter((r) => !canGet(r) && !r.blocked)
+  const blocked = all.filter((r) => r.blocked)
   const chosen = running.filter((r) => ticked.has(r.person.id))
   const toggle = (id: string) => setTicked(new Set(ticked.has(id) ? [...ticked].filter((t) => t !== id) : [...ticked, id]))
   const doing = (id: string) => profileOf(id, feed, states.find((s) => s.personId === id)!).now
@@ -51,6 +52,7 @@ export function UrgentDialog({ draft, feed, busy, error, onDraft, onClose, onSen
         ))}
       </ul>
       {absent.length > 0 && <p className="role">Not running: {absent.map((r) => r.person.name).join(', ')}</p>}
+      {blocked.length > 0 && <p className="error">Role not active, so nothing is sent to: {blocked.map((r) => r.person.name).join(', ')}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" onClick={onClose}>Cancel</button>

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -10,6 +10,7 @@ import { createOutbox } from '../../src/server/outbox.ts'
 import { openStore } from '../../src/server/store.ts'
 import type { Person, Role, TowerState } from '../../src/shared/types.ts'
 import { testConfig } from '../config.ts'
+import * as fx from '../fixtures.ts'
 
 const AUDITORS = ['security auditor', 'performance auditor', 'code quality auditor', 'test auditor', 'accessibility auditor']
 
@@ -26,12 +27,21 @@ const start = async () => {
   await collector.refreshStates()
   return store
 }
+/** The session of Emma, started with an agent or without one. */
+const begin = (agent?: string) => {
+  const cwd = join(root, 'book')
+  const dir = join(root, '.claude/projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'b.jsonl'), [...(agent ? [fx.agentSetting(agent, 'b')] : []), fx.userTurn('Hi', { sessionId: 'b', cwd })].map((l) => `${l}\n`).join(''))
+}
 const add = async (role: string, photo = '/faces/emma.jpg') => (await call('POST', '/api/people', { sessionId: 'b', name: 'Emma Book', role, photo })).json<Person>()
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'tower-'))
   config = { ...testConfig, claudeDir: join(root, '.claude'), dataDir: join(root, 'data') }
   mkdirSync(join(root, '.claude/projects'), { recursive: true })
+  mkdirSync(join(root, '.claude/agents'))
+  writeFileSync(join(root, '.claude/agents/writer.md'), fx.agentFile('writer'))
   await start()
 })
 
@@ -50,7 +60,7 @@ describe('roles', () => {
     const { id } = created.json<Role>()
     await call('PATCH', `/api/roles/${id}`, { name: 'editor', description: 'Corrects all texts.' })
     await start()
-    expect((await roles()).at(-1)).toEqual({ id, name: 'editor', description: 'Corrects all texts.' })
+    expect((await roles()).at(-1)).toEqual({ id, name: 'editor', description: 'Corrects all texts.', file: null })
     expect((await call('DELETE', `/api/roles/${id}`)).statusCode).toBe(204)
     expect(await roles()).toHaveLength(10)
   })
@@ -82,18 +92,21 @@ describe('roles', () => {
     expect((await roles())[0]).toMatchObject({ description: 'Builds.' })
     expect((await call('DELETE', '/api/roles/liaison')).statusCode).toBe(400)
   })
-  it('take their people along when renamed, and can’t be deleted while someone has them', async () => {
-    const emma = await add('writer')
-    await call('PATCH', '/api/roles/writer', { name: 'author', description: 'Writes.' })
-    expect((await state()).people.at(-1)).toMatchObject({ id: emma.id, role: 'author' })
+  it('can’t be renamed or deleted while someone has them', async () => {
+    begin('writer')
+    await add('writer')
+    // The name leads to the instructions.
+    expect((await call('PATCH', '/api/roles/writer', { name: 'author', description: 'Writes.' })).statusCode).toBe(409)
+    expect((await call('PATCH', '/api/roles/writer', { name: 'writer', description: 'Writes.' })).statusCode).toBe(200)
     expect((await call('DELETE', '/api/roles/writer')).json()).toMatchObject({ message: expect.stringMatching(/Emma Book/) })
   })
-  it('can be given to someone who was added', async () => {
+  it('can’t be changed for a session in Claude Code, which has the role it was started with', async () => {
+    begin('writer')
     const emma = await add('writer')
-    expect((await call('PATCH', `/api/people/${emma.id}`, { role: 'liaison' })).json()).toMatchObject({ role: 'liaison' })
-    const { conversations } = await state()
-    const members = (id: string) => conversations.find((c) => c.id === id)!.members
-    expect([members('liaisons').includes(emma.id), members('updates').includes(emma.id)]).toEqual([true, false])
+    const refused = await call('PATCH', `/api/people/${emma.id}`, { role: 'liaison' })
+    expect(refused.statusCode).toBe(409)
+    expect(refused.json()).toMatchObject({ obstacle: { reason: expect.stringMatching(/no instructions/) } })
+    expect((await state()).people.at(-1)).toMatchObject({ role: 'writer' })
     expect((await call('PATCH', `/api/people/${emma.id}`, { role: 'worker' })).statusCode).toBe(400)
     expect((await call('PATCH', `/api/people/${emma.id}`, { role: 'pilot' })).statusCode).toBe(400)
     expect((await call('PATCH', '/api/people/news-worker', { role: 'writer' })).statusCode).toBe(400)

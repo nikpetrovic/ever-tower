@@ -40,3 +40,6 @@ export const closing = (text: string, o: Base & { id?: string; stop?: string; si
   line({ ...base(o), ...(o.id && { uuid: o.id }), type: 'assistant', isSidechain: o.sidechain ?? false, ...(o.apiError && { isApiErrorMessage: true }), message: { role: 'assistant', stop_reason: o.stop ?? 'end_turn', content: [{ type: 'text', text }] } })
 export const typedWhileBusy = (prompt: string, o: Base = {}) =>
   line({ ...base(o), type: 'attachment', attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' } } })
+
+/** An agent file, so that the role really has instructions. */
+export const agentFile = (name: string, head = '') => `---\nname: ${name}\n${head}---\nDo it.\n`

@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { profileOf } from '../shared/profile.ts'
 import { isSameRole } from '../shared/roles.ts'
-import type { Item, Person, PersonState, Role } from '../shared/types.ts'
-import { send, sendPhoto } from './api.ts'
+import type { Console, Item, Obstacle, Person, PersonState, Role } from '../shared/types.ts'
+import { Refusal, send, sendPhoto } from './api.ts'
 import { Consoles } from './Consoles.tsx'
 import { MessageText } from './MessageText.tsx'
+import { Command, ObstacleBox, RoleOff } from './Obstacle.tsx'
 import { Face } from './people.tsx'
 import { ResizablePanel } from './ResizablePanel.tsx'
 
@@ -14,18 +15,23 @@ const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }
 interface Props {
   person: Person; roles: Role[]; state: PersonState; items: Item[]
   onClose: () => void; onSaved: () => Promise<void>; onOnlyFrom: (personId: string) => void
+  /** The user says that an open session isn't this person's. */
+  onSomeoneElse: (console: Console) => void
 }
 
 function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[]; onSaved: () => Promise<void> }) {
   const [name, setName] = useState(person.name)
   const [character, setCharacter] = useState(person.character ?? '')
   const [error, setError] = useState<string | null>(null)
+  const [obstacle, setObstacle] = useState<Obstacle | null>(null)
   const run = async (work: () => Promise<void>) => {
     try {
       setError(null)
+      setObstacle(null)
       await work()
       await onSaved()
     } catch (e) {
+      if (e instanceof Refusal && e.obstacle) return setObstacle(e.obstacle)
       setError(e instanceof Error ? e.message : String(e))
     }
   }
@@ -56,6 +62,7 @@ function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[];
           <select id="person-role" value={person.role} onChange={(e) => void run(() => send('PATCH', `/api/people/${person.id}`, { role: e.target.value }))}>
             {roles.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
           </select>
+          {obstacle && <ObstacleBox obstacle={obstacle} />}
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
@@ -63,7 +70,7 @@ function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[];
   )
 }
 
-export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyFrom }: Props) {
+export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyFrom, onSomeoneElse }: Props) {
   const [editing, setEditing] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -80,7 +87,8 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
       <div className="profile-body">
         <Face person={person} size={96} />
         <h1>{person.name}</h1>
-        <p className="role">{person.repo} {person.role}</p>
+        <p className="role">{person.repo} {person.role} {state.roleProblem && <RoleOff />}</p>
+        {state.roleProblem && <><p className="error">{person.name} gets no messages until the role is active.</p><ObstacleBox obstacle={state.roleProblem} /></>}
         {description && <p className="role hint">{description}</p>}
         {person.character && <p className="role hint"><b>Character:</b> {person.character}</p>}
         <h2>Now</h2>
@@ -88,7 +96,14 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
         {state.sessions.length > 0 && (
           <>
             <h2>{state.sessions.length > 1 ? 'Open sessions' : 'Open session'}</h2>
-            {state.consoles ? <Consoles consoles={state.consoles} /> : <ul>{state.sessions.map((s, i) => <li key={i}>{s}</li>)}</ul>}
+            {state.consoles ? <Consoles consoles={state.consoles} onSomeoneElse={onSomeoneElse} /> : <ul>{state.sessions.map((s, i) => <li key={i}>{s}</li>)}</ul>}
+          </>
+        )}
+        {state.restart && (
+          <>
+            <h2>How to start {person.name} again</h2>
+            <p>When the session is closed, run this in a terminal. It keeps the role and the history. Other commands start a new session, which remembers nothing.</p>
+            <Command text={state.restart} />
           </>
         )}
         <div className="profile-actions">
