@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { fitsRole, isManIn, portraitsFor, suggestName } from '../shared/portraits.ts'
-import type { Lost, Obstacle, Person, Returning, RoleFile, RunningAgent, SessionChoices } from '../shared/types.ts'
+import type { Assignment, Lost, Obstacle, Person, Returning, RoleFile, RunningAgent, SessionChoices } from '../shared/types.ts'
 import { addPerson, continueAs } from './api.ts'
+import { AssignmentFields } from './Assignment.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { Modal } from './Modal.tsx'
 import { ObstacleBox } from './Obstacle.tsx'
@@ -54,7 +55,7 @@ function Returns({ person: { name, role, movesFrom }, tool }: { person: Returnin
 /** What a new person gets from the one who can't come back. */
 const TakesOver = ({ from: { name, role } }: { from: Lost }) => (
   <dl className="facts moves">
-    <dt>Comes along</dt><dd>The role {role}, the project, the character, and a place in the conversations from now on.</dd>
+    <dt>Comes along</dt><dd>The role {role}, the assignment, the project, the character, and a place in the conversations from now on.</dd>
     <dt>Stays behind</dt><dd>Earlier messages stay {name}’s. The new person hasn’t read them, and is marked as Reincarnated.</dd>
   </dl>
 )
@@ -68,6 +69,7 @@ export function AgentDialog({ agent: first, people, usedPhotos, onClose, onAdded
   const [photo, setPhoto] = useState<string | null>(null)
   const [typedName, setTypedName] = useState<string | null>(null)
   const [seen, setSeen] = useState<Record<string, RoleFile>>({})
+  const [typedAssignment, setAssignment] = useState<Assignment | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
 
@@ -86,6 +88,10 @@ export function AgentDialog({ agent: first, people, usedPhotos, onClose, onAdded
   const photos = [...(before ? [{ photo: before.photo, label: before.name }] : []), ...free.map((p) => ({ photo: p.photo, label: p.firstName }))]
   const isUpload = photo !== null && free.length === 0
   const chosenPhoto = isUpload || photos.some((p) => p.photo === photo) ? photo : before?.isTheirs ? before.photo : free[0]?.photo ?? null
+  const comesBack = before && (before.isTheirs || chosenPhoto === before.photo) ? before : undefined
+  const { topic, text } = typedAssignment ?? comesBack?.assignment ?? { topic: '', text: '' }
+  // Whoever comes back would silently keep an assignment that was emptied here.
+  const assignment = topic.trim() || text.trim() || comesBack?.assignment ? { topic, text } : undefined
   const portrait = free.find((p) => p.photo === chosenPhoto)
   const name = typedName ?? (portrait ? suggestName(portrait, role, agent.project) : before?.photo === chosenPhoto ? before?.name ?? '' : '')
   const chosen = choices?.roles.find((r) => r.name === role)
@@ -104,7 +110,7 @@ export function AgentDialog({ agent: first, people, usedPhotos, onClose, onAdded
     setAdding(true)
     setError(null)
     try {
-      await (returning ? continueAs(returning.id, agent.sessionId, current && file?.print) : addPerson({ sessionId: agent.sessionId, name, photo: chosenPhoto!, ...(lost ? { succeeds: lost.id, ...(isMan !== null && { isMan }) } : { role }), ...(file && { print: file.print }) }))
+      await (returning ? continueAs(returning.id, agent.sessionId, current && file?.print) : addPerson({ sessionId: agent.sessionId, name, photo: chosenPhoto!, ...(lost ? { succeeds: lost.id, ...(isMan !== null && { isMan }) } : { role, ...(assignment && { assignment }) }), ...(file && { print: file.print }) }))
       onClose()
       await onAdded()
     } catch (e) {
@@ -118,6 +124,7 @@ export function AgentDialog({ agent: first, people, usedPhotos, onClose, onAdded
         <h1>Agent details</h1>
         <Facts agent={agent} isClosed={isClosed} />
         {choices?.owner && <p className="role hint">EverTower counts this session as {choices.owner}’s.</p>}
+        {choices?.owner && !obstacle && <p className="role hint">If it is someone new, add them here. {choices.owner} keeps the other sessions.</p>}
         {choices && choices.returning.length + choices.successors.length > 0 && (
           <>
             <label htmlFor="agent-who">Who is it?</label>
@@ -161,10 +168,11 @@ export function AgentDialog({ agent: first, people, usedPhotos, onClose, onAdded
             {before && <p className="role hint">{before.photo === chosenPhoto ? `${before.name} comes back, with all earlier messages.` : before.isTheirs ? `This was ${before.name}’s session, so the earlier messages come back too.` : `The first photo is ${before.name}’s, who was removed. Choose it only if this is ${before.name} again.`}</p>}
             <label htmlFor="agent-name">Name</label>
             <input id="agent-name" type="text" value={name} maxLength={80} onChange={(e) => setTypedName(e.target.value)} />
+            {!lost && <AssignmentFields value={{ topic, text }} isOptional onChange={setAssignment} />}
           </>
         )}
         {isClosed && !error && <p className="error" role="alert">This session is closed.{obstacle ? ' This window continues when it is open again.' : ' Open it again to add it.'}</p>}
-        {!isClosed && !obstacle && <p className="role hint">{choices ? 'EverTower reads its messages only after you add it.' : 'Checking what this session can do…'}</p>}
+        {!isClosed && !obstacle && <p className="role hint">{choices ? !choices.owner && 'EverTower reads its messages only after you add it.' : 'Checking what this session can do…'}</p>}
         {(error ?? loadError) && <p className="error" role="alert">{error ?? loadError}</p>}
         <div className="actions">
           <button type="button" onClick={onClose}>Not now</button>

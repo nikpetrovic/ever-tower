@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { jobOf } from '../shared/profile.ts'
 import type { KeyboardEvent, RefObject } from 'react'
 import { findTag, insertTag, matchPeople } from '../shared/tags.ts'
 import type { TypedTag } from '../shared/tags.ts'
@@ -17,7 +18,7 @@ export function TagBox({ box, text, people, onChange, onEnter, placeholder, offe
   const caret = useRef<number | null>(null)
   // A name that is already complete needs no more help.
   const offers: Offer[] = tag ? [
-    ...matchPeople(people, tag.query).map((p) => ({ name: p.name, about: `${p.repo} ${p.role}`, person: p })),
+    ...matchPeople(people, tag.query).map((p) => ({ name: p.name, about: jobOf(p), person: p })),
     // Last, so that Enter after "@" never chooses everyone by accident.
     ...(offersAll && 'all'.startsWith(tag.query.toLowerCase()) ? [{ name: 'all', about: 'Everyone running, and everyone has to reply' }] : []),
   ] : []

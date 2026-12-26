@@ -643,6 +643,42 @@ test('someone whose history is gone gets a successor, who is clearly someone els
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'reincarnated.png') })
 })
 
+test('two people with the same role each have their own topic and messages', async ({ page }) => {
+  const cwd = repo('ever-news')
+  writeFileSync(join(root, '.claude/agents/researcher.md'), '---\nname: researcher\n---\nFind it.\n')
+  const open = (id: string, text: string) => append('ever-news', id, fx.agentSetting('researcher', id), fx.closing(text, { sessionId: id, cwd, id: `${id}c` }))
+  open('a1', 'About the weather.')
+  setAgents(agentNamed('ever-news', 'a1', 'Weather', 'idle'))
+  await page.goto(`http://localhost:${port}`)
+  const dialog = page.getByRole('dialog', { name: 'Agent details' })
+  const entry = (name: string) => page.locator('.sidebar .entry', { hasText: name })
+  const add = async (photo: string, name: string, topic: string) => {
+    await dialog.getByLabel('Role').selectOption('researcher')
+    await dialog.getByRole('radio', { name: photo }).check()
+    await dialog.getByLabel('Name').fill(name)
+    await dialog.getByLabel('Topic').fill(topic)
+    await dialog.getByLabel('Assignment').fill(`Research: ${topic}`)
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `add-${photo}.png`) })
+    await dialog.getByRole('button', { name: 'Add to EverTower' }).click()
+    await expect(entry(name)).toContainText(`ever-news researcher · ${topic}`)
+  }
+  await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 6000 })
+  await add('Emma', 'Marina R News', 'Weather API')
+
+  open('a2', 'About stocks.')
+  setAgents(agentNamed('ever-news', 'a1', 'Weather', 'idle'), agentNamed('ever-news', 'a2', 'Stocks', 'idle'))
+  await entry('Marina R News').click()
+  const profile = page.getByRole('complementary', { name: 'Profile of Marina R News' })
+  await profile.getByRole('listitem').filter({ hasText: 'Stocks' }).getByRole('button', { name: 'This is someone else…' }).click({ timeout: 8000 })
+  await add('Clara', 'Clara R News', 'Stock markets')
+  const main = page.locator('main')
+  await expect(main.locator('article', { hasText: 'About the weather.' }).first()).toContainText('Marina R News')
+  await expect(main.locator('article', { hasText: 'About stocks.' }).first()).toContainText('Clara R News')
+  if (!(await profile.isVisible())) await entry('Marina R News').click()
+  await expect(profile).toContainText('Research: Weather API')
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'assignment.png') })
+})
+
 test('defines a role once and keeps it', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   await page.getByRole('button', { name: 'Roles' }).click()

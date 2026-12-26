@@ -31,6 +31,8 @@ const IMAGES = {
 interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
+/** Longer ones would hide the message they come with. */
+const assignment = z.object({ topic: z.string().trim().max(60, 'The topic is too long').regex(/^[^\r\n]*$/, 'The topic has to be one line'), text: z.string().trim().max(4000, 'The assignment is too long') })
 const refuse = (reply: FastifyReply, status: number, message: string) => reply.code(status).send({ message })
 
 /** Only pages served by ever-tower itself may talk to it, so other websites can't read the messages. */
@@ -158,7 +160,7 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
     role: z.string().trim().min(1).max(40, 'The name of the role is too long'),
     photo: z.string().refine((photo) => PORTRAITS.some((p) => p.photo === photo) || (UPLOADED.test(photo) && existsSync(join(photosDir, basename(photo)))), 'Please choose one of the photos'),
   })
-  const newPerson = someone.refine(({ role, photo }) => isFitting(photo, role), NEEDS_MAN)
+  const newPerson = someone.extend({ assignment: assignment.optional() }).refine(({ role, photo }) => isFitting(photo, role), NEEDS_MAN)
   const newSuccessor = someone.omit({ role: true }).extend({ /** Someone who is lost. */ succeeds: z.string(), /** Only needed when no photo tells. */ isMan: z.boolean().optional() })
   /** Someone who comes back may have their own name. */
   const isKnownName = (name: string, comingBack?: string) => [...store.people(), ...store.removedNames()].some((p) => p.id !== comingBack && p.name.toLowerCase() === name.toLowerCase())
@@ -258,7 +260,7 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
     const { id } = request.params
     const person = store.people().find((p) => p.id === id && isCurrent(p))
     if (!person) return refuse(reply, 404, 'Unknown person')
-    const { role, ...patch } = z.object({ name: name.optional(), role: knownRole.optional(), character: z.string().trim().min(1, 'Please describe the character').max(200, 'The character is too long').optional() }).parse(request.body)
+    const { role, assignment: assigned, ...patch } = z.object({ assignment: assignment.optional(), name: name.optional(), role: knownRole.optional(), character: z.string().trim().min(1, 'Please describe the character').max(200, 'The character is too long').optional() }).parse(request.body)
     if (role !== undefined) {
       if (!isFitting(person.photo, role)) return refuse(reply, 400, NEEDS_MAN)
       if (!person.added) return refuse(reply, 400, 'This person’s role is in ever-tower.config.json')
@@ -268,6 +270,7 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
       collector.peopleChanged()
       await collector.refreshStates()
     }
+    if (assigned) store.setAssignment(id, assigned)
     return reply.send(store.updatePerson(id, patch))
   })
 

@@ -169,6 +169,14 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     const id = open.inPi.some((s) => s.sessionId === sessionId) ? pi?.people.find((p) => p.sessions?.includes(sessionId))?.person : joiner.personForSession(sessionId)
     return store.people().find((p) => p.id === id) ?? null
   }
+  /** Counted as someone's only because of its agent, while they can go on in another one: the user may say that it is someone new. Not once the user has written to them there, which would part questions from answers. */
+  const isFree = (sessionId: string): boolean => {
+    const owner = ownerOf(sessionId)
+    if (!owner) return true
+    if (open.inPi.some((s) => s.sessionId === sessionId) || store.config().owners?.[sessionId] !== undefined) return false
+    const names = open.agents.filter((s) => s.sessionId === sessionId).map((s) => s.name)
+    return !store.hasMessage(sessionId, owner.id, names) && joiner.sessionsOf(owner.id).some((s) => s.session !== sessionId && s.tool === homeOf(owner) && hasHistory(s.tool, s.session, s.path))
+  }
   const homeOf = (p: Person): Tool => p.tool ?? 'claude'
   const claudeSessionsOf = (p: Person) => open.agents.filter((s) => s.status !== 'offline' && joiner.personForSession(s.sessionId) === p.id)
   /** In both tools: an older session may still be open, or open again. */
@@ -341,10 +349,10 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       collector.tick()
       showStates()
     },
-    /** What is needed to add a running agent, unless it is someone's already. */
+    /** What is needed to add a running agent, unless it is someone's for good. */
     findSession(sessionId: string): Found | null {
       const found = openSession(sessionId)
-      return found && !ownerOf(sessionId) ? { sessionId, path: found.agent.path, agent: found.startedWith ?? null, tool: found.agent.tool ?? 'claude' } : null
+      return found && isFree(sessionId) ? { sessionId, path: found.agent.path, agent: found.startedWith ?? null, tool: found.agent.tool ?? 'claude' } : null
     },
     /** Who an open session could be. Only now its transcript is opened, to see which agent it was started with. */
     choicesFor(sessionId: string): SessionChoices | null {
@@ -357,10 +365,10 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       const worksThere = (p: Person) => p.repo === project || pi?.people.some((x) => x.person === p.id && x.path === found.agent.path)
       const possible = ownerOf(sessionId) ? [] : people.filter(worksThere)
       const returning = possible.filter((p) => !p.lost).map((p) => ({ person: p, open: openSessionsOf(p)[0] ?? null }))
-      const choices = roles.choicesFor(found, ownerOf(sessionId), returning, possible.filter((p) => p.lost))
+      const choices = roles.choicesFor(found, ownerOf(sessionId), returning, possible.filter((p) => p.lost), isFree(sessionId))
       const free = collector.findSession(sessionId)
       const before = free && removedBefore(store, free)
-      return { ...choices, ...(before && { before: { name: before.name, photo: before.photo, isTheirs: store.config().owners?.[sessionId] !== undefined } }) }
+      return { ...choices, ...(before && { before: { name: before.name, photo: before.photo, isTheirs: store.config().owners?.[sessionId] !== undefined, assignment: store.assignmentOf(before.id) } }) }
     },
     /** Everything someone has worked in so far. */
     sessionsOf: (personId: string): OwnedSession[] => joiner.sessionsOf(personId),
@@ -371,10 +379,10 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       return new Date(Math.max(...[began, ...last].map((at) => Date.parse(at)))).toISOString()
     },
     /** The sessions of whoever has the agent of this one now. They stay theirs when someone else gets the same agent. */
-    sessionsWithAgent: ({ tool, path, agent }: Found): OwnedSession[] => {
+    sessionsWithAgent: ({ sessionId, tool, path, agent }: Found): OwnedSession[] => {
       const repo = tool === 'claude' ? repoForPath(store.config(), path) : null
       const holder = repo && memberFor(store.config(), repo, agent)
-      return holder ? joiner.sessionsOf(holder.id) : []
+      return holder ? joiner.sessionsOf(holder.id).filter((s) => s.session !== sessionId) : []
     },
     /** Why someone can't get this role now. */
     problemOfChange(personId: string, role: string): Obstacle | null {

@@ -1,5 +1,5 @@
 import { shorten } from './short.ts'
-import type { Item, PersonState, Status } from './types.ts'
+import type { Item, Person, PersonState, Status } from './types.ts'
 
 export const STATUS_TEXT: Record<Status, string> = { working: 'Working', waiting: 'Waiting for you', standby: 'Waiting', idle: 'Idle', offline: 'Offline' }
 
@@ -28,3 +28,6 @@ export function profileOf(personId: string, items: Item[], state: PersonState, t
     earlier: history.filter((i) => i !== latest).map((i) => ({ at: i.at, text: describeItem(i) })),
   }
 }
+
+/** What someone does, with the topic that tells people with the same role apart. */
+export const jobOf = ({ repo, role, assignment }: Pick<Person, 'repo' | 'role' | 'assignment'>): string => `${repo} ${role}${assignment?.topic ? ` · ${assignment.topic}` : ''}`

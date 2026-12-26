@@ -19,7 +19,7 @@ export function findTag(text: string, caret: number): TypedTag | null {
 /** People with a word in their name, repo or role that begins like the query. */
 export function matchPeople(people: Person[], query: string): Person[] {
   const wanted = query.toLowerCase()
-  return people.filter((p) => [p.name, p.repo.replaceAll('-', ' '), p.role].some((words) => ` ${words.toLowerCase()}`.includes(` ${wanted}`)))
+  return people.filter((p) => [p.name, p.repo.replaceAll('-', ' '), p.role, p.assignment?.topic ?? ''].some((words) => ` ${words.toLowerCase()}`.includes(` ${wanted}`)))
 }
 
 export function insertTag(text: string, tag: TypedTag, name: string): { text: string; caret: number } {
