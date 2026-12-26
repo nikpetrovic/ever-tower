@@ -37,7 +37,17 @@ small { display: block; color: var(--soft); font-size: 13px; line-height: 1.3; }
 /* Sidebar */
 .sidebar { flex: none; width: 236px; padding: 16px 10px; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); }
 .sidebar .logo { padding-bottom: 18px; }
-.sidebar h2 { margin: 22px 8px 6px; font-size: 14px; font-weight: 600; color: var(--soft); }
+.sidebar section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--strong-line); }
+.sidebar h2 { margin: 0 10px 6px; font-size: 14px; font-weight: 700; color: var(--ink); }
+.sidebar .error { margin: 6px 10px; }
+.closable { position: relative; }
+.closable .entry { padding-right: 38px; }
+.close-entry { position: absolute; top: 5px; right: 4px; width: 28px; height: 28px; border-radius: 6px; color: var(--soft); font-size: 18px; line-height: 1; text-align: center; }
+.close-entry:hover { background: #fff; color: var(--ink); }
+.members { display: flex; flex: none; }
+.members .face + .face { margin-left: -10px; }
+.entry.new { color: var(--link); }
+.quiet-entry { color: var(--soft); font-size: 14px; }
 .entry { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border-radius: 6px; overflow-wrap: anywhere; }
 .entry:hover { background: #e2eaf0; }
 .entry[aria-current] { background: var(--chosen); font-weight: 600; }

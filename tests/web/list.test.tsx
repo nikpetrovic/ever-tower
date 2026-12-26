@@ -159,14 +159,15 @@ describe('list', () => {
     expect(JSON.parse(String(init.body))).toEqual({ name: 'Robin L Admin and Sam W News', members: ['admin-liaison', 'news-worker'], updates: 'none' })
     expect(screen.queryByRole('dialog')).toBeNull()
   })
-  it('renames and deletes a conversation, but not Everything', async () => {
+  it('renames a ready-made group, but can’t delete it', async () => {
     const fetch = vi.fn(async () => new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetch)
     show()
     expect(screen.queryByRole('button', { name: 'Edit conversation' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Liaisons' }))
     await userEvent.click(screen.getByRole('button', { name: 'Edit conversation' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
-    expect(fetch).toHaveBeenCalledWith('/api/conversations/liaisons', expect.objectContaining({ method: 'DELETE' }))
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(fetch).toHaveBeenCalledWith('/api/conversations/liaisons', expect.objectContaining({ method: 'PATCH' }))
   })
 })

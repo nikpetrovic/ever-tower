@@ -119,6 +119,27 @@ describe('server', () => {
     expect((await call('POST', '/api/conversations', { name: '  ', members: ['admin-worker', 'news-worker'], updates: 'none' })).statusCode).toBe(400)
     expect((await call('PATCH', '/api/conversations/nope', { name: 'x' })).statusCode).toBe(404)
   })
+  it('closes a conversation and opens it again', async () => {
+    const { id } = (await call('POST', '/api/conversations', { name: 'Mine', members: ['admin-worker'], updates: 'none' })).json<{ id: string }>()
+    const isClosed = async () => (await state()).conversations.find((c) => c.id === id)?.closed ?? false
+    expect(await isClosed()).toBe(false)
+    expect((await call('PATCH', `/api/conversations/${id}`, { closed: true })).json()).toMatchObject({ id, name: 'Mine', closed: true })
+    expect(await isClosed()).toBe(true)
+    await call('PATCH', `/api/conversations/${id}`, { name: 'Ours' })
+    expect(await isClosed()).toBe(true)
+    await call('PATCH', `/api/conversations/${id}`, { closed: false })
+    expect(await isClosed()).toBe(false)
+    expect((await call('PATCH', `/api/conversations/${id}`, {})).statusCode).toBe(400)
+  })
+  it('never closes or deletes Everything, a team or a ready-made group', async () => {
+    const before = (await state()).conversations
+    expect(before.map((c) => c.id)).toEqual(expect.arrayContaining(['everything', 'liaisons', 'updates', 'team-ever-news']))
+    for (const { id } of before) {
+      expect((await call('PATCH', `/api/conversations/${id}`, { closed: true })).statusCode).toBe(400)
+      expect((await call('DELETE', `/api/conversations/${id}`)).statusCode).toBe(400)
+    }
+    expect((await state()).conversations).toEqual(before)
+  })
   it('will not delete or rename Everything', async () => {
     expect((await call('DELETE', '/api/conversations/everything')).statusCode).toBe(400)
     expect((await call('PATCH', '/api/conversations/everything', { name: 'x' })).statusCode).toBe(400)

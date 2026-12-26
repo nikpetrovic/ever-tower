@@ -18,6 +18,7 @@ import { MessageList } from './MessageList.tsx'
 import { DirectoryContext, PersonButton } from './people.tsx'
 import { Profile } from './Profile.tsx'
 import { RoleDialog } from './RoleDialog.tsx'
+import { send } from './api.ts'
 import { Sidebar } from './Sidebar.tsx'
 import { ToYouPanel } from './ToYouPanel.tsx'
 import { useNewAgents } from './useNewAgents.ts'
@@ -56,7 +57,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [target, setTarget] = useState<string | null>(null)
   const [profileId, setProfileId] = useState<string | null>(null)
 
-  const { people, states, yourPhoto, conversations, warnings, running, roles } = state
+  const { people, states, yourPhoto, warnings, running, roles } = state
+  const conversations = useMemo(() => state.conversations.filter((c) => !c.closed), [state.conversations])
   const items = useMemo(() => attachReactions(state.items), [state.items])
   const [showsRoles, setShowsRoles] = useState(false)
   const closeRoles = useCallback(() => setShowsRoles(false), [])
@@ -96,7 +98,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const toYouItems = useMemo(() => forYou.filter((i) => !i.outgoing), [forYou])
   const onScreen = useMemo(() => (chat ? chatItems.filter((i) => !i.outgoing) : showsPanel ? toYouItems : []), [chat, chatItems, showsPanel, toYouItems])
   const countUnread = useUnread(toYouItems, onScreen)
-  const unread = Object.fromEntries(conversations.flatMap((c) => (c.id === EVERYTHING ? [[c.id, countUnread(toYouItems)]] : isChat(c) ? [[c.id, countUnread(toYouItems.filter((i) => i.chat === c.id))]] : [])))
+  const unread = Object.fromEntries(state.conversations.flatMap((c) => (c.id === EVERYTHING ? [[c.id, countUnread(toYouItems)]] : isChat(c) ? [[c.id, countUnread(toYouItems.filter((i) => i.chat === c.id))]] : [])))
 
   const toggleKind = (kind: Item['kind']) => setTurnedOff(KINDS.map((k) => k.kind).filter((k) => kinds.has(k) === (k === kind)).join(' '))
   const showOnlyFrom = (id: string) => {
@@ -117,6 +119,12 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     await reload()
     if (createdId) setCurrentId(createdId)
   }
+  const setClosed = async ({ id }: Conversation, closed: boolean) => {
+    await send('PATCH', `/api/conversations/${id}`, { closed })
+    await reload()
+    if (!closed) setCurrentId(id)
+    else if (id === conversation.id) setCurrentId(EVERYTHING)
+  }
   const inWindows = view === 'Windows'
   const profile = people.find((p) => p.id === profileId)
   const newConversation = () => setDialog({ editing: null })
@@ -124,7 +132,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={conversations} unread={unread} people={people} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} />}
+        {!inWindows && <Sidebar conversations={state.conversations} unread={unread} people={people} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}
