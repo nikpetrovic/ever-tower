@@ -6,6 +6,7 @@ import { addPerson, continueAs } from './api.ts'
 import { StatusTag } from './Consoles.tsx'
 import { Modal } from './Modal.tsx'
 import { ObstacleBox } from './Obstacle.tsx'
+import { toolsText } from './RoleChange.tsx'
 import { useChoices } from './useChoices.ts'
 
 const SOMEONE_NEW = ''
@@ -56,7 +57,7 @@ export function AgentDialog({ agent: first, people, onClose, onAdded }: Props) {
     setAdding(true)
     setError(null)
     try {
-      await (returning ? continueAs(returning.id, agent.sessionId) : addPerson({ sessionId: agent.sessionId, name, role, photo: portrait.photo }))
+      await (returning ? continueAs(returning.id, agent.sessionId) : addPerson({ sessionId: agent.sessionId, name, role, photo: portrait.photo, ...(chosen?.file && { print: chosen.file.print }) }))
       onClose()
       await onAdded()
     } catch (e) {
@@ -92,6 +93,7 @@ export function AgentDialog({ agent: first, people, onClose, onAdded }: Props) {
               <p className="role hint">{chosen?.description}{role === FIRST_CHOICE && ' A standard agent that follows the rules of its project.'}</p>
             </>
           )}
+        {!returning && chosen?.file && <p className="role hint">Instructions: <code>{chosen.file.path}</code><br />May use: {toolsText(chosen.file.tools)}</p>}
         {obstacle && <ObstacleBox obstacle={obstacle} />}
         {!returning && !obstacle && (
           <>

@@ -8,6 +8,7 @@ import { Consoles } from './Consoles.tsx'
 import { MessageText } from './MessageText.tsx'
 import { Command, ObstacleBox, RoleOff } from './Obstacle.tsx'
 import { Face } from './people.tsx'
+import { RoleChange } from './RoleChange.tsx'
 import { ResizablePanel } from './ResizablePanel.tsx'
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
@@ -89,6 +90,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
         <h1>{person.name}</h1>
         <p className="role">{person.repo} {person.role} {state.roleProblem && <RoleOff />}</p>
         {state.roleProblem && <><p className="error">{person.name} gets no messages until the role is active.</p><ObstacleBox obstacle={state.roleProblem} /></>}
+        {state.roleUpdate && <RoleChange person={person} update={state.roleUpdate} onSaved={onSaved} />}
         {description && <p className="role hint">{description}</p>}
         {person.character && <p className="role hint"><b>Character:</b> {person.character}</p>}
         <h2>Now</h2>

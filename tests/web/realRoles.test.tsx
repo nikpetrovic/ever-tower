@@ -115,6 +115,36 @@ describe('someone whose role isn’t active', () => {
   })
 })
 
+describe('a changed role file', () => {
+  const update = { print: 'v2', isFirst: false, path: '/me/researcher.md', pathBefore: '/me/researcher.md', tools: ['Read', 'Write'], toolsBefore: ['Read', 'Grep'], lines: [{ added: false, text: 'Find it.' }, { added: true, text: 'Write it.' }], obstacle: null }
+  const withUpdate = (o: object = {}) => ({ people: [...testConfig.people, marina], states: [...others, working, { ...off, roleProblem: undefined, roleUpdate: { ...update, ...o } }] })
+  const profile = () => within(screen.getByRole('complementary', { name: 'Profile of Marina R News' }))
+  it('is shown with what changed, and used only after a click', async () => {
+    show(withUpdate())
+    await click(/^Marina R News.*Role file changed/)
+    expect(profile().getByText(/may now also use: Write/i)).toBeTruthy()
+    expect(profile().getByText(/may no longer use: Grep/i)).toBeTruthy()
+    expect(profile().getByText('Write it.').tagName).toBe('INS')
+    expect(profile().getByText('Find it.').tagName).toBe('DEL')
+    expect(posted()).toEqual([])
+    await userEvent.click(profile().getByRole('button', { name: 'Use the new version' }))
+    expect(posted()).toEqual([['/api/people/m/role-version', { print: 'v2' }]])
+    expect(reload).toHaveBeenCalled()
+  })
+  it('warns when the limits are gone or the file is another one', async () => {
+    show(withUpdate({ tools: null, path: '/x/ever-news/researcher.md' }))
+    await click(/^Marina R News/)
+    expect(profile().getByText(/may now use every tool/i)).toBeTruthy()
+    expect(profile().getByText('/x/ever-news/researcher.md')).toBeTruthy()
+  })
+  it('can’t be used when it wouldn’t work', async () => {
+    show(withUpdate({ obstacle: { reason: 'It needs Task.', ways: [] } }))
+    await click(/^Marina R News/)
+    expect(profile().getByText('It needs Task.')).toBeTruthy()
+    expect(profile().getByRole<HTMLButtonElement>('button', { name: 'Use the new version' }).disabled).toBe(true)
+  })
+})
+
 it('a session counted as someone else’s can be corrected from the profile', async () => {
   answer = choicesFor({ ...session, sessionId: 'nw' }, { worker: { reason: 'This session is Sam W News’s.', ways: [] } }, { owner: 'Sam W News' })
   show({ states: [...others, working] })

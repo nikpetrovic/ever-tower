@@ -40,7 +40,7 @@ function agentsFor(role: string, { project, liaisonAgent }: Pick<SessionFacts, '
   return isSameRole(role, 'liaison') ? [...(liaisonAgent ? [liaisonAgent] : []), `${project}-liaison`, 'liaison'] : [agentNameOf(role)]
 }
 
-const fileFor = (role: string, session: SessionFacts, files: AgentFile[]) =>
+export const fileFor = (role: string, session: SessionFacts, files: AgentFile[]) =>
   agentsFor(role, session).flatMap((name) => files.find((f) => isSameName(f.name, name)) ?? [])[0]
 
 const fresh = (path: string, command: string): Way => ({ title: 'Start a separate session, without this one’s history', steps: [{ text: 'Run this in a new terminal window. It then appears as a new agent.', command: inFolder(path, command) }] })
@@ -53,6 +53,12 @@ function noInstructions(role: string, session: SessionFacts): Obstacle {
   }
 }
 
+/** In Claude Code too: it skips a setting it doesn't know, and the agent then has every tool. */
+const unclearLimits = (role: string, { path, unclear }: AgentFile): Obstacle => ({
+  reason: `EverTower can’t tell for sure what a ${role} may do, because of how its file is written.`,
+  ways: [{ title: 'Correct the file', steps: [{ text: `In ${path}, ${unclear}` }, { text: 'Write limits like this: “tools: Read, Grep”.' }] }],
+})
+
 function checkClaude(role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null {
   const { startedWith, path, sessionId } = session
   if (startedWith === undefined) {
@@ -62,6 +68,7 @@ function checkClaude(role: string, session: SessionFacts, files: AgentFile[]): O
   // Without the file, Claude Code continues such a session as a standard agent, without any limits.
   const file = fileFor(role, session, files)
   if (!file) return noInstructions(role, session)
+  if (file.unclear) return unclearLimits(role, file)
   if (startedWith !== null && isSameName(file.name, startedWith)) return null
   const restart: Way = {
     title: 'Restart it, and keep its history',
@@ -79,6 +86,7 @@ function checkPi(role: string, session: SessionFacts, files: AgentFile[]): Obsta
   if (isWorker(role)) return null
   const file = fileFor(role, session, files)
   if (!file) return noInstructions(role, session)
+  if (file.unclear) return unclearLimits(role, file)
   if (!session.pi?.takesRoles) {
     return {
       reason: 'The EverTower add-on in this pi session is too old to apply a role.',

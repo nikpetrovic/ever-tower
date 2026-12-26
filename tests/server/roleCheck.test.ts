@@ -41,6 +41,13 @@ describe('a role in Claude Code', () => {
     expect(checkRole('liaison', claude('boss', { liaisonAgent: 'boss' }), [file({ name: 'boss' })])).toBeNull()
     expect(commands(checkRole('liaison', claude(null), [file({ name: 'news-liaison' })]))[0]).toContain('--agent news-liaison')
   })
+  it('is blocked when its limits can’t be understood, also in a session that has it', () => {
+    const problem = checkRole('researcher', claude('researcher'), [file({ unclear: 'Line 3: odd.' })])
+    expect(problem!.reason).toMatch(/can’t tell/)
+    expect(problem!.ways[0]!.steps[0]!.text).toContain('/p/researcher.md')
+    expect(problem!.ways[0]!.steps[0]!.text).toContain('Line 3: odd.')
+    expect(checkRole('researcher', pi(), [file({ unclear: 'Line 3: odd.' })])).toEqual(problem)
+  })
   it('never puts a strange session id into a command', () => {
     expect(commands(checkRole('liaison', claude(null, { project: 'My $(x)' }), [file({ name: 'My $(x)-liaison' })]))[0]).toMatch(/--agent 'My \$\(x\)-liaison'$/)
     expect(commands(checkRole('researcher', claude(null, { sessionId: 'x; rm' }), [file()]))).toHaveLength(1)

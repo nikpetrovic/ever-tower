@@ -1,3 +1,4 @@
+import type { ChangedLine } from './diff.ts'
 /** "waiting" needs the user in its console. "standby" has stopped until someone writes to it, as a liaison does between messages. */
 export type Status = 'working' | 'waiting' | 'standby' | 'idle' | 'offline'
 
@@ -26,6 +27,20 @@ export interface Role {
 
 /** Why something can't be done, and what the user can do instead. */
 export interface Obstacle { reason: string; ways: Way[] }
+/** The file of a role says something else than what the user approved. */
+export interface RoleUpdate {
+  print: string
+  /** Nothing was approved before. */
+  isFirst: boolean
+  path: string
+  pathBefore: string | null
+  /** Null for every tool. */
+  tools: string[] | null
+  toolsBefore: string[] | null
+  lines: ChangedLine[]
+  /** Why the new version wouldn't work. */
+  obstacle: Obstacle | null
+}
 export interface Way { title: string; steps: { text: string; command?: string }[] }
 
 /** Everything needed to decide who an open session is. */
@@ -33,7 +48,7 @@ export interface SessionChoices {
   agent: RunningAgent
   /** Set when the session can't be added, because it is someone's already. */
   owner: string | null
-  roles: { name: string; description: string; obstacle: Obstacle | null }[]
+  roles: { name: string; description: string; obstacle: Obstacle | null; /** Where its instructions are, and what it may use: null for every tool. */ file?: { path: string; tools: string[] | null; /** Which version this is. */ print: string } }[]
   /** People whose session is closed and who can go on in this one. In Claude Code they get the role it was started with. */
   returning: { id: string; name: string; role: string; obstacle: Obstacle | null }[]
 }
@@ -135,6 +150,8 @@ export interface PersonState {
   asleep?: Asleep
   /** Set when the role isn't real in an open session. Nothing is sent to them then. */
   roleProblem?: Obstacle
+  /** Only in pi, where EverTower applies the role: a version the user hasn't approved. The old one stays until then. */
+  roleUpdate?: RoleUpdate
   /** The command that continues their last session. */
   restart?: string
 }

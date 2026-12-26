@@ -362,3 +362,18 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .command code { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; background: #1b2f4214; font-family: var(--console-font); font-size: 13px; overflow-wrap: anywhere; }
 .status.role-off { background: #f6d5d1; color: #8c1f15; }
 .status.role-off::before { background: #a3261b; }
+
+/* A changed role file */
+.status.role-changed { background: #fbe3bd; color: #7a4100; }
+.status.role-changed::before { background: #e07b00; }
+.role-change { margin: 14px 0; padding: 2px 16px 14px; border-left: 4px solid #e07b00; border-radius: 6px; background: #fdf3e3; }
+.role-change h2 { margin-top: 12px; }
+.role-change p { margin-top: 6px; overflow-wrap: anywhere; }
+.role-change pre { max-height: 300px; margin: 10px 0; overflow: auto; font-family: var(--console-font); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.role-change ins, .role-change del { display: block; padding: 1px 6px; text-decoration: none; }
+.role-change ins { background: #cdebd3; }
+.role-change ins::before { content: "+ "; }
+.role-change del { background: #f6d5d1; }
+.role-change del::before { content: "− "; }
+.role-change .button { background: #fff; }
+.role-change .button:disabled { opacity: .4; cursor: default; }

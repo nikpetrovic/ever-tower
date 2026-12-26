@@ -193,9 +193,10 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     const asleep = last && { sessionId: last.sessionId, name: open.agents.find((s) => s.sessionId === last.sessionId)?.name ?? last.name, lastUsed: last.lastUsed }
     const openNow = openSessionsOf(p)
     const roleProblem = (openNow.length > 0 ? openNow : [null]).map((s) => roles.problemOf(p, s, lastPlaceOf(p))).find((x) => x !== null)
+    const roleUpdate = openNow.map((s) => roles.updateOf(p, s)).find((x) => x !== null)
     // It would bring back an agent without the role; the problem says what to do instead.
     const restart = p.tool !== 'pi' && roleProblem ? undefined : restartOf(p)
-    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(restart && { restart }) }
+    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(roleUpdate && { roleUpdate }), ...(restart && { restart }) }
   }
   /** Open sessions that belong to nobody. One without a transcript yet may still turn out to be of someone in its project. */
   const findRunning = (): RunningAgent[] => {
@@ -293,6 +294,16 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       const person = store.config().people.find((p) => p.id === personId)
       roles.forget()
       return person ? roles.problemOfChange(person, role, openSessionsOf(person), lastPlaceOf(person), restartOf(person)) : null
+    },
+    /** Uses the version of their role that the user has seen. Returns why not. */
+    approveRole(personId: string, print: string): Obstacle | null {
+      roles.forget()
+      const person = store.people().find((p) => p.id === personId)
+      const session = person && openSessionsOf(person).find((s) => roles.updateOf(person, s)?.print === print)
+      if (!person || !session) return { reason: 'The file has changed again, or the session is closed. Look at the profile once more.', ways: [] }
+      const obstacle = roles.updateOf(person, session)!.obstacle
+      if (!obstacle) roles.approve(person, session, print)
+      return obstacle
     },
     rolesWithFiles: () => {
       roles.forget()

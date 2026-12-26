@@ -137,6 +137,8 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
   const knownRole = z.string().refine((role) => store.roles().some((r) => r.name === role), 'Unknown role')
   const newPerson = z.object({
     sessionId: z.string().min(1),
+    /** The version of the role's instructions that the page showed. */
+    print: z.string().optional(),
     name,
     role: z.string().trim().min(1).max(40, 'The name of the role is too long'),
     photo: z.string().refine((photo) => PORTRAITS.some((p) => p.photo === photo), 'Please choose one of the photos'),
@@ -166,16 +168,28 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
     await collector.refreshStates()
     return reply.code(204).send()
   })
+  /** The user has read a changed role file and wants it to be used. */
+  app.post<{ Params: { id: string } }>('/api/people/:id/role-version', async (request, reply) => {
+    const { print } = z.object({ print: z.string().min(1) }).parse(request.body)
+    if (!isPerson(request.params.id)) return refuse(reply, 404, 'Unknown person')
+    const problem = collector.approveRole(request.params.id, print)
+    if (problem) return reply.code(409).send({ message: problem.reason, obstacle: problem.ways.length > 0 ? problem : undefined })
+    await collector.refreshStates()
+    return reply.code(204).send()
+  })
   app.post('/api/people', async (request, reply) => {
-    const { sessionId, ...person } = newPerson.parse(request.body)
+    const { sessionId, print, ...person } = newPerson.parse(request.body)
     if (store.people().some((p) => p.name.toLowerCase() === person.name.toLowerCase())) return refuse(reply, 409, `There is already someone called ${person.name}`)
     const found = collector.findSession(sessionId)
     if (!found) return refuse(reply, 404, 'This agent is no longer running, or is already in EverTower')
     const choice = collector.choicesFor(sessionId)?.roles.find((r) => r.name === person.role)
     if (!choice) return refuse(reply, 400, 'Unknown role')
     if (choice.obstacle) return refuse(reply, 409, choice.obstacle.reason)
+    if (found.tool === 'pi' && choice.file?.print !== print) return refuse(reply, 409, 'The file of this role has changed. Look at what it allows, then add the agent again.')
     if (!store.roles().some((r) => r.name === choice.name)) store.saveRole({ id: randomUUID(), name: choice.name, description: choice.description.slice(0, 500) })
     const added = addPerson(store, found, person)
+    // If the file changes at this very moment, the profile asks once more.
+    if (print) collector.approveRole(added.id, print)
     collector.peopleChanged()
     // The role is applied now, not with the next look.
     await collector.refreshStates()

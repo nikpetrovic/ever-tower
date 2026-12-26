@@ -19,7 +19,7 @@ export const loadState = async (): Promise<TowerState> => (await check(await fet
 
 const json = (method: string, body: object): RequestInit => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
-export async function send(method: 'PATCH' | 'DELETE' | 'PUT', url: string, body?: object): Promise<void> {
+export async function send(method: 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, body?: object): Promise<void> {
   await check(await fetch(url, body ? json(method, body) : { method }))
 }
 
@@ -30,7 +30,7 @@ export async function createRole(role: Omit<Role, 'id'>): Promise<void> {
   await check(await fetch('/api/roles', json('POST', role)))
 }
 
-export async function addPerson(person: { sessionId: string; name: string; role: string; photo: string }): Promise<void> {
+export async function addPerson(person: { sessionId: string; name: string; role: string; photo: string; print?: string }): Promise<void> {
   await check(await fetch('/api/people', json('POST', person)))
 }
 
