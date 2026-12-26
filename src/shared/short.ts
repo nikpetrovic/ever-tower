@@ -6,6 +6,8 @@ import type { Item } from './types.ts'
 const SHORT_LENGTH = 160
 /** The user's own words are cut only when they are much longer. */
 const OWN_LENGTH = 600
+/** Their short form has at most this many lines. */
+const OWN_LINES = 12
 /** How many questions of a closing reply are shown at once. */
 const MOST_QUESTIONS = 3
 
@@ -35,6 +37,17 @@ export function shorten(text: string, length: number, wanted = text.length): str
   const end = safeEnd(text, isTooLong ? (lastSpace > 0 ? lastSpace : length) : wanted)
   const short = text.slice(0, end).replace(/\s+/g, ' ').trim()
   return isTooLong || end < wanted ? `${short}…` : short
+}
+
+/** The start of the user's own message, with its lines as they were typed. */
+function shortenOwn(text: string): string {
+  const lines = text.split('\n').slice(0, OWN_LINES).join('\n').length
+  const lastSpace = text.slice(0, OWN_LENGTH + 1).search(/\s\S*$/)
+  // The signs around a block of code aren't the marks of code within a line.
+  const end = safeEnd(text.replaceAll('```', '   '), lines <= OWN_LENGTH ? lines : lastSpace > 0 ? lastSpace : OWN_LENGTH)
+  const start = text.slice(0, end).trimEnd()
+  const isInBlock = start.split('\n').filter((l) => /^\s*```/.test(l)).length % 2 === 1
+  return `${start}…${isInBlock ? '\n```' : ''}`
 }
 
 /** A note without the date at its start, when the day heading above it says the same. */
@@ -77,7 +90,7 @@ export const ownWords = (text: string): string => text.replace(/^(?:>[^\n]*\n)+\
 /** One line to show instead of a long text: its author's own summary, or else its first sentence. Null when the whole text is short. */
 export function shortText({ kind, text, summary, outgoing }: Item): string | null {
   if (kind === 'update' || text.length <= SHORT_LENGTH) return null
-  if (outgoing) return ownWords(text).length <= OWN_LENGTH ? null : shorten(ownWords(text), OWN_LENGTH)
+  if (outgoing) return ownWords(text).length <= OWN_LENGTH ? null : shortenOwn(ownWords(text))
   if (summary) return summary
   if (kind === 'closing') return shortClosing(text)
   const plain = withoutStart(text)

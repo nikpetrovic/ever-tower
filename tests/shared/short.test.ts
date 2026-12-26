@@ -6,6 +6,29 @@ import { closing, item, noteToYou, update } from '../items.ts'
 
 const long = `${'word '.repeat(60)}end.`
 
+describe('your own long messages', () => {
+  const mine = (text: string) => shortText({ ...item({ text }), kind: 'within', outgoing: { state: 'read' } } as never)
+  const words = 'word '.repeat(150)
+  it('keep their lines, lists and empty lines', () => {
+    expect(mine(`First\n\n- one\n  - two\n\n${words}`)).toMatch(/^First\n\n- one\n {2}- two\n\nword .*word…$/)
+  })
+  it('end after 12 lines or 600 characters, between words', () => {
+    expect(mine(Array.from({ length: 80 }, (_, i) => `Line number ${i + 1}`).join('\n'))!.split('\n')).toHaveLength(12)
+    expect(mine(words)!.length).toBeLessThanOrEqual(601)
+    expect(mine('x'.repeat(700))).toBe(`${'x'.repeat(600)}…`)
+  })
+  it('stay whole up to 600 characters, however many lines they have', () => {
+    expect(mine('a\n'.repeat(40))).toBeNull()
+  })
+  it('close a block of code that is cut', () => {
+    expect(mine(`\`\`\`\n${'const a = 1\n'.repeat(80)}\`\`\`\n`)).toMatch(/^```\n(const a = 1\n)+const a = 1…\n```$/)
+  })
+  it('never show a part of a secret, also in code', () => {
+    const secret = `ghp_${'a1B2'.repeat(9)}`
+    expect(mine(`\`\`\`\n${'x'.repeat(575)}\n${secret}\n\`\`\`\n${words}`)).not.toContain('ghp_')
+  })
+})
+
 describe('shortText', () => {
   it('uses the summary its author wrote for a long message', () => {
     expect(shortText(item({ text: long, summary: 'Rain rule' }))).toBe('Rain rule')

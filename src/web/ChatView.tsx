@@ -26,7 +26,7 @@ function Chat({ conversation, members, items, feed, draft, onDraft, typed, onTyp
   return (
     <div className="chat">
       <MessageList items={messages} label={`Chat: ${conversation.name}`} empty={candidate ? `Tell ${candidate.name} what you need. They will ask about the goal and the limits before you employ them.` : `${listNames(members)} will get what you write here. What they said before is in “Everything”.`}
-        render={note} waitsFor={waitsForYou} placeKey={`chatPlace:${conversation.id}`} answering={draft.answers?.itemId} />
+        render={note} waitsFor={waitsForYou} endAfterSending placeKey={`chatPlace:${conversation.id}`} answering={draft.answers?.itemId} />
       {failure}
       {candidate && <CandidateBar person={candidate} chat={conversation.id} items={items} typed={typed} onTyped={onTyped} onChanged={onDecided} />}
       <Composer feed={feed} draft={draft} onDraft={onDraft} chat={{ id: conversation.id, members }} />

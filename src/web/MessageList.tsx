@@ -20,6 +20,8 @@ interface Props {
   onTargetShown?: () => void
   /** Messages the reader has to answer. The list goes to every new message, but stays at one of these until it is answered, and then goes to the next. */
   waitsFor?: (item: Item) => boolean
+  /** Goes to the end when the user has sent something, wherever they were reading. */
+  endAfterSending?: boolean
   /** Remembers under this name where the reader was, for the next visit. */
   placeKey?: string
   /** The message that is being answered. It stays visible when the list gets smaller. */
@@ -33,7 +35,7 @@ const END: Stop = { to: 'end', edge: 'bottom' }
 const NO_MATCH = 'No messages match. Choose another conversation or turn on more message types.'
 
 /** Scrolling list with day headings. Follows new messages until the reader scrolls up, or with `waitsFor`, until one has to be answered. */
-export function MessageList({ items, render, header, label = 'Messages', empty = NO_MATCH, target, onTargetShown, waitsFor, placeKey, answering }: Props) {
+export function MessageList({ items, render, header, label = 'Messages', empty = NO_MATCH, target, onTargetShown, waitsFor, endAfterSending, placeKey, answering }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const known = useRef<ReadonlySet<string> | null>(null)
   const lastTop = useRef(0)
@@ -101,6 +103,10 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     // Some answers aren't enough, so the message stays open. The reader is done with it here all the same.
     const direct = items.findLast((i) => added.includes(i.id) && i.outgoing?.answers)?.outgoing?.answers
     const answered = direct ?? inView.current.findLast(isSettled)
+    if (endAfterSending && !isFirst && items.some((i) => added.includes(i.id) && i.outgoing)) {
+      answeredLast.current = answered ?? answeredLast.current
+      return END
+    }
     if (answered !== undefined) {
       answeredLast.current = answered
       const place = order.current.indexOf(answered)
