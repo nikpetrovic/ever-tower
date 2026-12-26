@@ -30,4 +30,7 @@ export const isFixed = (role: Role): boolean => role.id === 'worker' || role.id 
 /** The agent whose instructions belong to a role: "security auditor" is "security-auditor". */
 export const agentNameOf = (role: string): string => role.trim().toLowerCase().replace(/\s+/g, '-')
 
+/** They run in EverTower's own folder, where their instructions are, and look at another project from there. */
+export const isAuditor = (role: string): boolean => /\bauditor$/i.test(role.trim())
+
 export const isSameRole = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()

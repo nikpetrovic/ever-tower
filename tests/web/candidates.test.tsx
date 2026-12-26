@@ -123,3 +123,31 @@ describe('a candidate', () => {
     expect(bodies('DELETE')).toEqual([['/api/candidates/c', null]])
   })
 })
+
+describe('a successor', () => {
+  const marina: Person = { id: 'm', repo: 'ever-news', role: 'researcher', added: true, name: 'Marina R News', photo: '/faces/emma.jpg', assignment: { topic: 'Stocks', text: 'Watch them.', at: '2026-12-26T10:00:00.000Z' } }
+  it('is met from the profile, with the same role and gender', async () => {
+    show(towerState({ people: [...testConfig.people, marina], states: [{ personId: 'm', status: 'offline', sessions: [], canMeetSuccessor: true, lost: { reason: 'Gone.', ways: [] } }] }))
+    await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: /Marina/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Meet a successor' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Successor of Marina R News' }))
+    expect(dialog.queryByLabelText('Project')).toBeNull()
+    expect(dialog.queryByLabelText('Role')).toBeNull()
+    expect(dialog.queryByRole('radio', { name: 'Leo' })).toBeNull()
+    await waitFor(() => expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Start the conversation' }).disabled).toBe(false))
+    await userEvent.click(dialog.getByRole('button', { name: 'Start the conversation' }))
+    expect(bodies('POST')).toEqual([['/api/candidates', { id: expect.any(String), project: 'ever-news', role: 'researcher', name: 'Clara R News', photo: '/faces/clara.jpg', succeeds: 'm' }]])
+  })
+  it('starts with the assignment of the one before', async () => {
+    show(withClara({ people: [...testConfig.people, marina, { ...clara, succeeds: 'm' }] }))
+    await openChat()
+    expect(screen.getByText(/takes over from Marina R News/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Assignment').value).toBe('Watch them.')
+  })
+  it('isn’t offered when the server says that it wouldn’t work', async () => {
+    show(towerState({ people: [...testConfig.people, marina], states: [{ personId: 'm', status: 'offline', sessions: [], lost: { reason: 'Gone.', ways: [] } }] }))
+    await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: /Marina/ }))
+    expect(screen.queryByRole('button', { name: 'Meet a successor' })).toBeNull()
+  })
+})

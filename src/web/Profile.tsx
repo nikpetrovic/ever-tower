@@ -19,6 +19,8 @@ interface Props {
   onClose: () => void; onSaved: () => Promise<void>; onOnlyFrom: (personId: string) => void
   /** The user says that an open session isn't this person's. */
   onSomeoneElse: (console: Console) => void
+  /** Missing when nobody can be started from here. */
+  onSuccessor?: (() => void) | undefined
 }
 
 function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[]; onSaved: () => Promise<void> }) {
@@ -72,7 +74,7 @@ function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[];
   )
 }
 
-export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyFrom, onSomeoneElse }: Props) {
+export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyFrom, onSomeoneElse, onSuccessor }: Props) {
   const [editing, setEditing] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -92,6 +94,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
         <p className="role">{jobOf(person)} <Reincarnated person={person} />{state.roleProblem && <RoleOff />}</p>
         {person.tookOver && <p className="role hint">Took over from {person.tookOver.name} on {formatDay(person.tookOver.at)}, and doesn’t know what {person.tookOver.name} did or said.</p>}
         {person.former && <p className="role hint">Couldn’t come back. {person.former.name} took over on {formatDay(person.former.at)}. Earlier messages stay here.</p>}
+        {state.canMeetSuccessor && onSuccessor && <button type="button" className="button" onClick={onSuccessor}>Meet a successor</button>}
         {state.lost && <ObstacleBox obstacle={state.lost} />}
         {state.roleProblem && <><p className="error">{person.name} gets no messages until the role is active.</p><ObstacleBox obstacle={state.roleProblem} /></>}
         {state.roleUpdate && <RoleChange person={person} update={state.roleUpdate} onSaved={onSaved} />}

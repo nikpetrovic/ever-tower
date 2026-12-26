@@ -20,7 +20,8 @@ let agents: Agent[], problem: string | null, count: number
 /** What happens between starting a session and hearing about it. */
 let onBegin: (() => Promise<void> | void) | null, saysId: boolean
 const news = () => join(root, 'ever-news')
-const file = (id: string) => join(root, '.claude/projects', news().replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`)
+const tower = () => join(root, 'ever-tower')
+const file = (id: string, cwd = news()) => join(root, '.claude/projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`)
 const append = (id: string, ...lines: string[]) => { mkdirSync(join(file(id), '..'), { recursive: true }); appendFileSync(file(id), lines.map((l) => `${l}\n`).join('')) }
 const courier = vi.fn(async (_to: string, _text: string) => ({ ok: true as const, msgId: `m${courier.mock.calls.length}`, exact: true }))
 const start = vi.fn(async (args: string[], cwd: string) => {
@@ -42,7 +43,7 @@ const look = async () => { collector.tick(); await collector.refreshStates() }
 const says = async (id: string, text: string) => { append(id, fx.agentSetting('researcher', id), fx.closing(text, { sessionId: id, cwd: news(), id: `c-${id}-${text}` })); await look() }
 const create = () => {
   const listAgents = async () => JSON.stringify(agents)
-  collector = createCollector({ config, store, listAgents })
+  collector = createCollector({ config, store, listAgents, towerDir: tower() })
   const employer = createEmployer({ start, listAgents, everyMs: 1, limitMs: 30 })
   const outbox = createOutbox({ store, courier, states: collector.states, wake, isBusy: (id) => employer.busy.has(id), onChange: collector.outgoingChanged })
   app = buildServer({ config, store, collector, outbox, employer })
@@ -57,11 +58,13 @@ const write = (id: string, o: object = {}) => call('POST', '/api/messages', { id
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'tower-'))
-  config = { ...testConfig, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: testConfig.repos.map((r) => ({ ...r, path: join(root, r.name) })) }
+  config = { ...testConfig, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: [...testConfig.repos.map((r) => ({ ...r, path: join(root, r.name) })), { name: 'ever-tower', path: tower() }] }
   mkdirSync(join(root, '.claude/projects'), { recursive: true })
   mkdirSync(join(root, '.claude/agents'))
   for (const r of config.repos) mkdirSync(r.path)
   for (const name of ['researcher', 'ever-news-liaison']) writeFileSync(join(root, `.claude/agents/${name}.md`), fx.agentFile(name))
+  mkdirSync(join(tower(), '.claude/agents'), { recursive: true })
+  writeFileSync(join(tower(), '.claude/agents/security-auditor.md'), fx.agentFile('security-auditor', 'tools: Read, Grep, Bash\n'))
   agents = []; problem = null; count = 0; onBegin = null; saysId = true
   wake.mockClear()
   courier.mockClear(); start.mockClear()
@@ -290,5 +293,169 @@ describe('when something goes wrong in between', () => {
     expect((await employ(clara.id)).statusCode).toBe(200)
     const sent = (await state()).items.filter((i) => i.outgoing)
     expect(sent.map((i) => i.outgoing!.state)).toEqual(['failed'])
+  })
+})
+
+describe('auditors', () => {
+  const LEO = { role: 'security auditor', name: 'Leo S News', photo: '/faces/leo.jpg' }
+  it('run in EverTower’s folder with access to the project, and belong to its team', async () => {
+    const leo = await met(LEO)
+    expect(leo).toMatchObject({ repo: 'ever-news', candidate: true })
+    expect(start.mock.calls[0]).toEqual([['--bg', '--name', LEO.name, '--add-dir', news(), '--agent', 'security-auditor', '--tools', 'Read,Grep', '--strict-mcp-config'], tower()])
+    expect(collector.states().find((s) => s.personId === leo.id)!.roleProblem).toBeUndefined()
+    await write(leo.id, { to: [{ personId: leo.id, session: LEO.name }] })
+    await vi.waitFor(() => expect(courier).toHaveBeenCalled())
+    expect(courier.mock.calls[0]![1]).toContain(`is in the folder ${news()}`)
+    expect((await employ(leo.id)).statusCode).toBe(200)
+    expect(start.mock.calls.at(-1)![0]).toEqual(expect.arrayContaining(['--resume', '--add-dir', news(), '--agent', 'security-auditor']))
+    expect(start.mock.calls.at(-1)![1]).toBe(tower())
+    await look()
+    expect(collector.states().find((s) => s.personId === leo.id)).toMatchObject({ status: 'idle' })
+    expect(collector.states().find((s) => s.personId === leo.id)!.roleProblem).toBeUndefined()
+  })
+  const inTower = async (id: string, agent = 'security-auditor') => {
+    agents = [...agents.filter((a) => a.sessionId !== id), { sessionId: id, id: id.slice(0, 8), kind: 'interactive', cwd: tower(), name: 'in a terminal', pid: 5, status: 'idle' }]
+    mkdirSync(join(file(id, tower()), '..'), { recursive: true })
+    appendFileSync(file(id, tower()), [fx.agentSetting(agent, id), fx.closing(`By ${id}`, { sessionId: id, cwd: tower(), id: `c-${id}` })].map((l) => `${l}\n`).join(''))
+    await look()
+  }
+  const employed = async () => {
+    const leo = await met(LEO)
+    expect((await employ(leo.id)).statusCode).toBe(200)
+    await inTower(agents.at(-1)!.sessionId)
+    return { id: leo.id, session: agents.at(-1)!.sessionId }
+  }
+  const NEW = 'aaaaaaaa-1111-4222-8333-444455556666'
+  const OWN = 'bbbbbbbb-1111-4222-8333-444455556666'
+  const from = async (text: string) => (await state()).items.find((i) => i.text === text)!.from
+  it('a new session in EverTower’s folder is nobody’s until the user says whose, and can be theirs', async () => {
+    const { id, session } = await employed()
+    await inTower(NEW)
+    expect((await state()).running.map((r) => r.sessionId)).toEqual([NEW])
+    agents = agents.filter((a) => a.sessionId !== session)
+    await look()
+    expect(collector.choicesFor(NEW)!.returning).toMatchObject([{ id, role: 'security auditor', obstacle: null }])
+    expect(collector.choicesFor(NEW)!.returning).toHaveLength(1)
+  })
+  it('EverTower’s own auditor keeps their messages when another project gets one', async () => {
+    await inTower(OWN)
+    const own = (await call('POST', '/api/people', { sessionId: OWN, name: 'Ben S Tower', role: 'security auditor', photo: '/faces/ben.jpg' })).json<Person>()
+    expect(own.repo).toBe('ever-tower')
+    const { id, session } = await employed()
+    expect(await from(`By ${OWN}`)).toEqual({ type: 'person', personId: own.id })
+    expect(await from(`By ${session}`)).toEqual({ type: 'person', personId: id })
+    // Only someone from another project needs to hear where theirs is.
+    courier.mockClear()
+    await write(own.id, { to: [{ personId: own.id, session: 'in a terminal' }] })
+    await vi.waitFor(() => expect(courier).toHaveBeenCalled())
+    expect(courier.mock.calls.at(-1)![1]).not.toContain('is in the folder')
+  })
+  it('a session in the audited project with the same agent isn’t theirs', async () => {
+    await employed()
+    agents = [...agents, { sessionId: NEW, id: 'aaaaaaaa', kind: 'interactive', cwd: news(), name: 'x', pid: 5, status: 'idle' }]
+    append(NEW, fx.agentSetting('security-auditor', NEW), fx.closing('There', { sessionId: NEW, cwd: news(), id: 'c-there' }))
+    await look()
+    expect((await state()).running.map((r) => r.sessionId)).toContain(NEW)
+  })
+  it('can have a successor from a terminal', async () => {
+    const { id, session } = await employed()
+    agents = []
+    rmSync(file(session, tower()))
+    await look()
+    expect(JSON.stringify(collector.states().find((s) => s.personId === id)!.lost)).toContain(`claude --add-dir '${news()}' --agent security-auditor`)
+    await inTower(NEW)
+    expect(collector.choicesFor(NEW)!.successors).toMatchObject([{ id, obstacle: null }])
+    const next = (await call('POST', '/api/people', { sessionId: NEW, succeeds: id, name: 'Ben S News', photo: '/faces/ben.jpg' })).json<Person>()
+    expect(next).toMatchObject({ repo: 'ever-news', tookOver: { from: id } })
+    await write(next.id, { to: [{ personId: next.id, session: 'in a terminal' }] })
+    await vi.waitFor(() => expect(courier.mock.calls.at(-1)?.[1]).toContain(`is in the folder ${news()}`))
+  })
+  it('need no access to another folder for EverTower itself', async () => {
+    await met({ ...LEO, project: 'ever-tower' })
+    expect(start.mock.calls[0]![0]).not.toContain('--add-dir')
+  })
+  it('aren’t possible when EverTower’s folder isn’t one of the projects', async () => {
+    config = { ...config, repos: config.repos.filter((r) => r.name !== 'ever-tower') }
+    store = openStore(join(root, 'other.db'), config)
+    create()
+    expect((await meet(LEO)).json()).toMatchObject({ message: expect.stringContaining('EverTower'), obstacle: { ways: [{ steps: [{ command: 'npm run audit security ever-news' }] }] } })
+    expect(start).not.toHaveBeenCalled()
+  })
+})
+
+describe('a successor', () => {
+  const lostMarina = async () => {
+    agents = [{ sessionId: 'old', id: 'aa', kind: 'interactive', cwd: news(), name: 'old one', pid: 1, status: 'idle' }]
+    await says('old', 'By old')
+    const { id } = (await call('POST', '/api/people', { sessionId: 'old', name: 'Marina R News', role: 'researcher', photo: '/faces/emma.jpg', assignment: { topic: 'Stocks', text: 'Watch the markets.' } })).json<Person>()
+    await call('POST', '/api/conversations', { name: 'Marina R News', members: [id], updates: 'none' })
+    agents = []
+    rmSync(file('old'))
+    await look()
+    expect(collector.states().find((s) => s.personId === id)!.lost).toBeDefined()
+    return id
+  }
+  it('is met first, and takes over once employed', async () => {
+    const old = await lostMarina()
+    await call('POST', '/api/conversations', { name: 'Research', members: [old, 'news-worker'], updates: 'none' })
+    expect(collector.states().find((s) => s.personId === old)!.canMeetSuccessor).toBe(true)
+    const clara = await met({ succeeds: old })
+    expect(clara).toMatchObject({ candidate: true, succeeds: old })
+    expect((await state()).people.find((p) => p.id === old)!.former).toBeUndefined()
+    await write(clara.id)
+    await vi.waitFor(() => expect(courier).toHaveBeenCalled())
+    expect(courier.mock.calls[0]![1]).toMatch(/take over from Marina R News[\s\S]*Watch the markets\./)
+    expect((await employ(clara.id)).statusCode).toBe(200)
+    const s = await state()
+    expect(s.people.find((p) => p.id === old)!.former).toMatchObject({ by: clara.id })
+    expect(s.people.find((p) => p.id === clara.id)).toMatchObject({ tookOver: { from: old, name: 'Marina R News' }, assignment })
+    expect(s.people.find((p) => p.id === clara.id)).not.toHaveProperty('succeeds')
+    // They keep the conversation they already have, and get the old one's place in groups only.
+    expect(s.conversations.filter((c) => c.name === 'Clara R News')).toMatchObject([{ members: [clara.id] }])
+    expect(s.conversations.filter((c) => c.name === 'Marina R News')).toMatchObject([{ members: [old] }])
+    expect(s.conversations.find((c) => c.name === 'Research')!.members).toEqual([old, 'news-worker', clara.id])
+    // Also the place in the ready-made group.
+    expect(s.conversations.find((c) => c.id === 'updates')!.members).toContain(clara.id)
+    expect(s.items.find((i) => i.text === 'By old')!.from).toEqual({ type: 'person', personId: old })
+  })
+  it('has the same gender, and there is only one', async () => {
+    const old = await lostMarina()
+    expect((await meet({ succeeds: old, photo: '/faces/leo.jpg', name: 'Leo R News' })).statusCode).toBe(400)
+    expect((await meet({ succeeds: 'news-worker' })).statusCode).toBe(409)
+    expect((await meet({ succeeds: old, role: 'worker' })).statusCode).toBe(409)
+    await met({ succeeds: old })
+    expect((await meet({ succeeds: old, photo: '/faces/julia.jpg', name: 'Julia R News' })).statusCode).toBe(409)
+  })
+  it('becomes a colleague like any other when the old one is back', async () => {
+    const old = await lostMarina()
+    const clara = await met({ succeeds: old })
+    append('old', fx.agentSetting('researcher', 'old'))
+    await look()
+    expect((await state()).people.find((p) => p.id === clara.id)).not.toHaveProperty('succeeds')
+    expect((await employ(clara.id)).statusCode).toBe(200)
+    const s = await state()
+    expect(s.people.find((p) => p.id === old)!.former).toBeUndefined()
+    expect(s.people.find((p) => p.id === clara.id)!.tookOver).toBeUndefined()
+  })
+  it('isn’t met here when the settings file gives the old one an agent the role doesn’t have', async () => {
+    config = { ...config, people: config.people.map((p) => (p.id === 'news-worker' ? { ...p, agent: 'researcher' } : p)) }
+    store = openStore(join(root, 'named.db'), config)
+    create()
+    agents = [{ sessionId: 'old', id: 'aa', kind: 'interactive', cwd: news(), name: 'old one', pid: 1, status: 'idle' }]
+    await says('old', 'By old')
+    agents = []
+    rmSync(file('old'))
+    await look()
+    const s = collector.states().find((x) => x.personId === 'news-worker')!
+    expect(s.lost).toBeDefined()
+    expect(s).not.toHaveProperty('canMeetSuccessor')
+    expect((await meet({ succeeds: 'news-worker', role: 'worker' })).statusCode).toBe(409)
+  })
+  it('who isn’t employed changes nothing', async () => {
+    const old = await lostMarina()
+    const clara = await met({ succeeds: old })
+    expect((await call('DELETE', `/api/candidates/${clara.id}`)).statusCode).toBe(204)
+    expect(collector.states().find((s) => s.personId === old)!.lost).toBeDefined()
+    expect((await meet({ succeeds: old })).statusCode).toBe(201)
   })
 })

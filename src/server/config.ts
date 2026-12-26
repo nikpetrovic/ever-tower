@@ -14,7 +14,7 @@ export interface RepoConfig {
 }
 
 /** Without `agent`, or with null, someone gets the sessions of the project that were started without an agent. */
-export interface Member extends Person { agent?: string | null; /** Works in pi now, but came from the project's Claude Code, and keeps their place there. */ moved?: true; /** Their history is gone, so new sessions aren't theirs. */ lost?: true }
+export interface Member extends Person { agent?: string | null; /** Works in pi now, but came from the project's Claude Code, and keeps their place there. */ moved?: true; /** Their history is gone, so new sessions aren't theirs. */ lost?: true; /** The project in whose folder their sessions run, when that isn't their own, as for an auditor. */ worksFrom?: string }
 
 export interface PiConfig {
   dir: string

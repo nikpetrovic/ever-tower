@@ -69,7 +69,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     return candidates.length === 0 ? allItems : allItems.filter((i) => !isCandidate(i.from) && !isCandidate(i.to))
   }, [allItems, candidates])
   const [typed, setTyped] = useState<Readonly<Record<string, TypedAssignment>>>({})
-  const [isMeeting, setMeeting] = useState(false)
+  /** Someone who needs a successor, or nobody in particular. */
+  const [isMeeting, setMeeting] = useState<{ succeeds?: Person } | false>(false)
   const closeMeeting = useCallback(() => setMeeting(false), [])
   const conversations = useMemo(() => state.conversations.filter((c) => !c.closed), [state.conversations])
   const [showsRoles, setShowsRoles] = useState(false)
@@ -161,7 +162,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={state.conversations} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting(true)} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} />}
+        {!inWindows && <Sidebar conversations={state.conversations} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}
@@ -187,11 +188,11 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} conversationName={conversation.name} items={shown} people={people.filter(isMember)} missing={people.filter((p) => !isMember(p))} onShowEveryone={showEveryoneInLanes} repos={repos} />}
         </main>
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
-        {isMeeting && <CandidateDialog projects={state.projects} people={everyone} usedPhotos={state.usedPhotos} onClose={closeMeeting} onMet={async ({ id }) => { await reload(); setMetId(id) }} />}
+        {isMeeting && <CandidateDialog projects={state.projects} people={everyone} usedPhotos={state.usedPhotos} succeeds={isMeeting.succeeds} onClose={closeMeeting} onMet={async ({ id }) => { await reload(); setMetId(id) }} />}
         {showsRoles && <RoleDialog roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} onClose={closeAgent} onAdded={reload} />}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
-        {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} />}
+        {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
       </div>
     </DirectoryContext>
   )

@@ -1,6 +1,6 @@
 # 057 — Get to know an agent, then employ it
 
-**Status:** approved by the user on 26 December 2026, including the changes marked **[changed]** after the test with real Claude Code. Steps 1 and 2 are done; step 3 follows.
+**Status:** approved by the user on 26 December 2026, including the changes marked **[changed]** after the test with real Claude Code. All three steps are done.
 
 The user wants to start agents from EverTower without a terminal. There can be several with a similar role in one project, each tuned for its own topic: one researches weather APIs, one stock markets, one the right technology. The same goes for auditors. Before employing someone, the user talks with them until both agree on their purpose. **[user]** marks what the user asked for, **[call]** what I decided.
 
@@ -93,8 +93,16 @@ Each is merged on its own and works by itself:
 2. **Done.** Candidates: start, talk, employ or not.
    - The text at the start can be read by other programs on this computer, so it says nothing about the assignment. That follows as a normal message.
    - A candidate whose session Claude Code no longer lists isn't woken: the limits would be lost.
-   - Auditors aren't offered yet.
-3. Auditors, and "Meet a successor".
+   - Before each start, EverTower notes the name and the folder. If the start fails or is interrupted, it ends the session that was left behind, but never one that was there before.
+3. **Done.** Auditors, and "Meet a successor".
+   - Tested with real Claude Code: a candidate could read a file in the other folder, and could run commands there once employed.
+   - Claude Code must trust the audited project too. If it doesn't, EverTower names that folder in the command.
+   - Auditors need EverTower's own folder to be one of its projects.
+   - Once another project has an auditor, a new session with the same agent in EverTower's folder is nobody's until the user says whose it is: it could be about any project.
+   - A continued session can still read the audited project. EverTower doesn't add `--add-dir` when it continues one, because Claude Code would then start a copy with another ID.
+   - The successor takes over only when employed. If the old person is back by then, both stay, as colleagues.
+   - The profile offers it only for people in Claude Code. In pi, the user starts the session, as before. It isn't offered either when the settings file names another agent for them than their role has, because the limits could differ.
+   - The successor keeps the conversation from before, and gets the old person's place in groups. The old one-to-one conversation stays as it is.
 
 ## Tests
 

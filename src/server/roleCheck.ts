@@ -124,7 +124,8 @@ export function piRoleFor(role: string, session: SessionFacts, files: AgentFile[
 }
 
 /** Starts a new session. In pi, EverTower gives the role afterwards. */
-export const freshCommand = (tool: 'claude' | 'pi', path: string, agent?: string): string => inFolder(path, tool === 'pi' ? 'pi' : agent ? `claude --agent ${agentArgument(agent)}` : 'claude')
+export const freshCommand = (tool: 'claude' | 'pi', path: string, agent?: string, /** Another folder it may read. */ addDir?: string): string =>
+  inFolder(path, tool === 'pi' ? 'pi' : ['claude', ...(addDir ? ['--add-dir', quote(addDir)] : []), ...(agent ? ['--agent', agentArgument(agent)] : [])].join(' '))
 
 /** Continues a session with everything it remembers. */
 export const restartCommand = (tool: 'claude' | 'pi', sessionId: string, path: string): string | null =>

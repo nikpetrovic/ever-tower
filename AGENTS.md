@@ -28,7 +28,7 @@ A local live dashboard of AI agent sessions and the messages between them. The u
 
 ## Commands
 
-- `npm run audit <type> <project>` starts an auditor. Only the user starts one.
+- `npm run audit <type> <project>` starts an auditor in a terminal. Only the user starts one, there or on the page.
 - `npm start`, or `npm run dev` for the page with live reload (needs `npm start` running too)
 - `npm test`, `npm test -- --coverage`, `npm run typecheck`
 - `npm run build && npm run test:e2e` (uses the installed Chrome)

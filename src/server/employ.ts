@@ -5,7 +5,7 @@ import { parseAgents } from './status.ts'
 import type { StartClaude } from './wake.ts'
 
 export type Started = { ok: true; sessionId: string } | { ok: false; obstacle: Obstacle }
-interface Work { name: string; path: string; /** Null for a worker. */ agent: string | null }
+interface Work { name: string; path: string; /** Null for a worker. */ agent: string | null; /** Another folder they may read. */ addDir?: string | undefined }
 interface Deps { start: StartClaude; listAgents: () => Promise<string>; everyMs?: number; limitMs?: number }
 export type Employer = ReturnType<typeof createEmployer>
 
@@ -20,9 +20,9 @@ const EMPLOYED = 'You are employed now. Your session was restarted with all tool
 
 const failed = (reason: string, ways: Obstacle['ways'] = []): Started & { ok: false } => ({ ok: false, obstacle: { reason, ways } })
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
-const why = (problem: string, path: string) => (/not trusted/i.test(problem)
+const why = (problem: string, { path, addDir }: Work) => (/not trusted/i.test(problem)
   ? failed('Claude Code doesn’t know yet whether you trust this folder, so it starts nobody there.', [{ title: 'Answer its question once', steps: [
-    { text: 'Run this in a terminal, and answer Claude Code’s question.', command: `cd ${quote(path)} && claude` }, { text: 'Type /exit there, then try again here.' },
+    { text: 'Run this in a terminal, and answer Claude Code’s question.', command: `cd ${quote(addDir && /added folder/i.test(problem) ? addDir : path)} && claude` }, { text: 'Type /exit there, then try again here.' },
   ] }])
   : failed(`Claude Code couldn’t start the agent: ${problem}`))
 
@@ -39,15 +39,17 @@ export function createEmployer({ start, listAgents, everyMs = LOOK_EVERY_MS, lim
     return undefined
   }
   /** Claude Code chooses the ID and prints only its beginning. */
-  const begin = async (args: string[], { path }: Work, old?: string): Promise<Started> => {
+  const begin = async (args: string[], work: Work, old?: string): Promise<Started> => {
+    const { path } = work
     if (!existsSync(path)) return failed('The folder of this project no longer exists.')
     const { problem, output } = await start(args, path)
-    if (problem) return why(problem, path)
+    if (problem) return why(problem, work)
     const id = PRINTED_ID.exec(output)?.[1]
     if (!id || old?.startsWith(id)) return failed('Claude Code didn’t say which session it has started. It may have changed.')
     const sessionId = await until(async () => (await list()).find((a) => a.attachId === id && SESSION_ID.test(a.sessionId))?.sessionId)
     return sessionId ? { ok: true, sessionId } : failed('Claude Code has started the agent, but it didn’t appear in time.')
   }
+  const optionsOf = ({ agent, addDir }: Work) => [...(addDir ? ['--add-dir', addDir] : []), ...(agent ? ['--agent', agent] : [])]
   /** Null when the session is closed. Stops nothing but this session. */
   const stop = async (sessionId: string): Promise<Obstacle | null> => {
     const find = async () => (await list()).find((a) => a.sessionId === sessionId && a.status !== 'offline')
@@ -78,14 +80,14 @@ export function createEmployer({ start, listAgents, everyMs = LOOK_EVERY_MS, lim
     },
     /** With nothing but the tools that read files. */
     meet: (work: Work & { tools: string[] }): Promise<Started> => safely(async () => {
-      const { name, agent, tools } = work
+      const { name, tools } = work
       if (!SAFE_NAME.test(name) || name === HELPER_NAME) return failed('The name has to start with a letter, and can’t be “EverTower”.')
       if ((await list()).some((a) => a.name === name && a.status !== 'offline')) return failed(`An open session is already called ${name}. Please choose another name.`)
-      return begin(['--bg', '--name', name, ...(agent ? ['--agent', agent] : []), '--tools', tools.join(','), '--strict-mcp-config'], work)
+      return begin(['--bg', '--name', name, ...optionsOf(work), '--tools', tools.join(','), '--strict-mcp-config'], work)
     }),
     /** The old session keeps its limits, so this makes a copy that remembers everything. */
     employ: (work: Work & { sessionId: string }): Promise<Started> => safely(async () => {
-      const { sessionId, name, agent } = work
+      const { sessionId, name } = work
       if (!SESSION_ID.test(sessionId) || !SAFE_NAME.test(name)) return failed('The session of this candidate is unknown.')
       const all = await list()
       if (all.some((a) => a.name === name && a.sessionId !== sessionId && a.status !== 'offline')) return failed(`Another open session is called ${name} too. Close it or rename it, then try again.`)
@@ -93,7 +95,7 @@ export function createEmployer({ start, listAgents, everyMs = LOOK_EVERY_MS, lim
       if (status === 'working' || status === 'waiting') return failed(`${name} is still busy. Try again when the answer is there.`)
       const obstacle = await stop(sessionId)
       if (obstacle) return { ok: false, obstacle }
-      return begin(['--bg', '--resume', sessionId, '--name', name, ...(agent ? ['--agent', agent] : []), '--system-prompt-snapshot', 'off', '--', EMPLOYED], work, sessionId)
+      return begin(['--bg', '--resume', sessionId, '--name', name, ...optionsOf(work), '--system-prompt-snapshot', 'off', '--', EMPLOYED], work, sessionId)
     }),
   }
 }
