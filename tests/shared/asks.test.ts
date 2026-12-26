@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asksOf, placeOf } from '../../src/shared/asks.ts'
+import { asksOf, placeOf, toolOf } from '../../src/shared/asks.ts'
 import type { Asleep, PersonState, Status } from '../../src/shared/types.ts'
 import { closing, noteToYou } from '../items.ts'
 
@@ -65,4 +65,12 @@ describe('placeOf', () => {
     expect(placeOf(note, state())).toMatchObject({ place: 'here' })
     expect(placeOf(note, { ...state(), sessions: [], consoles: [] })).toMatchObject({ place: 'console', why: 'closed' })
   })
+})
+
+it('goes by the tool of the session, also after its author moved to the other one', () => {
+  const max = { id: 'm', repo: 'x', role: 'worker', name: 'Max', photo: '', tool: 'pi' as const }
+  const old = closing('m', 'Shall I push it?', { forYou: 'open' })
+  expect(toolOf({ ...old, sessionId: 's' }, max)).toBeUndefined()
+  expect(toolOf({ ...old, sessionId: 's', tool: 'pi' }, { ...max, tool: undefined })).toBe('pi')
+  expect(toolOf({ ...noteToYou('m', 'Which?'), sessionId: undefined }, max)).toBe('pi')
 })

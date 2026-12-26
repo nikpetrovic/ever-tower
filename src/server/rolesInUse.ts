@@ -1,7 +1,7 @@
 import { basename, join } from 'node:path'
 import { agentNameOf, isSameRole } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
-import type { Obstacle, Person, Role, RoleUpdate, RunningAgent, SessionChoices } from '../shared/types.ts'
+import type { Obstacle, Person, Returning, Role, RoleFile, RoleUpdate, RunningAgent, SessionChoices } from '../shared/types.ts'
 import { printOf, readAgentFiles } from './agentFiles.ts'
 import type { AgentFile } from './agentFiles.ts'
 import { repoForPath } from './config.ts'
@@ -9,6 +9,7 @@ import type { Member } from './config.ts'
 import type { PiRole, PiSession } from './piLink.ts'
 import { checkRole, fileFor, piRoleFor, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
+import type { Tool } from './roster.ts'
 import type { Store } from './store.ts'
 
 interface Deps { store: Store; claudeDir: string }
@@ -19,6 +20,12 @@ export interface OpenSession { agent: RunningAgent; startedWith: string | null |
 const PENDING: Obstacle = { reason: 'The role isn’t applied in this session yet. EverTower tries again every few seconds.', ways: [{ title: 'If this stays', steps: [{ text: 'Type /reload in the pi session.' }] }] }
 
 const NOT_APPROVED: Obstacle = { reason: 'You haven’t approved the instructions of this role yet.', ways: [{ title: 'Approve them', steps: [{ text: 'Read them in the profile, then click “Use this version”.' }] }] }
+
+const stillOpen = ({ name }: Member, { agent }: OpenSession): Obstacle => ({
+  reason: `${name} still has the session “${agent.name}” open in ${agent.tool === 'pi' ? 'pi' : 'Claude Code'}.`,
+  ways: [{ title: 'Close it first', steps: [{ text: `To take knowledge along, ask ${name} there to write a short handover note in the project.` }, { text: agent.tool === 'pi' ? 'Type /quit in its console. This window then continues by itself.' : 'Type /exit in its console. This window then continues by itself.' }] }],
+})
+const roleFile = (file: AgentFile): RoleFile => ({ path: file.path, tools: file.tools, instructions: file.instructions, print: printOf(file) })
 
 /** Answers whether people really have the roles EverTower shows. */
 export function createRolesInUse({ store, claudeDir }: Deps) {
@@ -49,26 +56,28 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
   // A worker needs no file, and most people are workers.
   const filesOf = (role: string, session: OpenSession) => (isSameRole(role, 'worker') ? [] : filesFor(session.agent.path))
   const check = (role: string, session: OpenSession) => checkRole(role, factsOf(session), filesOf(role, session))
+  /** The settings file may name another agent for someone. That is then their role. */
+  const roleOf = (person: Member) => (!person.added && person.agent ? person.agent : person.role)
   /** What the file says now. Null when nobody could get the role from it. */
   const currentFile = (role: string, session: OpenSession): AgentFile | null => {
     const file = isSameRole(role, 'worker') ? undefined : fileFor(role, factsOf(session), filesOf(role, session))
     return file && !file.unclear ? file : null
   }
-  const approvedFile = (person: Person): AgentFile | null => {
+  const approvedFile = (person: Member): AgentFile | null => {
     const approved = store.approvedRole(person.id)
-    return approved && isSameRole(approved.role, person.role) ? approved.file : null
+    return approved && isSameRole(approved.role, roleOf(person)) ? approved.file : null
   }
   /** In pi someone has the version the user approved, whatever the file says now. Null when there is none yet. */
-  const filesInUse = (person: Person, session: OpenSession): AgentFile[] | null => {
-    if (!session.pi || !currentFile(person.role, session)) return filesOf(person.role, session)
+  const filesInUse = (person: Member, session: OpenSession): AgentFile[] | null => {
+    if (!session.pi || !currentFile(roleOf(person), session)) return filesOf(roleOf(person), session)
     const approved = approvedFile(person)
     return approved && [approved]
   }
   /** Null for no role. Undefined when their role can't be applied: the session then keeps what it has, so that no limit is lost. */
-  const wanted = (person: Person | undefined, session: OpenSession): PiRole | null | undefined => {
+  const wanted = (person: Member | undefined, session: OpenSession): PiRole | null | undefined => {
     if (!person) return null
     const files = filesInUse(person, session)
-    return !files || checkRole(person.role, factsOf(session), files) ? undefined : piRoleFor(person.role, factsOf(session), files)
+    return !files || checkRole(roleOf(person), factsOf(session), files) ? undefined : piRoleFor(roleOf(person), factsOf(session), files)
   }
 
   return {
@@ -85,28 +94,27 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
       // What a closed pi session can do isn't known. Nothing can be sent to it either.
       if (!open && person.tool === 'pi') return null
       const session = open ?? asIfOpen(person, last)
-      // The settings file may name another agent for a role.
-      if (!session.pi) return check(!person.added && person.agent ? person.agent : person.role, session)
+      if (!session.pi) return check(roleOf(person), session)
       const files = filesInUse(person, session)
-      const problem = files ? checkRole(person.role, factsOf(session), files) : NOT_APPROVED
+      const problem = files ? checkRole(roleOf(person), factsOf(session), files) : NOT_APPROVED
       if (problem) return problem
       return (wanted(person, session)?.print ?? null) === (session.pi.role?.print ?? null) ? null : PENDING
     },
     /** What the user has to approve before it is used. */
-    updateOf(person: Person, session: OpenSession): RoleUpdate | null {
-      const file = session.pi ? currentFile(person.role, session) : null
+    updateOf(person: Member, session: OpenSession): RoleUpdate | null {
+      const file = session.pi ? currentFile(roleOf(person), session) : null
       const before = file && approvedFile(person)
       if (!file || (before && printOf(before) === printOf(file))) return null
       return {
         print: printOf(file), isFirst: !before, path: file.path, pathBefore: before?.path ?? null, tools: file.tools, toolsBefore: before?.tools ?? null,
-        lines: changedLines(before?.instructions ?? '', file.instructions), obstacle: checkRole(person.role, factsOf(session), [file]),
+        lines: changedLines(before?.instructions ?? '', file.instructions), obstacle: checkRole(roleOf(person), factsOf(session), [file]),
       }
     },
     /** From now on someone has this version of their role. False when the file says something else by now, or wouldn't work. */
-    approve(person: Person, session: OpenSession, print: string): boolean {
-      const file = session.pi ? currentFile(person.role, session) : null
-      if (!file || printOf(file) !== print || checkRole(person.role, factsOf(session), [file])) return false
-      store.approveRole(person.id, person.role, file)
+    approve(person: Member, session: OpenSession, print: string): boolean {
+      const file = session.pi ? currentFile(roleOf(person), session) : null
+      if (!file || printOf(file) !== print || checkRole(roleOf(person), factsOf(session), [file])) return false
+      store.approveRole(person.id, roleOf(person), file)
       return true
     },
     /** Whether someone can get another role now. */
@@ -121,7 +129,7 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
       }
       return open.map((s) => check(role, s)).find((p) => p !== null) ?? null
     },
-    choicesFor(session: OpenSession, owner: Person | null, returning: Person[]): SessionChoices {
+    choicesFor(session: OpenSession, owner: Person | null, returning: { person: Member; open: OpenSession | null }[]): SessionChoices {
       const { agent, startedWith } = session
       const files = filesFor(agent.path)
       const facts = factsOf(session)
@@ -135,12 +143,16 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
         agent, owner: owner?.name ?? null,
         roles: all.map(({ name, description }) => {
           const file = currentFile(name, session)
-          return { name, description, obstacle: checkRole(name, facts, files) ?? taken, ...(file && { file: { path: file.path, tools: file.tools, instructions: file.instructions, print: printOf(file) } }) }
+          return { name, description, obstacle: checkRole(name, facts, files) ?? taken, ...(file && { file: roleFile(file) }) }
         }),
-        returning: returning.flatMap((p) => {
-          // In Claude Code the session decides the role.
-          const role = session.pi ? p.role : own
-          return role ? [{ id: p.id, name: p.name, role, obstacle: checkRole(role, facts, filesInUse(p, session) ?? files) }] : []
+        returning: returning.flatMap(({ person: p, open }): Returning[] => {
+          const home: Tool = p.tool ?? 'claude'
+          const isMove = home !== (session.pi ? 'pi' : 'claude')
+          const who = { id: p.id, name: p.name, ...(isMove && { movesFrom: home }) }
+          // Within Claude Code the session decides the role.
+          if (!session.pi && !isMove) return (p.added || own === roleOf(p)) && !open && own ? [{ ...who, role: own, obstacle: checkRole(own, facts, files) }] : []
+          const file = session.pi && !approvedFile(p) ? currentFile(roleOf(p), session) : null
+          return [{ ...who, role: p.role, obstacle: open ? stillOpen(p, open) : checkRole(roleOf(p), facts, (session.pi && filesInUse(p, session)) || files), ...(file && { file: roleFile(file) }) }]
         }),
       }
     },

@@ -14,7 +14,7 @@ export interface RepoConfig {
 }
 
 /** Without `agent`, or with null, someone gets the sessions of the project that were started without an agent. */
-export interface Member extends Person { agent?: string | null }
+export interface Member extends Person { agent?: string | null; /** Works in pi now, but came from the project's Claude Code, and keeps their place there. */ moved?: true }
 
 export interface PiConfig {
   dir: string
@@ -31,6 +31,8 @@ export interface Config {
   repos: RepoConfig[]
   people: Member[]
   pi?: PiConfig
+  /** Sessions that were given to someone, in either tool. This comes before every other rule. Null when that person was removed: then it is nobody's. */
+  owners?: Record<string, string | null>
 }
 
 const text = z.string().min(1)
@@ -74,9 +76,14 @@ export function loadConfig(file: string): Config {
   }
 }
 
+/** Whether someone takes part in what their project does in Claude Code, such as the liaison's notes. */
+export const isInProject = (p: Member): boolean => p.tool !== 'pi' || p.moved === true
+
 /** Who a pi session belongs to: the one it was given to, or else the one who has its folder. */
 export function piPersonFor(config: Config, sessionId: string, cwd: string | null): string | null {
   const people = config.pi?.people ?? []
+  const owner = config.owners?.[sessionId]
+  if (owner !== undefined) return owner
   return (people.find((p) => p.sessions?.includes(sessionId)) ?? people.find((p) => !p.sessions && p.path === cwd))?.person ?? null
 }
 

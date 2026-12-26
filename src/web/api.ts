@@ -40,9 +40,9 @@ export async function loadChoices(sessionId: string): Promise<SessionChoices | n
   return response.status === 404 ? null : (await check(response)).json() as Promise<SessionChoices>
 }
 
-/** Someone goes on in a new session, without the history of the old one. */
-export async function continueAs(personId: string, sessionId: string): Promise<void> {
-  await check(await fetch(`/api/people/${personId}/sessions`, json('POST', { sessionId })))
+/** Someone goes on in a new session, without the history of the old one. With the version of the instructions they were shown. */
+export async function continueAs(personId: string, sessionId: string, print?: string): Promise<void> {
+  await check(await fetch(`/api/people/${personId}/sessions`, json('POST', { sessionId, ...(print && { print }) })))
 }
 
 export async function sendPhoto(personId: string, file: File): Promise<void> {

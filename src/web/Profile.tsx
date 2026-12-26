@@ -108,6 +108,13 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
             <Command text={state.restart} />
           </>
         )}
+        {state.restartElsewhere && (
+          <>
+            <h2>Earlier session in {person.tool === 'pi' ? 'Claude Code' : 'pi'}</h2>
+            <p>{person.name} works in {person.tool === 'pi' ? 'pi' : 'Claude Code'} now. This opens the old session, which knows nothing of what happened since.</p>
+            <Command text={state.restartElsewhere} />
+          </>
+        )}
         <div className="profile-actions">
           <button type="button" className="button" onClick={() => onOnlyFrom(person.id)}>Show only messages from {person.name}</button>
           <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Edit profile</button>
