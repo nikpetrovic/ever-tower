@@ -19,7 +19,11 @@ export interface Person {
   former?: { /** Person id */ by: string; name: string; at: string }
   /** Reincarnated: a new person who does the work of someone whose history was lost. */
   tookOver?: { /** Person id */ from: string; name: string; at: string }
+  /** What the user wants from them, apart from what their role says. Both texts may be empty. */
+  assignment?: Assignment & { /** Last change */ at: string }
 }
+
+export interface Assignment { /** A few words that tell people with the same role apart. */ topic: string; text: string }
 
 export interface Role {
   id: string
@@ -83,7 +87,7 @@ export interface SessionChoices {
   /** People who can't come back, and need a successor. */
   successors: Lost[]
   /** Someone who was removed and had this session, or one like it. With the same photo they come back. */
-  before?: Pick<Person, 'name' | 'photo'> & { /** It is their own session, not only one like it. */ isTheirs: boolean }
+  before?: Pick<Person, 'name' | 'photo'> & { /** It is their own session, not only one like it. */ isTheirs: boolean; assignment?: Assignment }
 }
 
 /** An open session of nobody in EverTower. Nothing of its messages is known. */

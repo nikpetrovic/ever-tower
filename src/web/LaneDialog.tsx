@@ -1,3 +1,4 @@
+import { jobOf } from '../shared/profile.ts'
 import type { Person } from '../shared/types.ts'
 import type { LanePlan } from './lanes.ts'
 import { Modal } from './Modal.tsx'
@@ -18,7 +19,7 @@ export function LaneDialog({ people, plan: { shown, others }, onOwnLane, onOther
           return (
             <li key={p.id} className="lane-choice">
               <Face person={p} size={36} />
-              <span><b>{p.name}</b><small>{p.repo} {p.role}</small></span>
+              <span><b>{p.name}</b><small>{jobOf(p)}</small></span>
               <div className="views" role="group" aria-label={p.name}>
                 <button type="button" aria-pressed={isShown} onClick={() => { if (!isShown) onOwnLane(p.id) }}>Own lane</button>
                 <button type="button" aria-pressed={!isShown && others} disabled={isShown && shown.length === 1} onClick={() => onOthers(p.id)}>Others</button>

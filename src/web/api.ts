@@ -1,4 +1,4 @@
-import type { Conversation, Obstacle, Outgoing, Role, SessionChoices, TowerState } from '../shared/types.ts'
+import type { Assignment, Conversation, Obstacle, Outgoing, Role, SessionChoices, TowerState } from '../shared/types.ts'
 
 /** The server's answer when something can't be done, with what to do instead when it knows. */
 export class Refusal extends Error {
@@ -30,7 +30,7 @@ export async function createRole(role: Omit<Role, 'id'>): Promise<void> {
   await check(await fetch('/api/roles', json('POST', role)))
 }
 
-export async function addPerson(person: { sessionId: string; name: string; role?: string; photo: string; print?: string; /** Someone who can't come back; their role is the new one's too. */ succeeds?: string; isMan?: boolean }): Promise<void> {
+export async function addPerson(person: { sessionId: string; name: string; role?: string; photo: string; print?: string; /** Someone who can't come back; their role is the new one's too. */ succeeds?: string; isMan?: boolean; assignment?: Assignment }): Promise<void> {
   await check(await fetch('/api/people', json('POST', person)))
 }
 

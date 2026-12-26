@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { jobOf } from '../shared/profile.ts'
 import type { FormEvent } from 'react'
 import { isChat } from '../shared/chat.ts'
 import type { Conversation, Person } from '../shared/types.ts'
@@ -44,7 +45,7 @@ export function ConversationDialog({ people, editing, onClose, onSaved }: Props)
               {people.map((p) => (
                 <button key={p.id} type="button" aria-pressed={members.includes(p.id)} onClick={() => toggle(p.id)}>
                   <Face person={p} size={34} />
-                  <span>{p.name}<small>{p.repo} {p.role}</small></span>
+                  <span>{p.name}<small>{jobOf(p)}</small></span>
                 </button>
               ))}
             </div>

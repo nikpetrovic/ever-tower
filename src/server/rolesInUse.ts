@@ -143,7 +143,7 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
       }
       return open.map((s) => check(role, s)).find((p) => p !== null) ?? null
     },
-    choicesFor(session: OpenSession, owner: Person | null, returning: { person: Member; open: OpenSession | null }[], lost: Member[]): SessionChoices {
+    choicesFor(session: OpenSession, owner: Person | null, returning: { person: Member; open: OpenSession | null }[], lost: Member[], canBeNew: boolean): SessionChoices {
       const { agent, startedWith } = session
       const files = filesFor(agent.path)
       const facts = factsOf(session)
@@ -152,7 +152,12 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
       const isNew = startedWith && !listed.some((r) => checkRole(r.name, facts, files) === null)
       const all = isNew ? [{ name: startedWith, description: files.find((f) => f.name === startedWith)?.description ?? '' }, ...listed] : listed
       const own = all.find((r) => checkRole(r.name, facts, files) === null)?.name
-      const taken: Obstacle | null = owner && { reason: `This session is ${owner.name}’s, who has this role here. Choose another role for someone else.`, ways: [] }
+      const taken: Obstacle | null = canBeNew || !owner ? null : agent.tool === 'pi'
+        ? { reason: `This session is ${owner.name}’s. Someone else needs a session of their own.`, ways: [{ title: 'Start one', steps: [{ text: 'Run this in a terminal. It then appears as a new agent.', command: freshCommand('pi', agent.path) }] }] }
+        : { reason: `This session stays ${owner.name}’s: it is the only one they can go on in, you have said that it is theirs, or you have written to them there. Someone else needs a session of their own.`, ways: [{ title: 'Start one', steps: [
+          { text: 'Run this in a terminal, and write a first message there.', command: freshCommand('claude', agent.path, startedWith ?? undefined) },
+          { text: `If it doesn’t appear as a new agent, open the profile of ${owner.name} and click “This is someone else…” at the new session.` },
+        ] }] }
       return {
         agent, owner: owner?.name ?? null,
         roles: all.map(({ name, description }) => {

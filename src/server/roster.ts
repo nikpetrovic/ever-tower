@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { basename, dirname } from 'node:path'
-import type { Person } from '../shared/types.ts'
+import type { Assignment, Person } from '../shared/types.ts'
 import { isChat } from '../shared/chat.ts'
 import { isCurrent, repoForPath } from './config.ts'
 import type { Config, Member, RepoConfig } from './config.ts'
@@ -63,12 +63,12 @@ export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[
   }
 }
 
-/** Who a session of this project belongs to: the one with its agent. A session with an agent of nobody, or of more than one after a move, is nobody's, so that the user says who it is. Someone lost gets no new ones. */
+/** Who a session of this project belongs to: the one with its agent. A session with an agent of nobody, or of more than one, is nobody's, so that the user says who it is. Someone lost gets no new ones, but could still have a successor. */
 export function memberFor(config: Config, repo: RepoConfig, agent: string | null): Member | null {
-  const own = config.people.filter((p) => isCurrent(p) && !p.lost && p.tool !== 'pi' && p.repo === repo.name)
+  const own = config.people.filter((p) => isCurrent(p) && p.tool !== 'pi' && p.repo === repo.name)
   const agentOf = (p: Member) => (p.agent === undefined && p.role === 'liaison' ? repo.liaisonAgent : p.agent)
   const [first, ...others] = own.filter((p) => (agentOf(p) ?? null) === agent)
-  return first && others.length === 0 ? first : null
+  return first && !first.lost && others.length === 0 ? first : null
 }
 
 /** The folder's name, with the one above it when another project has the same. */
@@ -125,6 +125,7 @@ export function succeed(store: Store, old: Person, found: Found, { name, photo, 
     store.setSuccessor({ person: old.id, successor: id, at })
     if (!store.roles().some((r) => r.name === role)) store.saveRole({ id: randomUUID(), name: role, description: '' })
     for (const person of [old.id, id]) store.setGender(person, isMan)
+    if (old.assignment) store.setAssignment(id, old.assignment)
     if (old.character) store.updatePerson(id, { character: old.character })
     for (const c of store.conversations()) {
       if (c.members === 'all' || !c.members.includes(old.id)) continue
@@ -137,7 +138,7 @@ export function succeed(store: Store, old: Person, found: Found, { name, photo, 
 }
 
 /** Adds an agent for good. Someone who was removed before may come back with the same messages. `others` are the sessions of whoever has the same agent now. */
-export function addPerson(store: Store, { sessionId, ...found }: Found, { name, role, photo }: Pick<Person, 'name' | 'role' | 'photo'>, others: OwnedSession[] = []): Person {
+export function addPerson(store: Store, { sessionId, ...found }: Found, { name, role, photo, assignment }: Pick<Person, 'name' | 'role' | 'photo'> & { assignment?: Assignment }, others: OwnedSession[] = []): Person {
   const config = store.config()
   const repo = found.tool === 'claude' ? repoForPath(config, found.path) : null
   const place = { ...found, path: repo?.path ?? found.path }
@@ -154,6 +155,7 @@ export function addPerson(store: Store, { sessionId, ...found }: Found, { name, 
     if (before && found.tool === 'claude') store.setAgentOf(row.id, found.agent)
     claim(store, row.id, { ...found, sessionId })
     joinGroup(store, row.id, role)
+    if (assignment) store.setAssignment(row.id, assignment)
   })
   return store.people().find((p) => p.id === row.id)!
 }

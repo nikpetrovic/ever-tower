@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { profileOf } from '../shared/profile.ts'
+import { jobOf, profileOf } from '../shared/profile.ts'
 import { isSameRole } from '../shared/roles.ts'
 import type { Console, Item, Obstacle, Person, PersonState, Role } from '../shared/types.ts'
 import { Refusal, send, sendPhoto } from './api.ts'
+import { AssignmentPart } from './Assignment.tsx'
 import { Consoles } from './Consoles.tsx'
 import { MessageText } from './MessageText.tsx'
 import { Command, ObstacleBox, RoleOff } from './Obstacle.tsx'
@@ -88,7 +89,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
       <div className="profile-body">
         <Face person={person} size={96} />
         <h1>{person.name}</h1>
-        <p className="role">{person.repo} {person.role} <Reincarnated person={person} />{state.roleProblem && <RoleOff />}</p>
+        <p className="role">{jobOf(person)} <Reincarnated person={person} />{state.roleProblem && <RoleOff />}</p>
         {person.tookOver && <p className="role hint">Took over from {person.tookOver.name} on {formatDay(person.tookOver.at)}, and doesn’t know what {person.tookOver.name} did or said.</p>}
         {person.former && <p className="role hint">Couldn’t come back. {person.former.name} took over on {formatDay(person.former.at)}. Earlier messages stay here.</p>}
         {state.lost && <ObstacleBox obstacle={state.lost} />}
@@ -96,6 +97,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
         {state.roleUpdate && <RoleChange person={person} update={state.roleUpdate} onSaved={onSaved} />}
         {description && <p className="role hint">{description}</p>}
         {person.character && <p className="role hint"><b>Character:</b> {person.character}</p>}
+        <AssignmentPart person={person} isLost={state.lost !== undefined} onSaved={onSaved} />
         {!person.former && <><h2>Now</h2><MessageText text={now} /></>}
         {state.sessions.length > 0 && (
           <>

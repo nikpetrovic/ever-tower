@@ -46,6 +46,12 @@ function createDirectory(config: Config, facts: Facts) {
   const workingIn = (repo: string, role: string, at: string): string | null =>
     config.people.filter((p) => !p.tookOver || !byId.has(p.tookOver.from)).map((p) => byId.get(asOf(p.id, at))!)
       .find((p) => isInProject(p) && p.repo === repo && p.role === role)?.id ?? null
+  /** Several can have the same agent. Its name alone then says nothing. */
+  const onlyOneWith = (agent: string): string | undefined => {
+    const all = config.people.filter((p) => p.agent === agent)
+    const [first, ...others] = all.filter((p) => !p.tookOver || !all.some((x) => x.id === p.tookOver!.from))
+    return others.length === 0 ? first?.id : undefined
+  }
   const liaisonIn = (repo: string, at: string) => workingIn(repo, 'liaison', at)
   /** The one a liaison writes notes for. */
   const workerIn = (repo: string, at: string) => workingIn(repo, 'worker', at)
@@ -68,7 +74,7 @@ function createDirectory(config: Config, facts: Facts) {
     // Whoever did the work at that time, if a session of theirs had this name too.
     if (last) return named.find((p) => p.type === 'person' && last.type === 'person' && p.personId === asOf(last.personId, at)) ?? last
     const repo = config.repos.find((r) => r.liaisonAgent === name)
-    const personId = (repo && liaisonIn(repo.name, at)) ?? config.people.find((p) => p.agent === name)?.id
+    const personId = (repo && liaisonIn(repo.name, at)) ?? onlyOneWith(name)
     return personId ? { type: 'person', personId: asOf(personId, at) } : null
   }
   return {
@@ -87,6 +93,7 @@ function createDirectory(config: Config, facts: Facts) {
     originOf: (party: Party): Party => (party.type === 'person' ? { type: 'person', personId: asOf(party.personId, LONG_AGO) } : party),
     isFormer: (party: Party) => party.type === 'person' && byId.get(party.personId)?.former !== undefined,
     isLiaison: (id: string) => config.people.some((p) => p.id === id && p.role === 'liaison'),
+    isWorkerIn: (id: string | null, repo: string) => config.people.some((p) => p.id === id && isInProject(p) && p.repo === repo && p.role === 'worker'),
     isPerson: (id: string) => config.people.some((p) => p.id === id),
     repoOf: (p: Party) => (p.type === 'person' ? config.people.find((x) => x.id === p.personId)?.repo : undefined),
   }
@@ -286,11 +293,13 @@ function noteItem(n: NoteRow, facts: Facts, settling: OutgoingRow[], d: Director
   const writers = new Set(facts.touches
     .filter((t) => time(t.at) >= time(n.at) - TOUCH_BEFORE_MS && time(t.at) <= time(n.at) + TOUCH_AFTER_MS)
     .map((t) => d.personForSession(t.sessionId)))
-  const author = worker && writers.has(worker) && !writers.has(liaison) ? worker : liaison
+  // There may be more than one worker.
+  const writer = worker && writers.has(worker) ? worker : [...writers].find((w) => d.isWorkerIn(w, n.repo))
+  const author = writer && !writers.has(liaison) ? writer : liaison
   const isAnswered = settling.some((o) => o.answers === n.id && o.to === author)
   // A note that moved to "Needs the user" is for the user from then on. A liaison's goes to its worker, who asks the user.
-  const isForUser = (author === worker || !worker) && (n.section === 'user' || current?.some((c) => c.section === 'user' && c.text === n.text))
-  const reader = author === worker ? liaison : worker
+  const isForUser = (author !== liaison || !worker) && (n.section === 'user' || current?.some((c) => c.section === 'user' && c.text === n.text))
+  const reader = author !== liaison ? liaison : worker
   if (!isForUser && !reader) return []
   return [{
     id: n.id, kind: 'within', via: 'note', at: n.at, dateOnly: n.dateOnly, from: { type: 'person', personId: author },

@@ -1,4 +1,5 @@
 import { useContext, useId, useState } from 'react'
+import { jobOf } from '../shared/profile.ts'
 import type { ReactNode } from 'react'
 import { isChat } from '../shared/chat.ts'
 import type { Conversation, Person, RunningAgent } from '../shared/types.ts'
@@ -87,7 +88,7 @@ export function Sidebar({ conversations, unread, people, running, current, onCho
         {people.map((p) => (
           <button key={p.id} type="button" className="entry" onClick={() => onPerson(p.id)}>
             <Face person={p} size={34} />
-            <span>{p.name}<small>{p.repo} {p.role}</small><Reincarnated person={p} />{states.some((s) => s.personId === p.id && s.lost) && <Lost />}{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
+            <span>{p.name}<small>{jobOf(p)}</small><Reincarnated person={p} />{states.some((s) => s.personId === p.id && s.lost) && <Lost />}{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
           </button>
         ))}
       </Part>

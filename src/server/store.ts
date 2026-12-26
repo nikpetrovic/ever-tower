@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ROLES, FIRST_ROLE_IDS, isSameRole } from '../shared/roles.ts'
 import type { AgentFile } from './agentFiles.ts'
-import type { Conversation, Outgoing, Person, Role } from '../shared/types.ts'
+import type { Assignment, Conversation, Outgoing, Person, Role } from '../shared/types.ts'
 import type { Config } from './config.ts'
 import { characterFor } from '../shared/characters.ts'
 import type { InboxNote } from './inbox.ts'
@@ -65,6 +65,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS successions (person TEXT PRIMARY KEY, successor TEXT, at TEXT);
   CREATE TABLE IF NOT EXISTS genders (person TEXT PRIMARY KEY, is_man INTEGER);
   CREATE TABLE IF NOT EXISTS used_photos (photo TEXT PRIMARY KEY, person TEXT);
+  CREATE TABLE IF NOT EXISTS assignments (person TEXT PRIMARY KEY, topic TEXT, text TEXT, at TEXT);
   CREATE TABLE IF NOT EXISTS approved_roles (person TEXT PRIMARY KEY, role TEXT, file TEXT);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
@@ -293,11 +294,22 @@ export function openStore(file: string, config: Config) {
       current = null
       return isRemoved
     },
+    /** An empty one stays, so that the agent is told that the earlier one is over. */
+    setAssignment: (person: string, { topic, text }: Assignment): void => { run('INSERT OR REPLACE INTO assignments VALUES (?, ?, ?, ?)', person, topic, text, new Date().toISOString()) },
+    /** Also of someone who was removed. */
+    assignmentOf: (person: string): Assignment | undefined => {
+      const row = get<Assignment>('SELECT topic, text FROM assignments WHERE person = ?', person)
+      return row && { ...row }
+    },
+    /** Whether a session has a message from the user, or may get one that is on its way to this person. */
+    hasMessage: (session: string, person: string, names: string[]): boolean =>
+      get("SELECT 1 FROM receipts WHERE session = ? AND from_name = 'EverTower'", session) !== undefined || store.unreadOutgoing(person).some((o) => o.session === undefined || names.includes(o.session)),
     people: (): Person[] => {
+      const assignments = new Map(all<Assignment & { person: string; at: string }>('SELECT person, topic, text, at FROM assignments').map(({ person, ...a }) => [person, a]))
       const changes = new Map(all<{ id: string; name: string | null; photo: string | null; character: string | null }>('SELECT * FROM people').map((p) => [p.id, p]))
       // Someone who was removed since is no longer in the list, but still has a name.
       const nameOf = (id: string, known: string) => changes.get(id)?.name ?? (known || get<{ name: string }>('SELECT name FROM added WHERE id = ?', id)?.name || 'someone')
-      return store.config().people.map((p) => ({ ...p, ...(p.former && { former: { ...p.former, name: nameOf(p.former.by, p.former.name) } }), ...(p.tookOver && { tookOver: { ...p.tookOver, name: nameOf(p.tookOver.from, p.tookOver.name) } }), name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo, character: changes.get(p.id)?.character ?? p.character ?? characterFor(p.id) }))
+      return store.config().people.map((p) => ({ ...p, ...(assignments.has(p.id) && { assignment: assignments.get(p.id)! }), ...(p.former && { former: { ...p.former, name: nameOf(p.former.by, p.former.name) } }), ...(p.tookOver && { tookOver: { ...p.tookOver, name: nameOf(p.tookOver.from, p.tookOver.name) } }), name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo, character: changes.get(p.id)?.character ?? p.character ?? characterFor(p.id) }))
     },
     updatePerson: (id: string, patch: { name?: string; photo?: string; character?: string }): Person => {
       run(`INSERT INTO people (id, name, photo, character) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE
