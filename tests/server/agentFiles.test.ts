@@ -22,8 +22,23 @@ it('tells no limits from no tools', () => {
   expect(parseAgentFile(agent('a', 'tools: []\n'), 'x')!.tools).toEqual([])
   expect(parseAgentFile(agent('a', 'tools:\n'), 'x')!.tools).toEqual([])
 })
-it('takes no file without a name or instructions', () => {
-  for (const text of ['Just text', '---\nname: a\n---\n', '---\ndescription: a\n---\nDo it.', '---\nname: a\nDo it.']) expect(parseAgentFile(text, 'x')).toBeNull()
+it('takes no other text for an agent, but notices one that isn’t complete', () => {
+  expect(parseAgentFile('Just text', '/p/r.md')).toBeNull()
+  expect(parseAgentFile('---\nname: a\n---\n', '/p/r.md')).toMatchObject({ name: 'a', unclear: expect.stringMatching(/no instructions/) })
+  for (const text of ['---\ndescription: a\n---\nDo it.', '---\nmodel: opus\nDo it.', '---\n- a\n---\nDo it.']) expect(parseAgentFile(text, '/p/r.md'), text).toMatchObject({ name: 'r', unclear: expect.any(String) })
+})
+it('never lets a looser file take the place of one that is written oddly', () => {
+  write('mine', 'r.md', agent('r'))
+  const odd = {
+    bom: `\uFEFF${agent('r', 'tools: Read\n')}`, fence: agent('r', 'tools: Read\n').replaceAll('---', '--- '), cr: agent('r', 'tools: Read\n').replaceAll('\n', '\r'),
+    space: '---\nname : r\ntools: [Read\n---\nDo it.', quoted: '---\n"name": r\ntools: [Read\n---\nDo it.', comment: '---\nname: r # me\ntools: [Read\n---\nDo it.',
+  }
+  for (const [name, text] of Object.entries(odd)) {
+    write(name, 'other.md', text)
+    const [first] = readAgentFiles([join(root, name), join(root, 'mine')]).filter((f) => f.name === 'r')
+    expect(first!.path, name).toBe(join(root, name, 'other.md'))
+    expect(first!.tools === null, name).toBe(false)
+  }
 })
 it('prefers the project’s own file, and skips folders that aren’t there', () => {
   write('project', 'r.md', agent('researcher', '', 'Ours.'))
@@ -43,6 +58,21 @@ it('reads the other files when one is broken, and names one that can’t be read
   mkdirSync(join(root, 'p/folder.md'))
   symlinkSync(join(root, 'gone.md'), join(root, 'p/link.md'))
   const onProblem = vi.fn()
-  expect(readAgentFiles([join(root, 'p')], onProblem).map((f) => f.name)).toEqual(['good'])
+  expect(readAgentFiles([join(root, 'p')], onProblem).map((f) => [f.name, 'unclear' in f])).toEqual([['good', false], ['locked', true]])
   expect(onProblem.mock.calls).toEqual([[join(root, 'p/locked.md'), expect.stringMatching(/EACCES/)]])
+})
+it('reads limits however YAML lets them be written', () => {
+  for (const line of ['tools : Read', '"tools": Read', 'tools: Read # only this', 'tools: >-\n  Read', '? tools\n: Read', 'tools: [Read]']) {
+    expect(parseAgentFile(agent('a', `${line}\n`), 'x'), line).toMatchObject({ tools: ['Read'] })
+    expect(parseAgentFile(agent('a', `${line}\n`), 'x'), line).not.toHaveProperty('unclear')
+  }
+  expect(parseAgentFile(agent('a', '"disallowedTools" : Write\n'), 'x')).toMatchObject({ denied: ['Write'] })
+  expect(parseAgentFile(agent('a', 'tools: [Bash(git log, git diff), Read]\n'), 'x')).toMatchObject({ tools: ['Bash(git log, git diff)', 'Read'] })
+})
+it('never guesses a limit it can’t understand, and names the line', () => {
+  for (const line of ['Tools: Read', 'allowed-tools: Read', 'disallowed_tools: Write', 'tools: { a: b }', 'tools: 5', 'tools: [Read, 5]', 'tools: *', 'tools: *none', 'tools: Read\ntools: Write', 'disallowedTools:', '<<: { tools: Read }', 'tools: [Read', 'tool: Read', 'disabled-tools: Write', 't\u043eols: Read', '\uff54ools: Read', '[tools]: Read', 'x: &k tools\n*k : 5']) {
+    const file = parseAgentFile(agent('a', `${line}\n`), 'x')
+    expect(file?.name, line).toBe('a')
+    expect(file?.unclear, line).toMatch(/^Line [4-7]: /)
+  }
 })

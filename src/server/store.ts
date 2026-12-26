@@ -3,6 +3,7 @@ import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_ROLES, FIRST_ROLE_IDS, isSameRole } from '../shared/roles.ts'
+import type { AgentFile } from './agentFiles.ts'
 import type { Conversation, Outgoing, Person, Role } from '../shared/types.ts'
 import type { Config } from './config.ts'
 import { characterFor } from '../shared/characters.ts'
@@ -59,6 +60,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT, photo TEXT, character TEXT);
   CREATE TABLE IF NOT EXISTS added (id TEXT PRIMARY KEY, path TEXT, agent TEXT, tool TEXT, repo TEXT, role TEXT, name TEXT, photo TEXT, removed INTEGER);
   CREATE TABLE IF NOT EXISTS added_sessions (session TEXT PRIMARY KEY, person TEXT);
+  CREATE TABLE IF NOT EXISTS approved_roles (person TEXT PRIMARY KEY, role TEXT, file TEXT);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT);
@@ -236,6 +238,12 @@ export function openStore(file: string, config: Config) {
       current = null
       return isChanged
     },
+    /** The version of a role that the user approved for someone. */
+    approvedRole: (person: string): { role: string; file: AgentFile } | null => {
+      const row = get<{ role: string; file: string }>('SELECT role, file FROM approved_roles WHERE person = ?', person)
+      return row ? { role: row.role, file: JSON.parse(row.file) as AgentFile } : null
+    },
+    approveRole: (person: string, role: string, file: AgentFile): void => { run('INSERT OR REPLACE INTO approved_roles VALUES (?, ?, ?)', person, role, JSON.stringify(file)) },
     /** False for people of the settings file. */
     removeAdded: (id: string): boolean => {
       const isRemoved = run('UPDATE added SET removed = 1 WHERE id = ? AND removed = 0', id)

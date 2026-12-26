@@ -516,6 +516,16 @@ test('gives an agent in pi a role that really works, and blocks one that doesnâ€
     await expect(marina).not.toContainText('Role not active')
     await marina.click()
     await expect(page.getByRole('complementary', { name: 'Profile of Marina R News' })).toContainText('pi --session m1')
+    // Someone else gives her more tools: she keeps what the user approved.
+    writeFileSync(join(root, '.claude/agents/researcher.md'), '---\nname: researcher\ntools: Read, WebSearch, Bash\n---\nFind it.\nRun it.\n')
+    await expect(marina).toContainText('Role file changed', { timeout: 6000 })
+    const change = page.getByRole('region', { name: 'Changed role' })
+    await expect(change).toContainText('May now also use: Bash')
+    await expect(change.locator('ins')).toHaveText('Run it.')
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'role-change.png') })
+    await change.getByRole('button', { name: 'Use the new version' }).click()
+    await expect(change).toHaveCount(0)
+    await expect(marina).not.toContainText('Role')
     // Without her instructions the role can no longer be shown as real.
     rmSync(join(root, '.claude/agents/researcher.md'))
     await expect(marina).toContainText('Role not active', { timeout: 6000 })

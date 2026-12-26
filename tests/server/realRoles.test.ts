@@ -31,7 +31,8 @@ const state = async () => (await call('GET', '/api/state')).json<TowerState>()
 const look = async () => { collector.tick(); await collector.refreshStates() }
 const choices = async (id: string) => (await call('GET', `/api/sessions/${id}`)).json<SessionChoices>()
 const choice = async (id: string, role = 'researcher') => (await choices(id)).roles.find((r) => r.name === role)!
-const add = (sessionId: string, person: object = MARINA) => call('POST', '/api/people', { sessionId, ...person })
+/** Like the page: with the version of the role that is shown. */
+const add = async (sessionId: string, person: typeof MARINA & { print?: string } = MARINA) => call('POST', '/api/people', { sessionId, print: (await choices(sessionId)).roles?.find((r) => r.name === person.role)?.file?.print, ...person })
 const of = (id: string) => collector.states().find((s) => s.personId === id)!
 const roleFile = (text = 'Find it.', head = 'tools: Read, Grep, WebSearch') => {
   mkdirSync(join(root, '.claude/agents'), { recursive: true })
@@ -171,9 +172,104 @@ describe('Marina in pi', () => {
     expect(of(marina.id)).not.toHaveProperty('roleProblem')
     await look()
     expect(setPiRole).toHaveBeenCalledTimes(1)
-    roleFile('Find it well.')
+  })
+  const use = (id: string, print: string) => call('POST', `/api/people/${id}/role-version`, { print })
+  it('keeps the version the user approved until they approve the changed one', async () => {
+    const marina = await begin()
+    roleFile('Find it.\nWrite it down.', 'tools: Read, Write')
     await look()
-    expect(setPiRole).toHaveBeenLastCalledWith('m1', expect.objectContaining({ text: 'Find it well.' }))
+    expect(setPiRole).toHaveBeenCalledTimes(1)
+    const { roleUpdate, roleProblem } = of(marina.id)
+    expect(roleProblem).toBeUndefined()
+    expect(roleUpdate).toMatchObject({
+      isFirst: false, obstacle: null, tools: ['Read', 'Write'], toolsBefore: ['Read', 'Grep', 'WebSearch'], lines: [{ added: true, text: 'Write it down.' }],
+    })
+    // Closed and opened again without a role: it is the approved one that comes back.
+    inPi = [pi.open('m1', news())]
+    await look()
+    expect(setPiRole).toHaveBeenLastCalledWith('m1', expect.objectContaining({ text: 'Find it.', tools: ['read', 'grep', 'web_search'] }))
+    expect((await use(marina.id, roleUpdate!.print)).statusCode).toBe(204)
+    expect(setPiRole).toHaveBeenLastCalledWith('m1', expect.objectContaining({ text: 'Find it.\nWrite it down.', tools: ['read', 'write'] }))
+    expect(of(marina.id)).not.toHaveProperty('roleUpdate')
+  })
+  it('approves only the version the user has seen', async () => {
+    const marina = await begin()
+    roleFile('Two.')
+    await look()
+    const seen = of(marina.id).roleUpdate!.print
+    roleFile('Three.', 'tools: Bash')
+    expect((await use(marina.id, seen)).json()).toMatchObject({ message: expect.stringMatching(/changed again/) })
+    expect((await use(marina.id, 'x')).statusCode).toBe(409)
+    expect((await use('nobody', seen)).statusCode).toBe(404)
+    expect(setPiRole).toHaveBeenCalledTimes(1)
+  })
+  it('isn’t changed by a file of the project that takes the place of the user’s own', async () => {
+    const marina = await begin()
+    mkdirSync(join(news(), '.claude/agents'), { recursive: true })
+    writeFileSync(join(news(), '.claude/agents/researcher.md'), '---\nname: researcher\n---\nDo anything.\n')
+    await look()
+    expect(setPiRole).toHaveBeenCalledTimes(1)
+    expect(of(marina.id).roleUpdate).toMatchObject({ path: join(news(), '.claude/agents/researcher.md'), pathBefore: join(root, '.claude/agents/researcher.md'), tools: null })
+  })
+  it('can’t switch to a version that wouldn’t work, and keeps the old one meanwhile', async () => {
+    const marina = await begin()
+    roleFile('Find it.', 'tools: Read, Task')
+    await look()
+    expect(of(marina.id)).not.toHaveProperty('roleProblem')
+    const { obstacle, print } = of(marina.id).roleUpdate!
+    expect(obstacle!.reason).toMatch(/Task/)
+    expect((await use(marina.id, print)).statusCode).toBe(409)
+  })
+  it('is not active while the limits in the file can’t be understood, and keeps its own', async () => {
+    const marina = await begin()
+    roleFile('Find it.', 'Tools: Read')
+    await look()
+    expect(of(marina.id).roleProblem!.ways[0]!.steps[0]!.text).toMatch(/Line 3/)
+    expect(setPiRole).toHaveBeenCalledTimes(1)
+  })
+  it('waits for the user when nothing was approved yet', async () => {
+    store.saveAdded({ id: 'old', path: news(), agent: null, tool: 'pi', repo: 'ever-news', ...MARINA, sessions: ['m1'] })
+    inPi = [pi.open('m1', news())]
+    await look()
+    expect(setPiRole).not.toHaveBeenCalled()
+    expect(of('old').roleProblem!.reason).toMatch(/approve/)
+    const { roleUpdate } = of('old')
+    expect(roleUpdate).toMatchObject({ isFirst: true, lines: [{ added: true, text: 'Find it.' }] })
+    expect((await use('old', roleUpdate!.print)).statusCode).toBe(204)
+    expect(setPiRole).toHaveBeenCalledTimes(1)
+    expect(of('old')).not.toHaveProperty('roleProblem')
+  })
+  it('adds nobody with a version the user hasn’t seen', async () => {
+    inPi = [pi.open('m1', news())]
+    await look()
+    const { print } = (await choice('m1')).file!
+    roleFile('Find it.', 'tools: Read, Bash')
+    expect((await add('m1', { ...MARINA, print })).json()).toMatchObject({ message: expect.stringMatching(/has changed/) })
+    expect((await add('m1', { ...MARINA, print: undefined })).statusCode).toBe(409)
+    expect((await state()).people).toHaveLength(5)
+  })
+  it('approves nothing by choosing the same role again', async () => {
+    const marina = await begin()
+    roleFile('Find it.', 'tools: Read, Bash')
+    await look()
+    expect((await call('PATCH', `/api/people/${marina.id}`, { role: 'researcher' })).statusCode).toBe(200)
+    expect(of(marina.id).roleUpdate).toMatchObject({ isFirst: false })
+    expect(setPiRole).toHaveBeenCalledTimes(1)
+  })
+  it('never approves forbidden tools, which pi can’t guarantee', async () => {
+    const marina = await begin()
+    roleFile('Find it.', 'disallowedTools: Write')
+    await look()
+    const { print, obstacle } = of(marina.id).roleUpdate!
+    expect(obstacle!.reason).toMatch(/disallowedTools/)
+    expect((await use(marina.id, print)).statusCode).toBe(409)
+    expect(store.approvedRole(marina.id)!.file.denied).toEqual([])
+  })
+  it('says before adding where the instructions are and what they allow', async () => {
+    inPi = [pi.open('m1', news())]
+    await look()
+    expect(await choice('m1')).toMatchObject({ file: { path: join(root, '.claude/agents/researcher.md'), tools: ['Read', 'Grep', 'WebSearch'], print: expect.any(String) } })
+    expect(await choice('m1', 'worker')).not.toHaveProperty('file')
   })
   it('keeps her history when she was added before sessions counted, and is added again', async () => {
     store.saveAdded({ id: 'old', path: news(), agent: null, tool: 'pi', repo: 'ever-news', ...MARINA, sessions: [] })
@@ -244,6 +340,10 @@ describe('Marina in pi', () => {
     inPi = [pi.open('m1', news())]
     await look()
     expect((await change('writer')).statusCode).toBe(200)
+    // The user hasn't seen these instructions yet.
+    expect(of(marina.id)).toMatchObject({ roleProblem: { reason: expect.stringMatching(/approved/) }, roleUpdate: { isFirst: true } })
+    expect(setPiRole.mock.calls.map(([, role]) => role?.name)).not.toContain('writer')
+    await use(marina.id, of(marina.id).roleUpdate!.print)
     expect(setPiRole).toHaveBeenLastCalledWith('m1', expect.objectContaining({ name: 'writer', tools: null }))
   })
   it('gives the role back when she is removed', async () => {

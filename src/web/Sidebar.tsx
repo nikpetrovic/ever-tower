@@ -3,6 +3,7 @@ import type { Conversation, Person, RunningAgent } from '../shared/types.ts'
 import { Logo } from './Logo.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { RoleOff } from './Obstacle.tsx'
+import { RoleChanged } from './RoleChange.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
 import { describing, DirectoryContext, Face, useActivity } from './people.tsx'
 
@@ -35,7 +36,7 @@ export function Sidebar({ conversations, unread, people, running, current, onCho
       {people.map((p) => (
         <button key={p.id} type="button" className="entry" onClick={() => onPerson(p.id)}>
           <Face person={p} size={34} />
-          <span>{p.name}<small>{p.repo} {p.role}</small>{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}<WorkingIn person={p} /></span>
+          <span>{p.name}<small>{p.repo} {p.role}</small>{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
         </button>
       ))}
       <button type="button" className="entry" onClick={onRoles}>Roles</button>
