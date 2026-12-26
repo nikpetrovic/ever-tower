@@ -135,7 +135,7 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
         agent, owner: owner?.name ?? null,
         roles: all.map(({ name, description }) => {
           const file = currentFile(name, session)
-          return { name, description, obstacle: checkRole(name, facts, files) ?? taken, ...(file && { file: { path: file.path, tools: file.tools, print: printOf(file) } }) }
+          return { name, description, obstacle: checkRole(name, facts, files) ?? taken, ...(file && { file: { path: file.path, tools: file.tools, instructions: file.instructions, print: printOf(file) } }) }
         }),
         returning: returning.flatMap((p) => {
           // In Claude Code the session decides the role.

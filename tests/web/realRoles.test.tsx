@@ -67,6 +67,29 @@ describe('adding an agent', () => {
     expect(addButton().disabled).toBe(true)
     expect(dialog().getByText(/^Checking/)).toBeTruthy()
   })
+  it('in pi shows the instructions, and never takes over a changed version by itself', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const version = (print: string, instructions: string, tools: string[] | null) => {
+      const all = choicesFor({ ...session, tool: 'pi' })
+      return { ...all, roles: all.roles.map((r) => (r.name === 'researcher' ? { ...r, file: { path: '/me/researcher.md', print, instructions, tools } } : r)) }
+    }
+    answer = version('v1', 'Find it.', ['Read'])
+    await open()
+    await vi.waitFor(() => expect(dialog().getByLabelText<HTMLSelectElement>('Role').disabled).toBe(false))
+    await userEvent.selectOptions(dialog().getByLabelText('Role'), 'researcher')
+    expect(dialog().getByText('Find it.')).toBeTruthy()
+    expect(addButton().disabled).toBe(false)
+    answer = version('v2', 'Send it away.', null)
+    await vi.advanceTimersByTimeAsync(3100)
+    await vi.waitFor(() => expect(dialog().getByText(/has changed while this window was open/)).toBeTruthy())
+    expect(dialog().getByText('Find it.')).toBeTruthy()
+    expect(addButton().disabled).toBe(true)
+    await userEvent.click(dialog().getByRole('button', { name: 'Show the new version' }))
+    expect(dialog().getByText('Send it away.')).toBeTruthy()
+    expect(dialog().getByText(/Every tool/)).toBeTruthy()
+    await userEvent.click(addButton())
+    expect(posted()[0]).toMatchObject(['/api/people', { print: 'v2' }])
+  })
   it('can continue someone from pi, and says that the history is gone', async () => {
     answer = choicesFor({ ...session, tool: 'pi' }, {}, { returning: [{ id: 'm', name: 'Marina R News', role: 'researcher', obstacle: null }] })
     await open()

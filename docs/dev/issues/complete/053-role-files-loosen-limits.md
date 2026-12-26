@@ -22,7 +22,7 @@ A changed file was applied within seconds. Another agent in the project could gi
 - Until then the agent keeps the approved version, also after a restart. It still gets messages, because its role is real.
 - The profile shows the file, the tools that came and went, and the changed lines. The people list says "Role file changed".
 - The click approves exactly the version that was shown. If the file changed again meanwhile, nothing happens and the page says so.
-- "Agent details" shows the file and the tools before someone is added. If the file changes while the window is open, nobody is added and the page says so.
+- "Agent details" shows the file, the tools and the instructions before someone is added. In pi, adding approves exactly what is shown: when the file changes while the window is open, the button is off until the user has looked at the new version.
 - Someone who had a role before this version has to be approved once.
 - When the file is gone or unclear, the role isn't active, as in 051. The session keeps its limits.
 
