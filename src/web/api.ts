@@ -30,7 +30,7 @@ export async function createRole(role: Omit<Role, 'id'>): Promise<void> {
   await check(await fetch('/api/roles', json('POST', role)))
 }
 
-export async function addPerson(person: { sessionId: string; name: string; role: string; photo: string; print?: string }): Promise<void> {
+export async function addPerson(person: { sessionId: string; name: string; role?: string; photo: string; print?: string; /** Someone who can't come back; their role is the new one's too. */ succeeds?: string; isMan?: boolean }): Promise<void> {
   await check(await fetch('/api/people', json('POST', person)))
 }
 
@@ -43,6 +43,12 @@ export async function loadChoices(sessionId: string): Promise<SessionChoices | n
 /** Someone goes on in a new session, without the history of the old one. With the version of the instructions they were shown. */
 export async function continueAs(personId: string, sessionId: string, print?: string): Promise<void> {
   await check(await fetch(`/api/people/${personId}/sessions`, json('POST', { sessionId, ...(print && { print }) })))
+}
+
+/** For someone who isn't there yet. Returns its address. */
+export async function uploadPhoto(file: File): Promise<string> {
+  const response = await check(await fetch('/api/photos', { method: 'POST', headers: { 'content-type': file.type }, body: file }))
+  return (await response.json() as { photo: string }).photo
 }
 
 export async function sendPhoto(personId: string, file: File): Promise<void> {

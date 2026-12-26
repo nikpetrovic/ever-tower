@@ -15,6 +15,10 @@ export interface Person {
   tool?: 'pi'
   /** Added on the page, so it can be removed there. */
   added?: true
+  /** Someone else does their work now, because their history was lost. Only their earlier messages are left. */
+  former?: { /** Person id */ by: string; name: string; at: string }
+  /** Reincarnated: a new person who does the work of someone whose history was lost. */
+  tookOver?: { /** Person id */ from: string; name: string; at: string }
 }
 
 export interface Role {
@@ -56,6 +60,18 @@ export interface Returning {
   file?: RoleFile
 }
 
+/** Someone whose history is gone. A new person can take over their work in an open session. */
+export interface Lost {
+  id: string
+  name: string
+  role: string
+  /** Null when the photo doesn't tell. */
+  isMan: boolean | null
+  obstacle: Obstacle | null
+  /** Only in pi, where the user has to approve the instructions first. */
+  file?: RoleFile
+}
+
 /** Everything needed to decide who an open session is. */
 export interface SessionChoices {
   agent: RunningAgent
@@ -64,6 +80,10 @@ export interface SessionChoices {
   roles: { name: string; description: string; obstacle: Obstacle | null; /** Where its instructions are, and what it may use: null for every tool. */ file?: RoleFile }[]
   /** People whose session is closed and who can go on in this one. In Claude Code they get the role it was started with. */
   returning: Returning[]
+  /** People who can't come back, and need a successor. */
+  successors: Lost[]
+  /** Someone who was removed and had this session, or one like it. With the same photo they come back. */
+  before?: Pick<Person, 'name' | 'photo'> & { /** It is their own session, not only one like it. */ isTheirs: boolean }
 }
 
 /** An open session of nobody in EverTower. Nothing of its messages is known. */
@@ -171,6 +191,8 @@ export interface PersonState {
   roleProblem?: Obstacle
   /** Only in pi, where EverTower applies the role: a version the user hasn't approved. The old one stays until then. */
   roleUpdate?: RoleUpdate
+  /** Set when they can't come back, because the history of their last session is gone. Says how to get a successor. */
+  lost?: Obstacle
   /** The command that continues their last session. */
   restart?: string
   /** The same for their last session in the tool they don't work in now. */
@@ -180,7 +202,10 @@ export interface PersonState {
 }
 
 export interface TowerState {
+  /** Also those who are former, for the sake of their messages. */
   people: Person[]
+  /** Photos that someone has or had. Nobody else gets them. */
+  usedPhotos: string[]
   states: PersonState[]
   /** Address of the user's own picture. */
   yourPhoto: string | null

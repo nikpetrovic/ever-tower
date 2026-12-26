@@ -21,4 +21,6 @@ export function ObstacleBox({ obstacle: { reason, ways } }: { obstacle: Obstacle
 /** Something to run in a terminal. */
 export const Command = ({ text }: { text: string }) => <div className="command"><code>{text}</code> <CopyButton text={text} /></div>
 
+export const Lost = () => <span className="status role-off">Can’t come back</span>
+
 export const RoleOff = () => <span className="status role-off">Role not active</span>

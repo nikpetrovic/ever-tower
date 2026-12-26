@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Console, Obstacle, Person, PersonState, RunningAgent, SessionChoices, TowerEvent } from '../shared/types.ts'
-import { isInProject, piPersonFor, repoForPath } from './config.ts'
+import { isCurrent, isInProject, piPersonFor, repoForPath } from './config.ts'
 import type { Config, Member, RepoConfig } from './config.ts'
 import { compareInbox } from './inbox.ts'
 import { HELPER_NAME } from './courier.ts'
@@ -11,7 +11,8 @@ import { parsePiLines, piFolderName, sessionIdOf } from './pi.ts'
 import type { PiRole, PiSession } from './piLink.ts'
 import { createRolesInUse } from './rolesInUse.ts'
 import type { LastPlace, OpenSession } from './rolesInUse.ts'
-import { memberFor } from './roster.ts'
+import { memberFor, removedBefore } from './roster.ts'
+import { claudeFolderName as folderName, createHistory } from './history.ts'
 import type { Found, OwnedSession, Tool } from './roster.ts'
 import { combineStatus, parseAgents } from './status.ts'
 import type { AgentSession } from './status.ts'
@@ -21,18 +22,21 @@ import { parseLine } from './transcript.ts'
 
 const FILES_EVERY_MS = 1000
 const STATUS_EVERY_MS = 2000
+/** Claude Code deletes transcripts this long after their last use, unless the user has set another time. */
+const CLEANUP_AFTER_MS = 30 * 24 * 60 * 60 * 1000
+
+const LOST_UNKNOWN = 'Can’t check who can be continued'
 
 interface Deps { config: Config; store: Store; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]>; setPiRole?: (sessionId: string, role: PiRole | null) => Promise<boolean> }
 export type Collector = ReturnType<typeof createCollector>
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
-/** Claude Code names a project's folder after its path. */
-const folderName = (path: string) => path.replace(/[^a-zA-Z0-9]/g, '-')
 
 export function createCollector({ config, store, listAgents, listPi = async () => [], setPiRole = async () => false }: Deps) {
   const joiner = createJoiner(store)
   const roles = createRolesInUse({ store, claudeDir: config.claudeDir })
+  const hasHistory = createHistory(config)
   const listeners = new Set<(e: TowerEvent) => void>()
   const projectsDir = join(config.claudeDir, 'projects')
   const isOwnFolder = (dir: string) => store.config().repos.some((r) => dir === folderName(r.path))
@@ -186,7 +190,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     const tool = homeOf(p) === 'pi' ? 'claude' : 'pi'
     const last = lastPlaceOf(p, tool)
     const plain = restartOf(p, tool)
-    if (!last || !plain) return {}
+    if (!last || !plain || !hasHistory(tool, last.sessionId, last.path)) return {}
     // In pi, EverTower gives the role again when the session opens.
     if (tool === 'pi') return { restartElsewhere: plain }
     const agent: RunningAgent = { sessionId: last.sessionId, name: p.name, project: basename(last.path), path: last.path, status: 'offline' }
@@ -205,7 +209,50 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     return (await Promise.all(changes.map((c) => setPiRole(c.sessionId, c.role)))).includes(true)
   }
 
+  const currentPeople = () => store.config().people.filter(isCurrent)
+  /** Uses the names and photos the user has given. */
+  const asShown = (people: Member[]): Member[] => {
+    const shown = new Map(store.people().map((p) => [p.id, p]))
+    return people.map((p) => ({ ...p, name: shown.get(p.id)?.name ?? p.name, photo: shown.get(p.id)?.photo ?? p.photo }))
+  }
+  const isHistoryGone = (p: Member): boolean => {
+    const last = joiner.lastSession(p.id, homeOf(p))
+    return last !== null && !hasHistory(homeOf(p), last.sessionId, last.cwd)
+  }
+  /** Looks who can't be continued any more. From then on new sessions aren't theirs, but everything until now stays theirs. */
+  const findLost = (goneOn: ReadonlySet<string> = new Set()) => {
+    const changed = currentPeople().filter((p) => {
+      const isLost = openSessionsOf(p).length === 0 && !goneOn.has(p.id) && isHistoryGone(p)
+      return isLost !== (p.lost === true)
+    })
+    if (changed.length === 0) return
+    // Whoever came instead has the same agent, which no longer tells them apart once the old one is back.
+    const back = new Set(changed.filter((p) => p.lost).map((p) => p.repo))
+    const affected = [...changed, ...currentPeople().filter((p) => back.has(p.repo) && !changed.includes(p))]
+    const sessions = affected.flatMap((p) => joiner.sessionsOf(p.id))
+    store.transaction(() => {
+      sessions.forEach(store.giveSession)
+      changed.forEach((p) => store.setLost(p.id, !p.lost))
+    })
+    joiner.outgoingChanged()
+    showChanges()
+  }
+
+  /** Who went on in a session that isn't read yet, and that began when the last one most likely still existed. */
+  const findGoneOn = (): Set<string> => new Set((currentPeople().some(isHistoryGone) ? transcripts() : []).filter((f) => !store.position(f)).flatMap((f) => {
+    const events = readNewLines(f, null).lines.flatMap((l) => parseLine(l).events)
+    const cwd = events.find((e) => e.type === 'session' && e.cwd !== undefined)
+    const agent = events.findLast((e) => e.type === 'session' && e.agent !== undefined)
+    const repo = cwd?.type === 'session' ? repoForPath(store.config(), cwd.cwd!) : null
+    const person = repo && memberFor(store.config(), repo, agent?.type === 'session' ? agent.agent! : null)
+    const last = person && joiner.lastSession(person.id, 'claude')
+    const began = events.flatMap((e) => ('at' in e && e.at ? [Date.parse(e.at)] : [])).toSorted((a, b) => a - b)[0]
+    return person && last && began !== undefined && began < Date.parse(last.lastUsed) + CLEANUP_AFTER_MS ? [person.id] : []
+  }))
+
   const stateOf = (p: Member): PersonState => {
+    const gone = p.lost ? lastPlaceOf(p, homeOf(p)) : null
+    if (gone) return { personId: p.id, status: 'offline', sessions: [], lost: roles.lostOf(asShown([p])[0]!, gone), ...elsewhereOf(p) }
     const own: Console[] = [...piConsoles(open.inPi, p), ...claudeSessionsOf(p)]
     const consoles = own.map(({ name, status, attachId, sessionId, tool }) => ({ name, status, attachId, sessionId, ...(tool && { tool }) }))
     const home = homeOf(p)
@@ -231,7 +278,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
   }
   const showStates = () => {
     roles.forget()
-    const nextStates = store.config().people.map(stateOf)
+    const nextStates = currentPeople().map(stateOf)
     if (!isDeepStrictEqual(nextStates, states)) {
       states = nextStates
       emit({ type: 'states', states })
@@ -304,15 +351,25 @@ export function createCollector({ config, store, listAgents, listPi = async () =
       const found = openSession(sessionId)
       if (!found) return null
       roles.forget()
-      const { pi, people } = store.config()
+      const { pi } = store.config()
+      const people = asShown(currentPeople())
       const project = repoForPath(store.config(), found.agent.path)?.name
       const worksThere = (p: Person) => p.repo === project || pi?.people.some((x) => x.person === p.id && x.path === found.agent.path)
-      const names = new Map(store.people().map((p) => [p.id, p.name]))
-      const returning = ownerOf(sessionId) ? [] : people.filter(worksThere).map((p) => ({ person: { ...p, name: names.get(p.id) ?? p.name }, open: openSessionsOf(p)[0] ?? null }))
-      return roles.choicesFor(found, ownerOf(sessionId), returning)
+      const possible = ownerOf(sessionId) ? [] : people.filter(worksThere)
+      const returning = possible.filter((p) => !p.lost).map((p) => ({ person: p, open: openSessionsOf(p)[0] ?? null }))
+      const choices = roles.choicesFor(found, ownerOf(sessionId), returning, possible.filter((p) => p.lost))
+      const free = collector.findSession(sessionId)
+      const before = free && removedBefore(store, free)
+      return { ...choices, ...(before && { before: { name: before.name, photo: before.photo, isTheirs: store.config().owners?.[sessionId] !== undefined } }) }
     },
     /** Everything someone has worked in so far. */
     sessionsOf: (personId: string): OwnedSession[] => joiner.sessionsOf(personId),
+    /** The new session may have worked before the user said who it is, but never while the old one still did. */
+    takeOverTime(oldId: string, sessionId: string): string {
+      const last = (['claude', 'pi'] as const).flatMap((tool) => joiner.lastSession(oldId, tool)?.lastUsed ?? [])
+      const began = store.startOf(sessionId) ?? new Date().toISOString()
+      return new Date(Math.max(...[began, ...last].map((at) => Date.parse(at)))).toISOString()
+    },
     /** The sessions of whoever has the agent of this one now. They stay theirs when someone else gets the same agent. */
     sessionsWithAgent: ({ tool, path, agent }: Found): OwnedSession[] => {
       const repo = tool === 'claude' ? repoForPath(store.config(), path) : null
@@ -323,6 +380,8 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     problemOfChange(personId: string, role: string): Obstacle | null {
       const person = store.config().people.find((p) => p.id === personId)
       roles.forget()
+      const gone = person?.lost ? lastPlaceOf(person, homeOf(person)) : null
+      if (person && gone) return roles.lostOf(asShown([person])[0]!, gone)
       return person ? roles.problemOfChange(person, role, openSessionsOf(person), lastPlaceOf(person, homeOf(person)), restartOf(person, homeOf(person))) : null
     },
     /** Uses the version of their role that the user has seen. Returns why not. */
@@ -347,13 +406,15 @@ export function createCollector({ config, store, listAgents, listPi = async () =
         // Only what the sessions themselves report afterwards counts.
         if (await applyRoles()) open = { ...open, inPi: await listPi() }
         troubles.delete('status')
+        guarded('lost', LOST_UNKNOWN, () => findLost())
         showStates()
       } catch (error) {
         troubles.set('status', `Can't read the agents' status: ${reason(error)}`)
       }
       emitWarnings()
     },
-    start(): void {
+    /** Ends when everything new has been read once. */
+    async start(): Promise<void> {
       isStarted = true
       const repeat = (index: number, everyMs: number, work: () => void | Promise<void>) => {
         const next = async () => {
@@ -367,6 +428,16 @@ export function createCollector({ config, store, listAgents, listPi = async () =
         }
         void next()
       }
+      // Whoever was lost in the meantime has to be known before new sessions are read, or they would count as theirs.
+      showChanges()
+      try {
+        const [agents, inPi] = await Promise.all([listAgents(), listPi()])
+        open = { agents: parseAgents(agents), inPi }
+      } catch {
+        // The next look says what is wrong. Without an answer, only the files count.
+      }
+      guarded('lost', LOST_UNKNOWN, () => findLost(findGoneOn()))
+      if (!isStarted) return
       repeat(0, FILES_EVERY_MS, collector.tick)
       repeat(1, STATUS_EVERY_MS, collector.refreshStates)
     },
@@ -379,7 +450,7 @@ export function createCollector({ config, store, listAgents, listPi = async () =
     /** Where a closed session has to be continued. */
     folderOf: (sessionId: string): string | null => store.config().people.map((p) => joiner.lastSession(p.id, 'claude')).find((s) => s?.sessionId === sessionId)?.cwd ?? null,
     /** Nobody is running before the first look. */
-    states: () => (states.length > 0 ? states : store.config().people.map((p): PersonState => ({ personId: p.id, status: 'offline', sessions: [] }))),
+    states: () => (states.length > 0 ? states : currentPeople().map((p): PersonState => ({ personId: p.id, status: 'offline', sessions: [] }))),
     running: () => running,
     warnings,
     subscribe(fn: (e: TowerEvent) => void): () => void {

@@ -20,6 +20,7 @@ import type { RawEvent } from './transcript.ts'
 const SAME_MESSAGE_MS = 10 * 60_000
 const TOUCH_BEFORE_MS = 10_000
 const TOUCH_AFTER_MS = 2_000
+const LONG_AGO = new Date(0).toISOString()
 const SUBAGENT_ID = /^a[0-9a-f]{16}$/
 
 const time = (iso: string) => new Date(iso).getTime()
@@ -29,12 +30,25 @@ const isPerson = (p: Party) => p.type === 'person'
 /** Knows who is behind a session, a session name or a socket address. */
 function createDirectory(config: Config, facts: Facts) {
   const sessions = new Map(facts.sessions.map((s) => [s.id, s]))
-  const byName = new Map(facts.sessions.flatMap((s) => s.names.map((n) => [n, s] as const)))
+  /** Several can have the same name, one after another. */
+  const byName = Map.groupBy(facts.sessions.flatMap((s) => s.names.map((name) => ({ name, id: s.id }))), (n) => n.name)
   const byAddress = new Map<string, Party>()
 
-  const liaisonIn = (repo: string) => config.people.find((p) => isInProject(p) && p.repo === repo && p.role === 'liaison')?.id ?? null
+  const byId = new Map(config.people.map((p) => [p.id, p]))
+  /** Whoever did someone's work at that time: they themselves, the one before or a successor. */
+  const asOf = (id: string, at: string): string => {
+    let p = byId.get(id)
+    while (p?.tookOver && time(at) < time(p.tookOver.at) && byId.has(p.tookOver.from)) p = byId.get(p.tookOver.from)
+    while (p?.former && time(at) >= time(p.former.at) && byId.has(p.former.by)) p = byId.get(p.former.by)
+    return p?.id ?? id
+  }
+  /** Starts with the first of each line, so that a successor also takes the place in the order. */
+  const workingIn = (repo: string, role: string, at: string): string | null =>
+    config.people.filter((p) => !p.tookOver || !byId.has(p.tookOver.from)).map((p) => byId.get(asOf(p.id, at))!)
+      .find((p) => isInProject(p) && p.repo === repo && p.role === role)?.id ?? null
+  const liaisonIn = (repo: string, at: string) => workingIn(repo, 'liaison', at)
   /** The one a liaison writes notes for. */
-  const workerIn = (repo: string) => config.people.find((p) => isInProject(p) && p.repo === repo && p.role === 'worker')?.id ?? null
+  const workerIn = (repo: string, at: string) => workingIn(repo, 'worker', at)
   const personFor = (s: SessionRow | undefined): string | null => {
     const owner = s ? config.owners?.[s.id] : undefined
     if (owner !== undefined) return owner
@@ -47,13 +61,15 @@ function createDirectory(config: Config, facts: Facts) {
     const personId = personFor(s)
     return personId ? { type: 'person', personId } : outside(s?.names.at(-1) ?? s?.cwd?.split('/').at(-1) ?? sessionId)
   }
-  const partyNamed = (raw: string): Party | null => {
+  const partyNamed = (raw: string, at: string): Party | null => {
     const name = raw.replace(/ \[[^\]]+\]$/, '')
-    const session = byName.get(name) ?? sessions.get(name)
-    if (session) return partyFor(session.id)
+    const named = (byName.get(name) ?? (sessions.has(name) ? [{ id: name }] : [])).map((n) => partyFor(n.id))
+    const last = named.at(-1)
+    // Whoever did the work at that time, if a session of theirs had this name too.
+    if (last) return named.find((p) => p.type === 'person' && last.type === 'person' && p.personId === asOf(last.personId, at)) ?? last
     const repo = config.repos.find((r) => r.liaisonAgent === name)
-    const personId = (repo && liaisonIn(repo.name)) ?? config.people.find((p) => p.agent === name)?.id
-    return personId ? { type: 'person', personId } : null
+    const personId = (repo && liaisonIn(repo.name, at)) ?? config.people.find((p) => p.agent === name)?.id
+    return personId ? { type: 'person', personId: asOf(personId, at) } : null
   }
   return {
     liaisonIn, workerIn, partyFor,
@@ -66,7 +82,10 @@ function createDirectory(config: Config, facts: Facts) {
     toolOf: (id: string): Tool => (sessions.get(id)?.agent === PI_AGENT ? 'pi' : 'claude'),
     sessionsOf: (person: string): OwnedSession[] => [...sessions.values()].flatMap((s) => (s.cwd && personFor(s) === person ? [{ session: s.id, person, tool: s.agent === PI_AGENT ? 'pi' as const : 'claude' as const, path: s.cwd }] : [])),
     learnAddress: (address: string, party: Party) => byAddress.set(address, party),
-    find: (raw: string): Party | null => partyNamed(raw) ?? byAddress.get(raw) ?? null,
+    find: (raw: string, at: string): Party | null => partyNamed(raw, at) ?? byAddress.get(raw) ?? null,
+    /** The first one of those who did the same work one after another. */
+    originOf: (party: Party): Party => (party.type === 'person' ? { type: 'person', personId: asOf(party.personId, LONG_AGO) } : party),
+    isFormer: (party: Party) => party.type === 'person' && byId.get(party.personId)?.former !== undefined,
     isLiaison: (id: string) => config.people.some((p) => p.id === id && p.role === 'liaison'),
     isPerson: (id: string) => config.people.some((p) => p.id === id),
     repoOf: (p: Party) => (p.type === 'person' ? config.people.find((x) => x.id === p.personId)?.repo : undefined),
@@ -75,7 +94,7 @@ function createDirectory(config: Config, facts: Facts) {
 type Directory = ReturnType<typeof createDirectory>
 
 function senderOf(r: ReceiptRow, d: Directory): Party | null {
-  return (r.fromName ? d.find(r.fromName) : null) ?? d.find(r.fromAddress)
+  return (r.fromName ? d.find(r.fromName, r.at) : null) ?? d.find(r.fromAddress, r.at)
 }
 
 /** Pairs every received copy with the sent one, by message id or else by text, people and time. */
@@ -89,12 +108,12 @@ function pairCopies(sends: SendRow[], receipts: ReceiptRow[], d: Directory): Map
     const s = r.msgId ? byMsgId.get(r.msgId) : undefined
     if (s && !taken.has(s)) pair(r, s)
   }
-  const agrees = (known: Party | null, actual: Party) => known === null || isDeepStrictEqual(known, actual)
+  const agrees = (known: Party | null, actual: Party) => known === null || isDeepStrictEqual(d.originOf(known), d.originOf(actual))
   for (const r of receipts.filter((x) => !pairs.has(x))) {
     const gap = (s: SendRow) => Math.abs(time(r.at) - time(s.at))
     const match = sends
       .filter((s) => !taken.has(s) && s.text.trim() === r.text.trim() && gap(s) <= SAME_MESSAGE_MS
-        && agrees(d.find(s.to), d.partyFor(r.sessionId)) && agrees(senderOf(r, d), d.partyFor(s.sessionId)))
+        && agrees(d.find(s.to, s.at), d.partyFor(r.sessionId)) && agrees(senderOf(r, d), d.partyFor(s.sessionId)))
       .sort((a, b) => gap(a) - gap(b))[0]
     if (match) pair(r, match)
   }
@@ -245,7 +264,7 @@ function messageItems(facts: Facts, d: Directory): Item[] {
   }
   const fromSends = sends.map((s) => {
     const r = received.get(s)
-    return item(s, r, d.partyFor(s.sessionId), r ? d.partyFor(r.sessionId) : d.find(s.to) ?? outside(s.to))
+    return item(s, r, d.partyFor(s.sessionId), r ? d.partyFor(r.sessionId) : d.find(s.to, s.at) ?? outside(s.to))
   })
   const receiptsOnly = facts.receipts.filter((r) => !pairs.has(r))
     .map((r) => item(undefined, r, senderOf(r, d) ?? outside(r.fromName ?? r.fromAddress), d.partyFor(r.sessionId)))
@@ -261,8 +280,8 @@ function forYouState(n: NoteRow, notes: NoteRow[], current: InboxNote[] | null):
 }
 
 function noteItem(n: NoteRow, facts: Facts, settling: OutgoingRow[], d: Directory, current: InboxNote[] | null): Item[] {
-  const worker = d.workerIn(n.repo)
-  const liaison = d.liaisonIn(n.repo)
+  const worker = d.workerIn(n.repo, n.at)
+  const liaison = d.liaisonIn(n.repo, n.at)
   if (!liaison) return []
   const writers = new Set(facts.touches
     .filter((t) => time(t.at) >= time(n.at) - TOUCH_BEFORE_MS && time(t.at) <= time(n.at) + TOUCH_AFTER_MS)
@@ -381,8 +400,10 @@ export function createJoiner(store: Store) {
     const others = { ...facts, receipts: facts.receipts.filter((r) => !replies.has(r)), sends: facts.sends.filter((s) => !answers.has(s)) }
     const asides = store.asides()
     const hidden = store.hidden()
+    // Nobody is left who could take the answer. A note stays: it is in the project, for whoever works there now.
+    const withoutFormer = (i: Item): Item => (i.forYou === 'open' && i.via !== 'note' && d.isFormer(i.from) ? { ...i, forYou: 'done' } : i)
     const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
-    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d, chats), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks, chats)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(putAside)
+    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d, chats), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks, chats)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(withoutFormer).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {

@@ -7,7 +7,7 @@ import { Refusal, send, sendPhoto } from './api.ts'
 import { Consoles } from './Consoles.tsx'
 import { MessageText } from './MessageText.tsx'
 import { Command, ObstacleBox, RoleOff } from './Obstacle.tsx'
-import { Face } from './people.tsx'
+import { Face, formatDay, Reincarnated } from './people.tsx'
 import { RoleChange } from './RoleChange.tsx'
 import { ResizablePanel } from './ResizablePanel.tsx'
 
@@ -88,13 +88,15 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
       <div className="profile-body">
         <Face person={person} size={96} />
         <h1>{person.name}</h1>
-        <p className="role">{person.repo} {person.role} {state.roleProblem && <RoleOff />}</p>
+        <p className="role">{person.repo} {person.role} <Reincarnated person={person} />{state.roleProblem && <RoleOff />}</p>
+        {person.tookOver && <p className="role hint">Took over from {person.tookOver.name} on {formatDay(person.tookOver.at)}, and doesn’t know what {person.tookOver.name} did or said.</p>}
+        {person.former && <p className="role hint">Couldn’t come back. {person.former.name} took over on {formatDay(person.former.at)}. Earlier messages stay here.</p>}
+        {state.lost && <ObstacleBox obstacle={state.lost} />}
         {state.roleProblem && <><p className="error">{person.name} gets no messages until the role is active.</p><ObstacleBox obstacle={state.roleProblem} /></>}
         {state.roleUpdate && <RoleChange person={person} update={state.roleUpdate} onSaved={onSaved} />}
         {description && <p className="role hint">{description}</p>}
         {person.character && <p className="role hint"><b>Character:</b> {person.character}</p>}
-        <h2>Now</h2>
-        <MessageText text={now} />
+        {!person.former && <><h2>Now</h2><MessageText text={now} /></>}
         {state.sessions.length > 0 && (
           <>
             <h2>{state.sessions.length > 1 ? 'Open sessions' : 'Open session'}</h2>
@@ -118,8 +120,8 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
         )}
         <div className="profile-actions">
           <button type="button" className="button" onClick={() => onOnlyFrom(person.id)}>Show only messages from {person.name}</button>
-          <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Edit profile</button>
-          {person.added && <button type="button" className="quiet" onClick={() => void remove()}>Remove from EverTower</button>}
+          {!person.former && <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Edit profile</button>}
+          {person.added && !person.former && <button type="button" className="quiet" onClick={() => void remove()}>Remove from EverTower</button>}
         </div>
         {error && <p className="error" role="alert">{error}</p>}
         {editing && <EditPerson person={person} roles={roles} onSaved={onSaved} />}

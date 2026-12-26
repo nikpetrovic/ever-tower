@@ -7,12 +7,12 @@ const namesOf = (names: string[]) => (names.length > 2 ? `${names.length} agents
 
 /** What happens when the message is removed. */
 function useConsequence(item: Item): string {
-  const { people, states } = useContext(DirectoryContext)
+  const { everyone, states } = useContext(DirectoryContext)
   const author = useParty(item.from).name
   if (!item.outgoing) return `It disappears only here. ${author} isn’t told.`
   const sent = (item.copies ?? [item]).filter((c) => c.outgoing!.state !== 'failed')
   if (sent.length === 0) return 'It was not sent, so nobody has to be told.'
-  const receivers = people.filter((p) => sent.some((c) => c.to?.type === 'person' && c.to.personId === p.id))
+  const receivers = everyone.filter((p) => sent.some((c) => c.to?.type === 'person' && c.to.personId === p.id))
   const isRunning = (id: string) => (states.find((s) => s.personId === id)?.sessions.length ?? 0) > 0
   const told = receivers.filter((p) => isRunning(p.id)).map((p) => p.name)
   const absent = receivers.filter((p) => !isRunning(p.id)).map((p) => p.name)

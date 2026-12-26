@@ -9,7 +9,7 @@ import type { Config } from './config.ts'
 import { characterFor } from '../shared/characters.ts'
 import type { InboxNote } from './inbox.ts'
 import { withAdded } from './roster.ts'
-import type { AddedRow, Found, OwnedSession, Tool } from './roster.ts'
+import type { AddedRow, Found, OwnedSession, Succession, Tool } from './roster.ts'
 import type { Position } from './tail.ts'
 
 /** Facts as read from the files. Everything shown on the page is derived from these. */
@@ -61,6 +61,10 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS added (id TEXT PRIMARY KEY, path TEXT, agent TEXT, tool TEXT, repo TEXT, role TEXT, name TEXT, photo TEXT, removed INTEGER);
   CREATE TABLE IF NOT EXISTS added_sessions (session TEXT PRIMARY KEY, person TEXT, tool TEXT, path TEXT);
   CREATE TABLE IF NOT EXISTS homes (person TEXT PRIMARY KEY, tool TEXT);
+  CREATE TABLE IF NOT EXISTS lost (person TEXT PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS successions (person TEXT PRIMARY KEY, successor TEXT, at TEXT);
+  CREATE TABLE IF NOT EXISTS genders (person TEXT PRIMARY KEY, is_man INTEGER);
+  CREATE TABLE IF NOT EXISTS used_photos (photo TEXT PRIMARY KEY, person TEXT);
   CREATE TABLE IF NOT EXISTS approved_roles (person TEXT PRIMARY KEY, role TEXT, file TEXT);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
@@ -126,6 +130,9 @@ export function openStore(file: string, config: Config) {
   // Before both tools were kept here, every session was one in pi, in the folder of its person.
   const owned = () => all<OwnedSession>("SELECT session, person, COALESCE(tool, 'pi') AS tool, COALESCE(path, (SELECT path FROM added WHERE id = person)) AS path FROM added_sessions ORDER BY rowid").map((s) => ({ ...s }))
   const homes = () => new Map(all<{ person: string; tool: Tool }>('SELECT person, tool FROM homes').map((h) => [h.person, h.tool]))
+  const fates = () => ({ lost: new Set(all<{ person: string }>('SELECT person FROM lost').map((l) => l.person)), successions: all<Succession>('SELECT person, successor, at FROM successions') })
+  /** For good, also when the person gets another one. */
+  const usePhoto = (photo: string, person: string) => run('INSERT OR IGNORE INTO used_photos VALUES (?, ?)', photo, person)
   let current: Config | null = null
 
   const store = {
@@ -205,11 +212,37 @@ export function openStore(file: string, config: Config) {
 
     // The user's own settings
     /** The settings file with everyone the user has added. */
-    config: (): Config => (current ??= withAdded(config, added(), owned(), homes())),
+    config: (): Config => (current ??= withAdded(config, added(), owned(), homes(), fates())),
     /** Finds someone who was removed. Nobody else gives up their place for a new agent. */
-    findAdded: ({ path, agent, tool, sessionId }: Found): AddedRow | undefined =>
-      addedWhere('id = (SELECT person FROM added_sessions WHERE session = ?)', sessionId)[0]
-      ?? addedWhere('removed = 1 AND path = ? AND tool = ?', path, tool).find((r) => (tool === 'pi' ? r.sessions.length === 0 || r.sessions.includes(sessionId) : r.agent === agent)),
+    findAdded: ({ path, agent, tool, sessionId }: Found): AddedRow | undefined => {
+      const row = addedWhere('id = (SELECT person FROM added_sessions WHERE session = ?)', sessionId)[0]
+        ?? addedWhere('removed = 1 AND path = ? AND tool = ?', path, tool).find((r) => (tool === 'pi' ? r.sessions.length === 0 || r.sessions.includes(sessionId) : r.agent === agent))
+      const changed = row && get<{ name: string | null; photo: string | null }>('SELECT name, photo FROM people WHERE id = ?', row.id)
+      return row && { ...row, name: changed?.name ?? row.name, photo: changed?.photo ?? row.photo }
+    },
+    /** Someone's history is gone, or back again. */
+    setLost: (person: string, isLost: boolean): void => {
+      run(isLost ? 'INSERT OR IGNORE INTO lost VALUES (?)' : 'DELETE FROM lost WHERE person = ?', person)
+      current = null
+    },
+    setSuccessor: ({ person, successor, at }: Succession): void => {
+      run('INSERT INTO successions VALUES (?, ?, ?)', person, successor, at)
+      current = null
+    },
+    /** As the user or a photo said. */
+    isMan: (person: string): boolean | null => {
+      const row = get<{ isMan: number }>('SELECT is_man AS isMan FROM genders WHERE person = ?', person)
+      return row ? row.isMan === 1 : null
+    },
+    setGender: (person: string, isMan: boolean): void => { run('INSERT OR REPLACE INTO genders VALUES (?, ?)', person, Number(isMan)) },
+    /** When a session is first known to have done something. */
+    startOf: (session: string): string | null => get<{ at: string | null }>(`SELECT MIN(at) AS at FROM (SELECT at FROM closings WHERE session = ?1 UNION ALL SELECT at FROM typed WHERE session = ?1
+      UNION ALL SELECT at FROM receipts WHERE session = ?1 UNION ALL SELECT at FROM sends WHERE session = ?1 UNION ALL SELECT at FROM touches WHERE session = ?1)`, session)?.at ?? null,
+    /** Names of people who were removed and may come back. */
+    removedNames: (): { id: string; name: string }[] => all<{ id: string; name: string }>('SELECT a.id, COALESCE(p.name, a.name) AS name FROM added a LEFT JOIN people p ON p.id = a.id WHERE a.removed = 1'),
+    usedPhotos: (): string[] => all<{ photo: string }>('SELECT photo FROM used_photos ORDER BY rowid').map((p) => p.photo),
+    /** Who has or had this photo. */
+    photoOwner: (photo: string): string | null => get<{ person: string }>('SELECT person FROM used_photos WHERE photo = ?', photo)?.person ?? null,
     /** From now on someone in Claude Code is started with this agent. */
     setAgentOf: (person: string, agent: string | null): void => {
       run('UPDATE added SET agent = ? WHERE id = ?', agent, person)
@@ -229,6 +262,7 @@ export function openStore(file: string, config: Config) {
       run(`INSERT INTO added VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
         ON CONFLICT (id) DO UPDATE SET role = excluded.role, name = excluded.name, photo = excluded.photo, removed = 0`, r.id, r.path, r.agent, r.tool, r.repo, r.role, r.name, r.photo)
       run('DELETE FROM people WHERE id = ?', r.id)
+      usePhoto(r.photo, r.id)
       r.sessions.forEach((session) => store.giveSession({ session, person: r.id, tool: r.tool, path: r.path }))
       current = null
     },
@@ -261,11 +295,14 @@ export function openStore(file: string, config: Config) {
     },
     people: (): Person[] => {
       const changes = new Map(all<{ id: string; name: string | null; photo: string | null; character: string | null }>('SELECT * FROM people').map((p) => [p.id, p]))
-      return store.config().people.map((p) => ({ ...p, name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo, character: changes.get(p.id)?.character ?? p.character ?? characterFor(p.id) }))
+      // Someone who was removed since is no longer in the list, but still has a name.
+      const nameOf = (id: string, known: string) => changes.get(id)?.name ?? (known || get<{ name: string }>('SELECT name FROM added WHERE id = ?', id)?.name || 'someone')
+      return store.config().people.map((p) => ({ ...p, ...(p.former && { former: { ...p.former, name: nameOf(p.former.by, p.former.name) } }), ...(p.tookOver && { tookOver: { ...p.tookOver, name: nameOf(p.tookOver.from, p.tookOver.name) } }), name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo, character: changes.get(p.id)?.character ?? p.character ?? characterFor(p.id) }))
     },
     updatePerson: (id: string, patch: { name?: string; photo?: string; character?: string }): Person => {
       run(`INSERT INTO people (id, name, photo, character) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE
         SET name = COALESCE(excluded.name, name), photo = COALESCE(excluded.photo, photo), character = COALESCE(excluded.character, character)`, id, patch.name ?? null, patch.photo ?? null, patch.character ?? null)
+      if (patch.photo) usePhoto(patch.photo, id)
       const person = store.people().find((p) => p.id === id)
       if (!person) throw new Error(`Unknown person ${id}`)
       return person
@@ -308,6 +345,8 @@ export function openStore(file: string, config: Config) {
   // "Everything" can't be deleted, so its absence means a new database.
   if (store.conversations().length === 0) firstConversations(config).forEach(store.saveConversation)
   store.transaction(offerRoles)
+  // Also those of people who were removed, and from before EverTower kept a list.
+  store.transaction(() => [...config.people, ...all<{ id: string; photo: string }>('SELECT id, photo FROM added UNION ALL SELECT id, photo FROM people WHERE photo IS NOT NULL')].forEach((p) => usePhoto(p.photo, p.id)))
   for (const { role } of config.people) {
     if (!store.roles().some((r) => isSameRole(r.name, role))) store.saveRole({ id: randomUUID(), name: role, description: '' })
   }

@@ -2,10 +2,11 @@ import type { Person } from '../shared/types.ts'
 
 /** What EverTower tells an agent about itself and the others, below a message from the user. */
 export function introductionFor(person: Person, people: Person[]): string {
-  const others = people.filter((p) => p.id !== person.id).map((p) => `${p.name} (${p.role} in ${p.repo})`)
+  const others = people.filter((p) => p.id !== person.id && !p.former).map((p) => `${p.name} (${p.role} in ${p.repo})`)
   return [
     'About you and the team. EverTower adds this now and then, so that you know who is who:',
     `You are ${person.name}, ${person.role} in ${person.repo}.${person.character ? ` Your character: ${person.character}` : ''}`,
+    person.tookOver && `You have taken over from ${person.tookOver.name}, whose session is lost. You are someone else: you don’t know what they did or said, so never claim to remember it. Look it up in the project, or ask me.`,
     others.length > 0 && `Your colleagues: ${others.join(', ')}. First names mean these people.`,
     person.role === 'liaison' && 'I talk about work with the workers. Never contact me on your own: only answer me when I write to you, in that reply. What needs me goes to your worker in one short summary, under “Needs the working agent” in the inbox, and your worker asks me.',
     'When I joke, welcome someone, say thanks or just chat, react the way a colleague with your character would: one or two sentences, or only an emoji. You may laugh, tease, or say that a joke was bad. If you are the one being welcomed or praised, answer for yourself, for example with a thank you. If I welcome someone else, say something nice to them.',

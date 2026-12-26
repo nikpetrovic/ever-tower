@@ -21,7 +21,7 @@ export const reply = (to: string, text = 'Yes', outgoing: Partial<Outgoing> = {}
 
 /** What the server says about an open session. Everything is possible, except the roles in `blocked`. */
 export const choicesFor = (agent: RunningAgent, blocked: Record<string, Obstacle> = {}, o: Partial<SessionChoices> = {}): SessionChoices =>
-  ({ agent, owner: null, returning: [], roles: DEFAULT_ROLES.map(({ name, description }) => ({ name, description, obstacle: blocked[name] ?? null })), ...o })
+  ({ agent, owner: null, returning: [], successors: [], roles: DEFAULT_ROLES.map(({ name, description }) => ({ name, description, obstacle: blocked[name] ?? null })), ...o })
 
 export const towerState = (o: Partial<TowerState> = {}): TowerState => ({
   people: testConfig.people,
@@ -31,5 +31,5 @@ export const towerState = (o: Partial<TowerState> = {}): TowerState => ({
     { id: 'liaisons', name: 'Liaisons', members: ['admin-liaison', 'news-liaison'], updates: 'none' },
     { id: 'updates', name: 'Worker updates', members: ['admin-worker', 'news-worker'], updates: 'only' },
   ],
-  running: [], roles: DEFAULT_ROLES, items: [], warnings: [], yourPhoto: null, ...o,
+  running: [], roles: DEFAULT_ROLES, items: [], warnings: [], yourPhoto: null, usedPhotos: testConfig.people.map((p) => p.photo), ...o,
 })

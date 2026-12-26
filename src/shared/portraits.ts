@@ -9,16 +9,23 @@ export const PORTRAITS: Portrait[] = [
   ...['Emma', 'Clara', 'Julia', 'Laura', 'Sophie', 'Anna', 'Lucy', 'Mia'].map((n) => portrait(n, false)),
 ]
 
+/** The people of the settings file have photos that nobody else can choose. */
+const OTHER_MEN = ['alex', 'robin', 'sam', 'max'].map((n) => `/faces/${n}.jpg`)
+const OTHER_WOMEN = ['/faces/nora.jpg']
+
+/** Null for a photo that doesn't come with EverTower. */
+export const isManIn = (photo: string): boolean | null =>
+  PORTRAITS.find((p) => p.photo === photo)?.isMan ?? (OTHER_MEN.includes(photo) ? true : OTHER_WOMEN.includes(photo) ? false : null)
+
 /** The user wants only men in technical roles. */
 const TECHNICAL = /\b(?:worker|reviewer|auditor|developer|engineer|programmer|tester)\b/i
-export const fitsRole = ({ isMan }: Portrait, role: string): boolean => isMan || !TECHNICAL.test(role)
+export const fitsRole = ({ isMan }: Pick<Portrait, 'isMan'>, role: string): boolean => isMan || !TECHNICAL.test(role)
 
-/** Photos nobody has yet, or all of them when none is left. The user wants women as liaisons. */
-export function portraitsFor(role: string, people: Person[]): Portrait[] {
-  const isLiaison = role.trim().toLowerCase() === 'liaison'
-  const fitting = PORTRAITS.filter((p) => fitsRole(p, role) && !(isLiaison && p.isMan))
-  const free = fitting.filter((p) => !people.some((x) => x.photo === p.photo || x.name.split(' ')[0] === p.firstName))
-  return free.length > 0 ? free : fitting
+/** Photos nobody has ever had. The user wants women as liaisons, but a successor has the gender of the one before. */
+export function portraitsFor(role: string, people: Person[], used: string[], isMan: boolean | null = null): Portrait[] {
+  const wanted = isMan ?? (role.trim().toLowerCase() === 'liaison' ? false : null)
+  return PORTRAITS.filter((p) => fitsRole(p, role) && (wanted === null || p.isMan === wanted)
+    && !used.includes(p.photo) && !people.some((x) => x.photo === p.photo || x.name.split(' ')[0] === p.firstName))
 }
 
 /** Like the others: "Leo W Tower" for a worker in ever-tower. */

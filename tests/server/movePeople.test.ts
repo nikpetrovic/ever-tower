@@ -193,7 +193,7 @@ describe('from Claude Code to pi', () => {
     await look()
     expect((await state()).items.find((i) => i.via === 'note')).toMatchObject({ to: { type: 'person', personId: 'news-worker' } })
   })
-  it.each([['researcher', '/faces/emma.jpg'], ['worker', '/faces/ben.jpg']])('someone new in Claude Code doesn’t take the place of the %s who moved', async (role, photo) => {
+  it.each([['researcher', '/faces/emma.jpg', '/faces/clara.jpg'], ['worker', '/faces/ben.jpg', '/faces/tom.jpg']])('someone new in Claude Code doesn’t take the place of the %s who moved', async (role, photo, other) => {
     const setting = (id: string) => (role === 'worker' ? [] : [fx.agentSetting(role, id)])
     const cwd = join(root, 'other')
     mkdirSync(cwd)
@@ -205,7 +205,7 @@ describe('from Claude Code to pi', () => {
     expect((await move(first.id, 'p1')).statusCode).toBe(204)
     inClaude('cl2', cwd, ...setting('cl2'), fx.closing('I am new', { sessionId: 'cl2', cwd, id: 'c2' }))
     await look()
-    const added = await call('POST', '/api/people', { sessionId: 'cl2', name: 'Second', role, photo })
+    const added = await call('POST', '/api/people', { sessionId: 'cl2', name: 'Second', role, photo: other })
     expect(added.statusCode).toBe(201)
     const second = added.json<Person>()
     expect(second.id).not.toBe(first.id)
@@ -224,7 +224,7 @@ describe('from Claude Code to pi', () => {
       await openPi()
       await move(first.id, 'p1')
       await open('s1')
-      second = (await call('POST', '/api/people', { sessionId: 's1', name: 'Second', role: 'researcher', photo: MARINA.photo })).json<Person>()
+      second = (await call('POST', '/api/people', { sessionId: 's1', name: 'Second', role: 'researcher', photo: '/faces/clara.jpg' })).json<Person>()
       inPi = []
       agents = []
       await open('s2')
@@ -255,7 +255,7 @@ describe('from Claude Code to pi', () => {
       agents = []
       await open('s1')
       expect((await state()).running).toMatchObject([{ sessionId: 's1' }])
-      const back = await call('POST', '/api/people', { sessionId: 's1', name: 'Second', role: 'researcher', photo: MARINA.photo })
+      const back = await call('POST', '/api/people', { sessionId: 's1', name: 'Second', role: 'researcher', photo: '/faces/clara.jpg' })
       expect(back.json()).toMatchObject({ id: second.id })
       await look()
       expect([await from('By f1'), await from('From Claude'), await from('By s1')]).toEqual([first.id, first.id, second.id])
@@ -267,7 +267,7 @@ describe('from Claude Code to pi', () => {
       expect(of(first.id).status).toBe('idle')
       agents = []
       await open('x2')
-      const third = await call('POST', '/api/people', { sessionId: 'x2', name: 'Third', role: 'researcher', photo: MARINA.photo })
+      const third = await call('POST', '/api/people', { sessionId: 'x2', name: 'Third', role: 'researcher', photo: '/faces/julia.jpg' })
       expect(third.statusCode).toBe(201)
       await look()
       expect(await from('By x2')).toBe(third.json<Person>().id)
