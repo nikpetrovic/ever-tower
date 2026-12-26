@@ -43,7 +43,7 @@ interface Options { feed: Item[]; draft: Draft; onDraft: (draft: Draft) => void;
 
 /** What the user can do with a message, the same in the panel and in a chat. */
 export function useNotes({ feed, draft, onDraft, onShow, chatSize }: Options) {
-  const { people, states } = useContext(DirectoryContext)
+  const { people, everyone, states } = useContext(DirectoryContext)
   const [failed, setFailed] = useState(false)
   const lastClick = useRef(0)
   const sessionOf = (i: Item) => (i.sessionId ? states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === i.sessionId)?.name : undefined)
@@ -58,15 +58,17 @@ export function useNotes({ feed, draft, onDraft, onShow, chatSize }: Options) {
   }
   const placeFor = ({ from, ...i }: Item) => {
     if (from.type !== 'person') return null
-    return placeOf({ from, ...i }, states.find((s) => s.personId === from.personId), toolOf(i, people.find((p) => p.id === from.personId)))
+    return placeOf({ from, ...i }, states.find((s) => s.personId === from.personId), toolOf(i, everyone.find((p) => p.id === from.personId)))
   }
   /** A question of a closed session can't be answered here, so nothing waits for it. */
   const waitsForYou = (i: Item) => i.from.type === 'person' && i.forYou === 'open' && placeFor(i)?.why !== 'closed'
+  /** Someone former gets nothing any more, also no answer to an older message. */
+  const canAnswer = ({ from }: Item) => from.type === 'person' && people.some((p) => p.id === from.personId)
   const setAside = (i: Item, aside: boolean) =>
     send(aside ? 'PUT' : 'DELETE', `/api/items/${encodeURIComponent(i.id)}/aside`).then(() => setFailed(false), () => setFailed(true))
   const note = (i: Item) => (
     <Note key={i.id} item={i} size={chatSize ?? Infinity} answers={(visible) => <ReadyAnswers item={i} asksAreVisible={visible} session={sessionOf(i)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
-      {i.from.type === 'person' && placeFor(i)?.place !== 'console' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
+      {canAnswer(i) && placeFor(i)?.place !== 'console' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
       {i.forYou === 'open' && <button type="button" onClick={() => void setAside(i, true)}>Not needed</button>}
       {i.aside && <button type="button" onClick={() => void setAside(i, false)}>Still needed</button>}
       {isLost(i) && <button type="button" onClick={() => onDraft(again(i))}>Write again</button>}

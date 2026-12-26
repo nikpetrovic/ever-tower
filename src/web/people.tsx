@@ -3,12 +3,12 @@ import { STATUS_TEXT } from '../shared/profile.ts'
 import type { Item, Party, Person, PersonState, Status } from '../shared/types.ts'
 import { useStatusChanges } from './useStatusChanges.ts'
 
-export interface Directory { people: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void }
-export const DirectoryContext = createContext<Directory>({ people: [], states: [], yourPhoto: null, openPerson: () => {} })
+export interface Directory { /** Whom the user can write to. */ people: Person[]; /** Also those who are former, whose messages stay. */ everyone: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void }
+export const DirectoryContext = createContext<Directory>({ people: [], everyone: [], states: [], yourPhoto: null, openPerson: () => {} })
 
 export function useParty(party: Party | null): { person: Person | undefined; name: string } {
-  const { people } = useContext(DirectoryContext)
-  const person = party?.type === 'person' ? people.find((p) => p.id === party.personId) : undefined
+  const { everyone } = useContext(DirectoryContext)
+  const person = party?.type === 'person' ? everyone.find((p) => p.id === party.personId) : undefined
   return { person, name: person?.name ?? (party?.type === 'outside' ? party.name : party?.type === 'you' ? 'You' : 'Unknown') }
 }
 
@@ -18,9 +18,9 @@ export const listNames = (people: Pick<Person, 'name'>[]): string => list.format
 
 /** Who got a message: "everyone", or the names. */
 export function useRecipients({ to, copies, outgoing }: Item): string {
-  const { people } = useContext(DirectoryContext)
+  const { everyone } = useContext(DirectoryContext)
   if (copies && outgoing?.audience) return 'everyone'
-  return list.format((copies ?? [{ to }]).map((c) => people.find((p) => c.to?.type === 'person' && p.id === c.to.personId)?.name ?? 'Unknown'))
+  return list.format((copies ?? [{ to }]).map((c) => everyone.find((p) => c.to?.type === 'person' && p.id === c.to.personId)?.name ?? 'Unknown'))
 }
 
 /** What a person is doing and in which sessions, so that the user finds the right console. Work comes before everything else. */
@@ -49,6 +49,13 @@ export function Face({ person, size }: { person: Person; size: number }) {
     </span>
   )
 }
+
+const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+export const formatDay = (iso: string): string => day.format(new Date(iso))
+
+/** Someone new, who does the work of a person that couldn't come back. */
+export const Reincarnated = ({ person: { tookOver } }: { person: Person }) =>
+  tookOver && <span className="status reincarnated" title={`Took over from ${tookOver.name} on ${formatDay(tookOver.at)}`}>Reincarnated</span>
 
 /** A face that opens the person's profile. */
 export function PersonButton({ person, size }: { person: Person; size: number }) {

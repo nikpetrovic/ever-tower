@@ -14,8 +14,8 @@ function Hidden({ secret }: { secret: string }) {
 
 /** Tagged agents are links to their profile. */
 function WithTags({ text }: { text: string }) {
-  const { people, openPerson } = useContext(DirectoryContext)
-  return splitTags(text, people).map(({ text: piece, tag }, i) => {
+  const { everyone, openPerson } = useContext(DirectoryContext)
+  return splitTags(text, everyone).map(({ text: piece, tag }, i) => {
     if (!tag) return <Fragment key={i}>{piece}</Fragment>
     if (tag === 'all') return <b key={i} className="tagged">{piece}</b>
     return <button key={i} type="button" className="tagged" title="Open profile" onClick={() => openPerson(tag.id)}>{piece}</button>

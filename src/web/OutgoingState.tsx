@@ -22,8 +22,8 @@ function useIsLate(at: string): boolean {
 
 /** How the copies of a message to everyone are doing. */
 function CopiesState({ copies }: { copies: Item[] }) {
-  const { people } = useContext(DirectoryContext)
-  const nameOf = ({ to }: Item) => people.find((p) => to?.type === 'person' && p.id === to.personId)?.name ?? 'Unknown'
+  const { everyone } = useContext(DirectoryContext)
+  const nameOf = ({ to }: Item) => everyone.find((p) => to?.type === 'person' && p.id === to.personId)?.name ?? 'Unknown'
   const inState = (...states: Outgoing['state'][]) => copies.filter((c) => states.includes(c.outgoing!.state))
   const read = inState('read')
   const missing = read.filter((c) => c.outgoing!.replied === false)

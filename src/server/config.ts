@@ -14,7 +14,7 @@ export interface RepoConfig {
 }
 
 /** Without `agent`, or with null, someone gets the sessions of the project that were started without an agent. */
-export interface Member extends Person { agent?: string | null; /** Works in pi now, but came from the project's Claude Code, and keeps their place there. */ moved?: true }
+export interface Member extends Person { agent?: string | null; /** Works in pi now, but came from the project's Claude Code, and keeps their place there. */ moved?: true; /** Their history is gone, so new sessions aren't theirs. */ lost?: true }
 
 export interface PiConfig {
   dir: string
@@ -75,6 +75,9 @@ export function loadConfig(file: string): Config {
     ...(pi && { pi: { dir: toPath(pi.dir), linkDir: toPath(pi.linkDir), people: pi.people.map((p) => ({ ...p, path: toPath(p.path) })) } }),
   }
 }
+
+/** Not someone whose work a successor does now. */
+export const isCurrent = (p: Person): boolean => !p.former
 
 /** Whether someone takes part in what their project does in Claude Code, such as the liaison's notes. */
 export const isInProject = (p: Member): boolean => p.tool !== 'pi' || p.moved === true

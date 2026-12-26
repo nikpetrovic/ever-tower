@@ -57,7 +57,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [target, setTarget] = useState<string | null>(null)
   const [profileId, setProfileId] = useState<string | null>(null)
 
-  const { people, states, yourPhoto, warnings, running, roles } = state
+  const { people: everyone, states, yourPhoto, warnings, running, roles } = state
+  const people = useMemo(() => everyone.filter((p) => !p.former), [everyone])
   const conversations = useMemo(() => state.conversations.filter((c) => !c.closed), [state.conversations])
   const items = useMemo(() => attachReactions(state.items), [state.items])
   const [showsRoles, setShowsRoles] = useState(false)
@@ -81,7 +82,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     localStorage.setItem(key, choice ? JSON.stringify(choice) : '')
     setCurrentId(EVERYTHING)
   }
-  const directory = useMemo(() => ({ people, states, yourPhoto, openPerson: setProfileId }), [people, states, yourPhoto])
+  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson: setProfileId }), [people, everyone, states, yourPhoto])
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
   const filters = useMemo(() => ({ kinds, onlyFrom }), [kinds, onlyFrom])
   const filterKey = `${[...kinds].join()} ${onlyFrom}`
@@ -126,7 +127,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     else if (id === conversation.id) setCurrentId(EVERYTHING)
   }
   const inWindows = view === 'Windows'
-  const profile = people.find((p) => p.id === profileId)
+  const profile = everyone.find((p) => p.id === profileId)
   const newConversation = () => setDialog({ editing: null })
 
   return (
@@ -141,7 +142,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
             {!inWindows && conversation.members !== 'all' && <button type="button" className="quiet" aria-label="Edit conversation" onClick={() => setDialog({ editing: conversation })}>Edit</button>}
             {chat && <div className="chat-members">{people.filter(isMember).map((p) => <PersonButton key={p.id} person={p} size={34} />)}</div>}
             {!chat && <div className="chips">
-              {onlyFrom && <button type="button" aria-pressed="true" onClick={() => setOnlyFrom(null)}>Only from {people.find((p) => p.id === onlyFrom)?.name} ×</button>}
+              {onlyFrom && <button type="button" aria-pressed="true" onClick={() => setOnlyFrom(null)}>Only from {everyone.find((p) => p.id === onlyFrom)?.name} ×</button>}
               {KINDS.map(({ kind, label }) => <button key={kind} type="button" aria-pressed={kinds.has(kind)} onClick={() => toggleKind(kind)}>{label}</button>)}
             </div>}
             {!chat && <div className="views" role="group" aria-label="View">
@@ -159,7 +160,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         </main>
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
         {showsRoles && <RoleDialog roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
-        {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={people} onClose={closeAgent} onAdded={reload} />}
+        {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} onClose={closeAgent} onAdded={reload} />}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
         {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} />}
       </div>

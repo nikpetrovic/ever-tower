@@ -1,13 +1,14 @@
 import { basename, join } from 'node:path'
 import { agentNameOf, isSameRole } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
-import type { Obstacle, Person, Returning, Role, RoleFile, RoleUpdate, RunningAgent, SessionChoices } from '../shared/types.ts'
+import { isManIn } from '../shared/portraits.ts'
+import type { Lost, Obstacle, Person, Returning, Role, RoleFile, RoleUpdate, RunningAgent, SessionChoices } from '../shared/types.ts'
 import { printOf, readAgentFiles } from './agentFiles.ts'
 import type { AgentFile } from './agentFiles.ts'
 import { repoForPath } from './config.ts'
 import type { Member } from './config.ts'
 import type { PiRole, PiSession } from './piLink.ts'
-import { checkRole, fileFor, piRoleFor, restartCommand } from './roleCheck.ts'
+import { checkRole, fileFor, freshCommand, piRoleFor, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
 import type { Tool } from './roster.ts'
 import type { Store } from './store.ts'
@@ -100,6 +101,19 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
       if (problem) return problem
       return (wanted(person, session)?.print ?? null) === (session.pi.role?.print ?? null) ? null : PENDING
     },
+    /** Someone's history is gone: why, and how a new person can take over. */
+    lostOf(person: Member, last: LastPlace): Obstacle {
+      const session = asIfOpen(person, last)
+      const role = roleOf(person)
+      const file = currentFile(role, session)
+      const reason = `${person.name} can’t come back: the history of the last session is gone.`
+      // Without its file, a new session would have no role either.
+      if (!file && !isSameRole(role, 'worker')) return { reason, ways: check(role, session)?.ways ?? [] }
+      return { reason, ways: [{ title: 'Let someone new take over', steps: [
+        { text: 'Run this in a terminal. It starts a new session, which knows nothing of the old one.', command: freshCommand(person.tool ?? 'claude', last.path, file?.name) },
+        { text: `It appears as a new agent. Open it, and choose “Successor of ${person.name}” under “Who is it?”.` },
+      ] }] }
+    },
     /** What the user has to approve before it is used. */
     updateOf(person: Member, session: OpenSession): RoleUpdate | null {
       const file = session.pi ? currentFile(roleOf(person), session) : null
@@ -129,7 +143,7 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
       }
       return open.map((s) => check(role, s)).find((p) => p !== null) ?? null
     },
-    choicesFor(session: OpenSession, owner: Person | null, returning: { person: Member; open: OpenSession | null }[]): SessionChoices {
+    choicesFor(session: OpenSession, owner: Person | null, returning: { person: Member; open: OpenSession | null }[], lost: Member[]): SessionChoices {
       const { agent, startedWith } = session
       const files = filesFor(agent.path)
       const facts = factsOf(session)
@@ -144,6 +158,16 @@ export function createRolesInUse({ store, claudeDir }: Deps) {
         roles: all.map(({ name, description }) => {
           const file = currentFile(name, session)
           return { name, description, obstacle: checkRole(name, facts, files) ?? taken, ...(file && { file: roleFile(file) }) }
+        }),
+        successors: lost.map((p): Lost => {
+          const file = session.pi ? currentFile(roleOf(p), session) : null
+          const problem = checkRole(roleOf(p), facts, files)
+          // The settings file may name an agent for someone. Its limits are the new one's too.
+          const role = !problem && checkRole(p.role, facts, files) === null ? p.role : roleOf(p)
+          return {
+            id: p.id, name: p.name, role, isMan: isManIn(p.photo) ?? store.isMan(p.id),
+            obstacle: problem, ...(file && { file: roleFile(file) }),
+          }
         }),
         returning: returning.flatMap(({ person: p, open }): Returning[] => {
           const home: Tool = p.tool ?? 'claude'

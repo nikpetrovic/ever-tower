@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import fastifyStatic from '@fastify/static'
 import Fastify from 'fastify'
 import type { FastifyInstance, FastifyReply } from 'fastify'
@@ -8,11 +8,12 @@ import { z } from 'zod'
 import { isChat } from '../shared/chat.ts'
 import type { Conversation, TowerState } from '../shared/types.ts'
 import type { Collector } from './collector.ts'
+import { isCurrent } from './config.ts'
 import type { Config } from './config.ts'
 import type { Outbox } from './outbox.ts'
-import { fitsRole, PORTRAITS } from '../shared/portraits.ts'
+import { fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
 import { isFixed, isSameRole } from '../shared/roles.ts'
-import { addPerson, changeRole, continueIn } from './roster.ts'
+import { addPerson, changeRole, comesBack, continueIn, succeed } from './roster.ts'
 import type { Store } from './store.ts'
 
 const PAGE_DIR = resolve(import.meta.dirname, '../../dist')
@@ -58,8 +59,11 @@ function addLiveEvents(app: FastifyInstance, collector: Collector): void {
   })
 }
 
+/** Not someone former: nothing about them changes any more. */
+const isPersonIn = (store: Store) => (id: string) => store.config().people.some((p) => p.id === id && isCurrent(p))
+
 function addConversations(app: FastifyInstance, { store }: Deps): void {
-  const isPerson = (id: string) => store.config().people.some((p) => p.id === id)
+  const isPerson = isPersonIn(store)
   const newConversation = z.object({
     name,
     members: z.array(z.string().refine(isPerson, 'Unknown person')).min(1, 'Choose someone for the conversation'),
@@ -94,6 +98,10 @@ function addConversations(app: FastifyInstance, { store }: Deps): void {
   })
 }
 
+const NO_PICTURE = 'Please choose a JPEG, PNG or WebP picture'
+const PHOTO_TAKEN = 'This photo is already someone’s, or was. Please choose another one.'
+/** Only names EverTower gives itself. */
+const UPLOADED = /^\/photos\/[0-9a-f-]{36}\.(?:png|jpg|webp)$/
 const NEEDS_MAN = 'A technical role needs a man’s photo'
 const isFitting = (photo: string, role: string) => PORTRAITS.every((p) => p.photo !== photo || fitsRole(p, role))
 
@@ -103,7 +111,7 @@ function addRoles(app: FastifyInstance, { store }: Deps): void {
     description: z.string().trim().max(500, 'The description is too long'),
   })
   const find = (id: string) => store.roles().find((r) => r.id === id)
-  const havingRole = (role: string) => store.people().filter((p) => isSameRole(p.role, role)).map((p) => p.name)
+  const havingRole = (role: string) => store.people().filter((p) => isCurrent(p) && isSameRole(p.role, role)).map((p) => p.name)
   const isTaken = (role: string, id?: string) => store.roles().some((r) => r.id !== id && isSameRole(r.name, role))
 
   app.post('/api/roles', (request, reply) => {
@@ -140,16 +148,49 @@ function addRoles(app: FastifyInstance, { store }: Deps): void {
 }
 
 function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: string): void {
-  const isPerson = (id: string) => store.config().people.some((p) => p.id === id)
+  const isPerson = isPersonIn(store)
   const knownRole = z.string().refine((role) => store.roles().some((r) => r.name === role), 'Unknown role')
-  const newPerson = z.object({
+  const someone = z.object({
     sessionId: z.string().min(1),
     /** The version of the role's instructions that the page showed. */
     print: z.string().optional(),
     name,
     role: z.string().trim().min(1).max(40, 'The name of the role is too long'),
-    photo: z.string().refine((photo) => PORTRAITS.some((p) => p.photo === photo), 'Please choose one of the photos'),
-  }).refine(({ role, photo }) => isFitting(photo, role), NEEDS_MAN)
+    photo: z.string().refine((photo) => PORTRAITS.some((p) => p.photo === photo) || (UPLOADED.test(photo) && existsSync(join(photosDir, basename(photo)))), 'Please choose one of the photos'),
+  })
+  const newPerson = someone.refine(({ role, photo }) => isFitting(photo, role), NEEDS_MAN)
+  const newSuccessor = someone.omit({ role: true }).extend({ /** Someone who is lost. */ succeeds: z.string(), /** Only needed when no photo tells. */ isMan: z.boolean().optional() })
+  /** Someone who comes back may have their own name. */
+  const isKnownName = (name: string, comingBack?: string) => [...store.people(), ...store.removedNames()].some((p) => p.id !== comingBack && p.name.toLowerCase() === name.toLowerCase())
+  const savePhoto = (type: string | undefined, body: Buffer): string | null => {
+    const image = IMAGES[type as keyof typeof IMAGES]
+    if (!image?.matches(body)) return null
+    const file = `${randomUUID()}.${image.extension}`
+    writeFileSync(join(photosDir, file), body, { mode: 0o600 })
+    return `/photos/${file}`
+  }
+
+  /** A new person for the work of someone who can't come back. */
+  const addSuccessor = async (body: unknown, reply: FastifyReply) => {
+    const { sessionId, print, name, photo, succeeds, isMan: said } = newSuccessor.parse(body)
+    if (isKnownName(name)) return refuse(reply, 409, `There is or was already someone called ${name}`)
+    const choice = collector.choicesFor(sessionId)?.successors.find((p) => p.id === succeeds)
+    const found = collector.findSession(sessionId)
+    const old = store.people().find((p) => p.id === succeeds)
+    if (!choice || !found || !old) return refuse(reply, 409, 'Nobody can take over from this person in this session')
+    if (choice.obstacle) return refuse(reply, 409, choice.obstacle.reason)
+    if (choice.file && choice.file.print !== print) return refuse(reply, 409, 'The file of this role has changed. Look at what it allows, then try again.')
+    if (store.photoOwner(photo) !== null) return refuse(reply, 409, PHOTO_TAKEN)
+    const isMan = choice.isMan ?? said
+    if (isMan === undefined) return refuse(reply, 400, `Please say whether ${old.name} is a man or a woman`)
+    if ((isManIn(photo) ?? isMan) !== isMan) return refuse(reply, 400, `Please choose the photo of a ${isMan ? 'man' : 'woman'}, like ${old.name}`)
+    if (!isFitting(photo, choice.role)) return refuse(reply, 400, NEEDS_MAN)
+    const added = succeed(store, old, found, { name, photo, isMan }, { role: choice.role, at: collector.takeOverTime(old.id, sessionId), theirs: collector.sessionsOf(old.id), others: collector.sessionsWithAgent(found) })
+    if (print) collector.approveRole(added.id, print)
+    collector.peopleChanged()
+    await collector.refreshStates()
+    return reply.code(201).send(added)
+  }
 
   app.get<{ Params: { id: string } }>('/api/sessions/:id', (request, reply) => {
     const choices = collector.choicesFor(request.params.id)
@@ -182,10 +223,14 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
     return reply.code(204).send()
   })
   app.post('/api/people', async (request, reply) => {
+    if (typeof request.body === 'object' && request.body !== null && 'succeeds' in request.body) return addSuccessor(request.body, reply)
     const { sessionId, print, ...person } = newPerson.parse(request.body)
-    if (store.people().some((p) => p.name.toLowerCase() === person.name.toLowerCase())) return refuse(reply, 409, `There is already someone called ${person.name}`)
     const found = collector.findSession(sessionId)
+    const before = found ? comesBack(store, found, person.photo) : undefined
+    if (isKnownName(person.name, before?.id)) return refuse(reply, 409, `There is or was already someone called ${person.name}`)
     if (!found) return refuse(reply, 404, 'This agent is no longer running, or is already in EverTower')
+    const owner = store.photoOwner(person.photo)
+    if (owner !== null && owner !== before?.id && before?.photo !== person.photo) return refuse(reply, 409, PHOTO_TAKEN)
     const choice = collector.choicesFor(sessionId)?.roles.find((r) => r.name === person.role)
     if (!choice) return refuse(reply, 400, 'Unknown role')
     if (choice.obstacle) return refuse(reply, 409, choice.obstacle.reason)
@@ -211,7 +256,7 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
 
   app.patch<{ Params: { id: string } }>('/api/people/:id', async (request, reply) => {
     const { id } = request.params
-    const person = store.people().find((p) => p.id === id)
+    const person = store.people().find((p) => p.id === id && isCurrent(p))
     if (!person) return refuse(reply, 404, 'Unknown person')
     const { role, ...patch } = z.object({ name: name.optional(), role: knownRole.optional(), character: z.string().trim().min(1, 'Please describe the character').max(200, 'The character is too long').optional() }).parse(request.body)
     if (role !== undefined) {
@@ -229,18 +274,20 @@ function addPeople(app: FastifyInstance, { store, collector }: Deps, photosDir: 
   app.addContentTypeParser(Object.keys(IMAGES), { parseAs: 'buffer', bodyLimit: MAX_PHOTO_BYTES }, (_request, body, done) => done(null, body))
   app.put<{ Params: { id: string }; Body: Buffer }>('/api/people/:id/photo', { bodyLimit: MAX_PHOTO_BYTES }, (request, reply) => {
     if (!isPerson(request.params.id)) return refuse(reply, 404, 'Unknown person')
-    const image = IMAGES[request.headers['content-type'] as keyof typeof IMAGES]
-    if (!image?.matches(request.body)) return refuse(reply, 415, 'Please choose a JPEG, PNG or WebP picture')
-    const file = `${randomUUID()}.${image.extension}`
-    writeFileSync(join(photosDir, file), request.body, { mode: 0o600 })
-    return reply.send(store.updatePerson(request.params.id, { photo: `/photos/${file}` }))
+    const photo = savePhoto(request.headers['content-type'], request.body)
+    return photo ? reply.send(store.updatePerson(request.params.id, { photo })) : refuse(reply, 415, NO_PICTURE)
+  })
+  /** For someone who isn't there yet. */
+  app.post<{ Body: Buffer }>('/api/photos', { bodyLimit: MAX_PHOTO_BYTES }, (request, reply) => {
+    const photo = Buffer.isBuffer(request.body) ? savePhoto(request.headers['content-type'], request.body) : null
+    return photo ? reply.code(201).send({ photo }) : refuse(reply, 415, NO_PICTURE)
   })
 }
 
 function addMessages(app: FastifyInstance, { store, outbox }: Deps): void {
   const newMessage = z.object({
     id: z.uuid(),
-    to: z.array(z.object({ personId: z.string().refine((id) => store.config().people.some((p) => p.id === id), 'Unknown person'), session: z.string().min(1), wake: z.string().min(1).optional() })).min(1, 'Choose who gets the message'),
+    to: z.array(z.object({ personId: z.string().refine(isPersonIn(store), 'Unknown person'), session: z.string().min(1), wake: z.string().min(1).optional() })).min(1, 'Choose who gets the message'),
     text: z.string().max(MAX_TEXT_LENGTH, 'The message is too long').refine((t) => t.trim() !== '', 'Please write a message'),
     urgent: z.boolean(),
     answers: z.string().nullable(),
@@ -308,7 +355,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
+      people: store.people(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

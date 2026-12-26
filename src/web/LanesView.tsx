@@ -3,7 +3,7 @@ import { formatTime } from '../shared/profile.ts'
 import type { Item, Person } from '../shared/types.ts'
 import { LaneDialog } from './LaneDialog.tsx'
 import { LaneHead, OthersHead } from './LaneHeads.tsx'
-import { hasLane, laneSpan, parseChoice, moveLane, planLanes, quietOnes, toggleLane, toggleOthers, toOthers } from './lanes.ts'
+import { hasLane, heirsOf, laneSpan, parseChoice, moveLane, planLanes, quietOnes, toggleLane, toggleOthers, toOthers } from './lanes.ts'
 import type { LaneChoice, LaneOrder } from './lanes.ts'
 import { LatestInLane } from './LatestInLane.tsx'
 import { Time, useItemClass, Who } from './Message.tsx'
@@ -49,7 +49,8 @@ interface Props {
 
 /** One lane per chosen person, and "Others" for the rest; a message stretches from its sender to its recipient. */
 export function LanesView({ conversationId, conversationName, items, people, missing, onShowEveryone, repos }: Props) {
-  const { states } = useContext(DirectoryContext)
+  const { states, everyone } = useContext(DirectoryContext)
+  const heirs = useMemo(() => heirsOf(everyone), [everyone])
   const [stored, setStored] = useStored(`lanes:${conversationId}`, '')
   const [choosing, setChoosing] = useState(false)
   const [moved, setMoved] = useState('')
@@ -64,7 +65,7 @@ export function LanesView({ conversationId, conversationName, items, people, mis
   const choice = useMemo(() => parseChoice(stored), [stored])
   const plan = useMemo(() => planLanes(people, choice), [people, choice])
   const { shown, rest, others } = plan
-  const order = useMemo(() => ({ ids: shown.map((p) => p.id), others }), [shown, others])
+  const order = useMemo(() => ({ ids: shown.map((p) => p.id), others, heirs }), [shown, others, heirs])
   const visible = useMemo(() => items.filter((i) => hasLane(i, order)), [items, order])
   const hidden = items.length - visible.length
   const latest = useMemo(() => (others ? latestInOthers(items, order) : undefined), [items, order, others])
@@ -76,7 +77,7 @@ export function LanesView({ conversationId, conversationName, items, people, mis
   const switchOthers = () => {
     const next = toggleOthers(people, choice, quiet())
     const wanted = planLanes(people, next)
-    const latest = wanted.others ? latestInOthers(items, { ids: wanted.shown.map((p) => p.id), others: true }) : undefined
+    const latest = wanted.others ? latestInOthers(items, { ids: wanted.shown.map((p) => p.id), others: true, heirs }) : undefined
     // The last message of all is in sight anyway.
     if (latest && latest !== items.at(-1)) setTarget(latest.id)
     return next

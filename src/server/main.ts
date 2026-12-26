@@ -46,7 +46,7 @@ async function main(): Promise<void> {
   const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), pi, states: collector.states, wake, onChange: collector.outgoingChanged })
   const app = buildServer({ config, store, collector, outbox })
   await app.listen({ host: HOST, port: config.port })
-  collector.start()
+  await collector.start()
   console.log(`ever-tower is running at http://localhost:${config.port} (stop with Ctrl+C)`)
 
   const stop = async () => {

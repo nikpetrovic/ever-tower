@@ -42,6 +42,7 @@ export function createOutbox({ store, courier, pi, states, wake, onChange }: Dep
   const checkReceiver = ({ personId, session, wake: sleeper }: Receiver) => {
     const state = states().find((s) => s.personId === personId)
     const sessions = state?.sessions ?? []
+    if (state?.lost) throw new MessageRefused(state.lost.reason)
     if (state?.roleProblem) throw new MessageRefused(`${store.people().find((p) => p.id === personId)?.name ?? personId} doesn’t have the right role at the moment. ${state.roleProblem.reason}`)
     // It may have been opened since the page was drawn; the waker looks again.
     if (wake && sleeper && (state?.asleep?.sessionId === sleeper || state?.consoles?.some((c) => c.sessionId === sleeper))) return

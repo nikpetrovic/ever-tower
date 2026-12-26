@@ -4,7 +4,7 @@ import type { Item, Party, Person } from '../shared/types.ts'
 export interface LaneChoice { lanes: string[]; others: boolean; /** Only the order was changed, so agents added later get a lane too. */ everyone?: boolean }
 export interface LanePlan { shown: Person[]; /** People without a lane. */ rest: Person[]; others: boolean }
 /** The people with a lane, from left to right. "Others" comes after them. */
-export interface LaneOrder { ids: string[]; others: boolean }
+export interface LaneOrder { ids: string[]; others: boolean; /** Who does the work of someone former now. Their messages are in that lane. */ heirs?: ReadonlyMap<string, string> }
 export interface LaneSpan { from: number; to: number; arrow: 'left' | 'right' | null }
 
 /** Reads a choice the browser has remembered. */
@@ -83,9 +83,18 @@ export function moveLane(people: Person[], choice: LaneChoice | null, id: string
   return choose(people, rest.toSpliced(Math.max(0, to), 0, id), others)
 }
 
-function laneOf(party: Party | null, { ids, others }: LaneOrder): number {
+/** Follows the successors up to the one of today. */
+export function heirsOf(everyone: Person[]): Map<string, string> {
+  const heirOf = (id: string): string => {
+    const next = everyone.find((p) => p.id === id)?.former?.by
+    return next === undefined ? id : heirOf(next)
+  }
+  return new Map(everyone.filter((p) => p.former).map((p) => [p.id, heirOf(p.id)]))
+}
+
+function laneOf(party: Party | null, { ids, others, heirs }: LaneOrder): number {
   if (party?.type !== 'person' && party?.type !== 'outside') return -1
-  const own = party.type === 'person' ? ids.indexOf(party.personId) : -1
+  const own = party.type === 'person' ? ids.indexOf(heirs?.get(party.personId) ?? party.personId) : -1
   return own < 0 && others ? ids.length : own
 }
 
