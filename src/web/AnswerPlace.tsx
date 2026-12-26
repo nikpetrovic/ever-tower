@@ -1,6 +1,7 @@
 import { useContext } from 'react'
 import type { AnswerPlace } from '../shared/asks.ts'
 import { placeOf, toolOf } from '../shared/asks.ts'
+import { resumeCommand } from '../shared/tools.ts'
 import type { Item } from '../shared/types.ts'
 import { CopyButton } from './Consoles.tsx'
 import { DirectoryContext } from './people.tsx'
@@ -38,7 +39,7 @@ export function AnswerPlaceHint({ item }: { item: Item }) {
       {place !== 'here' && (
         <p>
           {reason(found)}
-          {canResume && <Command text={tool === 'pi' ? `pi --session ${sessionId}` : `claude --resume ${sessionId}`} />}
+          {canResume && <Command text={resumeCommand(tool ?? 'claude', sessionId)} />}
           {console && why !== 'elsewhere' && (console.attachId ? <Command text={`claude attach ${console.attachId}`} /> : ` It’s in the terminal window “${console.name}”.`)}
         </p>
       )}

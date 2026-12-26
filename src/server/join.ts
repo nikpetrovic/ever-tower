@@ -5,12 +5,14 @@ import { isInProject, piPersonFor, repoForPath } from './config.ts'
 import { HELPER_NAME } from './courier.ts'
 import type { Config } from './config.ts'
 import { memberFor } from './roster.ts'
-import type { OwnedSession, Tool } from './roster.ts'
+import type { OwnedSession } from './roster.ts'
 import { asksOf, needsApproval } from '../shared/asks.ts'
+import type { Tool } from '../shared/tools.ts'
 import { sentText } from '../shared/broadcast.ts'
 import { isReaction } from '../shared/reactions.ts'
 import { isDone } from '../shared/labels.ts'
 import { parseInbox, start } from './inbox.ts'
+import { COPILOT_AGENT } from './copilot.ts'
 import { PI_AGENT } from './pi.ts'
 import type { InboxNote } from './inbox.ts'
 import type { ClosingRow, Facts, NoteRow, OutgoingRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
@@ -26,6 +28,7 @@ const SUBAGENT_ID = /^a[0-9a-f]{16}$/
 const time = (iso: string) => new Date(iso).getTime()
 const outside = (name: string): Party => ({ type: 'outside', name })
 const isPerson = (p: Party) => p.type === 'person'
+const toolFor = (agent: string | null | undefined): Tool => (agent === PI_AGENT ? 'pi' : agent === COPILOT_AGENT ? 'copilot' : 'claude')
 
 /** Knows who is behind a session, a session name or a socket address. */
 function createDirectory(config: Config, facts: Facts) {
@@ -59,6 +62,8 @@ function createDirectory(config: Config, facts: Facts) {
     const owner = s ? config.owners?.[s.id] : undefined
     if (owner !== undefined) return owner
     if (s?.agent === PI_AGENT) return piPersonFor(config, s.id, s.cwd)
+    // Without an owner it is nobody's.
+    if (s?.agent === COPILOT_AGENT) return null
     const repo = s?.cwd ? repoForPath(config, s.cwd) : null
     return repo && s ? memberFor(config, repo, s.agent)?.id ?? null : null
   }
@@ -85,8 +90,8 @@ function createDirectory(config: Config, facts: Facts) {
       const owner = config.owners?.[id]
       return owner === undefined ? personFor(sessions.get(id)) : owner
     },
-    toolOf: (id: string): Tool => (sessions.get(id)?.agent === PI_AGENT ? 'pi' : 'claude'),
-    sessionsOf: (person: string): OwnedSession[] => [...sessions.values()].flatMap((s) => (s.cwd && personFor(s) === person ? [{ session: s.id, person, tool: s.agent === PI_AGENT ? 'pi' as const : 'claude' as const, path: s.cwd }] : [])),
+    toolOf: (id: string): Tool => toolFor(sessions.get(id)?.agent),
+    sessionsOf: (person: string): OwnedSession[] => [...sessions.values()].flatMap((s) => (s.cwd && personFor(s) === person ? [{ session: s.id, person, tool: toolFor(s.agent), path: s.cwd }] : [])),
     learnAddress: (address: string, party: Party) => byAddress.set(address, party),
     find: (raw: string, at: string): Party | null => partyNamed(raw, at) ?? byAddress.get(raw) ?? null,
     /** The first one of those who did the same work one after another. */
@@ -320,6 +325,8 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
   })
 }
 
+const otherTool = (tool: Tool) => (tool === 'claude' ? {} : { tool })
+
 /** What agents write to the user in their consoles. A question waits until the user reacts there or here, or the same session asks again. */
 function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<ReceiptRow, OutgoingRow>, d: Directory, speaks: ReturnType<typeof speaksToYou>, { chatAt, isSettled }: Chats): Item[] {
   // Every turn ends with one, also when only another agent wrote. A liaison's are then for nobody.
@@ -347,7 +354,7 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
     if (!personId) return []
     const chat = isToYou(c) ? chatAt(c.sessionId, c.at) : undefined
     return [{
-      id: c.recordId, kind: 'closing', via: 'closing', at: c.at, dateOnly: false, from: { type: 'person', personId }, to: isToYou(c) ? { type: 'you' } : null, sessionId: c.sessionId, ...(d.toolOf(c.sessionId) === 'pi' && { tool: 'pi' as const }),
+      id: c.recordId, kind: 'closing', via: 'closing', at: c.at, dateOnly: false, from: { type: 'person', personId }, to: isToYou(c) ? { type: 'you' } : null, sessionId: c.sessionId, ...otherTool(d.toolOf(c.sessionId)),
       text: c.text, summary: null, delivery: null, edited: false, forYou: isAsking.has(c) ? stateOf(c) : null, outgoing: null, ...(chat && { chat }),
     }]
   })
@@ -419,10 +426,12 @@ export function createJoiner(store: Store) {
     const text = simplify(start(note.text)).trim()
     return text === '' ? undefined : written.filter((w) => w.text.includes(text)).map((w) => w.at).toSorted()[0]
   }
-  /** Copies in pi have no sender or id. The text tells which of the user's messages it is; everything else was typed in pi. */
-  const savePiPrompt = ({ sessionId, recordId, personId, at, text }: Extract<RawEvent, { type: 'piPrompt' }>): boolean => {
-    const message = store.unreadOutgoing(personId).find((o) => sentText(o).trim() === text.trim())
-    const isRead = message !== undefined && store.addReceipt({ key: recordId, sessionId, at, msgId: message.id, fromAddress: PI_AGENT, fromName: HELPER_NAME, text })
+  /** Copies in pi have no sender or id. The text tells which of the user's messages it is; everything else was typed there. Copilot keeps the id. */
+  const savePrompt = (e: Extract<RawEvent, { type: 'piPrompt' | 'copilotPrompt' }>): boolean => {
+    const { sessionId, recordId, personId, at, text } = e
+    const isSame = (o: OutgoingRow) => (e.type === 'copilotPrompt' ? o.id === e.outgoingId : sentText(o).trim() === text.trim())
+    const message = store.unreadOutgoing(personId).find(isSame)
+    const isRead = message !== undefined && store.addReceipt({ key: recordId, sessionId, at, msgId: message.id, fromAddress: e.type === 'piPrompt' ? PI_AGENT : COPILOT_AGENT, fromName: HELPER_NAME, text })
     const isTyped = (!message || (isPersonal(message) && !message.removes)) && store.addTyped({ sessionId, at })
     return isTyped || isRead
   }
@@ -436,7 +445,8 @@ export function createJoiner(store: Store) {
       case 'recap': return store.addRecap(e)
       case 'closing': return store.addClosing(e)
       case 'typed': return store.addTyped(e)
-      case 'piPrompt': return savePiPrompt(e)
+      case 'piPrompt':
+      case 'copilotPrompt': return savePrompt(e)
       case 'inboxTouch':
         if (e.written) written = [...written, { at: e.at, text: simplify(e.written) }]
         return store.addTouch(e)

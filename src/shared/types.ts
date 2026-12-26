@@ -1,4 +1,5 @@
 import type { ChangedLine } from './diff.ts'
+import type { OtherTool, Tool } from './tools.ts'
 /** "waiting" needs the user in its console. "standby" has stopped until someone writes to it, as a liaison does between messages. */
 export type Status = 'working' | 'waiting' | 'standby' | 'idle' | 'offline'
 
@@ -11,8 +12,8 @@ export interface Person {
   photo: string
   /** How they talk when it isn't about work. */
   character?: string
-  /** Where they work now, and where new sessions of theirs are expected. Missing for Claude Code. An older session may be in the other tool. */
-  tool?: 'pi'
+  /** Where they work now, and where new sessions of theirs are expected. Missing for Claude Code. An older session may be in another tool. */
+  tool?: OtherTool
   /** Added on the page, so it can be removed there. */
   added?: true
   /** Someone else does their work now, because their history was lost. Only their earlier messages are left. */
@@ -65,8 +66,8 @@ export interface Returning {
   name: string
   role: string
   obstacle: Obstacle | null
-  /** Set when they worked in the other tool until now. */
-  movesFrom?: 'claude' | 'pi'
+  /** Set when they worked in another tool until now. */
+  movesFrom?: Tool
   /** Only in pi, when the user has to approve the instructions first. */
   file?: RoleFile
 }
@@ -105,7 +106,7 @@ export interface RunningAgent {
   project: string
   path: string
   status: Status
-  tool?: 'pi'
+  tool?: OtherTool
 }
 
 export type Party =
@@ -136,7 +137,7 @@ export interface Item {
   /** Only for closing replies: the session that wrote it. */
   sessionId?: string
   /** The tool of that session. Missing for Claude Code. */
-  tool?: 'pi'
+  tool?: OtherTool
   /** ISO time */
   at: string
   /** True for inbox bullets that existed on the first run: only their date is known. */
@@ -184,8 +185,11 @@ export interface Console {
   attachId: string | null
   sessionId?: string
   /** Missing for Claude Code. */
-  tool?: 'pi'
+  tool?: OtherTool
 }
+
+/** An earlier session in another tool: how to open it, or why that would bring someone back without their role. */
+export type Elsewhere = { tool: Tool; restart: string } | { tool: Tool; problem: string }
 
 /** The session that continues when the user writes to someone who is offline. */
 export interface Asleep { sessionId: string; name: string; lastUsed: string }
@@ -208,10 +212,8 @@ export interface PersonState {
   canMeetSuccessor?: true
   /** The command that continues their last session. */
   restart?: string
-  /** The same for their last session in the tool they don't work in now. */
-  restartElsewhere?: string
-  /** Why there is no such command: it would bring them back without their role. */
-  elsewhereProblem?: string
+  /** The same for their last session in each tool they don't work in now. */
+  elsewhere?: Elsewhere[]
 }
 
 export interface TowerState {

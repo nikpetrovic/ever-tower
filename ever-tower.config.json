@@ -22,5 +22,6 @@
     "dir": "~/.pi",
     "linkDir": "~/.ever-tower/pi",
     "people": [{ "path": "..", "person": "eversoft-pi" }]
-  }
+  },
+  "copilot": { "dir": "~/.copilot", "linkDir": "~/.ever-tower/copilot" }
 }

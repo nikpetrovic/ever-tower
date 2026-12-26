@@ -2,11 +2,13 @@ import { readdir } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { z } from 'zod'
+import type { OtherTool } from '../shared/tools.ts'
 import type { SendOutcome } from './courier.ts'
 
-/** Talks to the add-on in `pi/ever-tower.ts`, which runs inside every open pi session. */
-export interface PiSession {
-  sessionId: string; cwd: string; name: string | null; busy: boolean
+/** What both add-ons tell about an open session: `pi/ever-tower.ts` and `copilot/ever-tower/extension.mjs`. */
+export interface AddOnSession { sessionId: string; cwd: string; name: string | null; busy: boolean; /** A question is open on its screen. Not known in pi. */ waiting?: boolean }
+/** Only pi takes roles. */
+export interface PiSession extends AddOnSession {
   /** False for an older add-on. */
   takesRoles: boolean
   /** Everything the session could use, also what is switched off. */
@@ -22,7 +24,7 @@ export type PiLink = ReturnType<typeof createPiLink>
 const TIME_LIMIT_MS = 1000
 const LONGEST_ANSWER = 100_000
 
-const statusAnswer = z.object({ ok: z.literal(true), sessionId: z.string().min(1), cwd: z.string(), name: z.string().nullable(), busy: z.boolean(), tools: z.array(z.string()).optional(), role: z.object({ name: z.string(), print: z.string() }).nullable().optional() })
+const statusAnswer = z.object({ ok: z.literal(true), sessionId: z.string().min(1), cwd: z.string(), name: z.string().nullable(), busy: z.boolean(), waiting: z.boolean().optional(), tools: z.array(z.string()).optional(), role: z.object({ name: z.string(), print: z.string() }).nullable().optional() })
 const sendAnswer = z.object({ ok: z.boolean(), error: z.string().optional() })
 
 /** One line there, one line back. `asked` tells whether the question may have arrived. */
@@ -54,7 +56,17 @@ function ask(path: string, question: object, timeLimit: number): Promise<{ asked
   })
 }
 
-export function createPiLink(dir: string, timeLimit = TIME_LIMIT_MS) {
+const LONGEST_NAME = 60
+/** Until Copilot has found a title, a session is named after the whole first message. */
+function shortName(name: string | null): string | null {
+  const line = name?.trim().split('\n')[0]!.trim()
+  if (!line) return null
+  return line.length > LONGEST_NAME ? `${line.slice(0, LONGEST_NAME - 1).trimEnd()}…` : line
+}
+
+export function createPiLink(dir: string, timeLimit = TIME_LIMIT_MS, tool: OtherTool = 'pi') {
+  const program = tool === 'pi' ? 'pi' : 'Copilot'
+  const closed = `This ${program} session is no longer open.`
   /** Files of closed or broken sessions don't answer, and are left out. */
   const open = async (): Promise<(PiSession & { path: string })[]> => {
     const files = await readdir(dir).catch((error: NodeJS.ErrnoException) => {
@@ -64,7 +76,7 @@ export function createPiLink(dir: string, timeLimit = TIME_LIMIT_MS) {
     const found = await Promise.all(files.filter((f) => f.endsWith('.sock')).map(async (f) => {
       const path = join(dir, f)
       const { data } = statusAnswer.safeParse((await ask(path, { type: 'status' }, timeLimit)).answer)
-      return data ? [{ sessionId: data.sessionId, cwd: data.cwd, name: data.name, busy: data.busy, takesRoles: data.role !== undefined, tools: data.tools ?? [], role: data.role ?? null, path }] : []
+      return data ? [{ sessionId: data.sessionId, cwd: data.cwd, name: shortName(data.name), busy: data.busy, ...(data.waiting !== undefined && { waiting: data.waiting }), takesRoles: data.role !== undefined, tools: data.tools ?? [], role: data.role ?? null, path }] : []
     }))
     return found.flat()
   }
@@ -78,12 +90,12 @@ export function createPiLink(dir: string, timeLimit = TIME_LIMIT_MS) {
     },
     async send(sessionId: string, { id, text, urgent }: PiMessage): Promise<SendOutcome> {
       const session = (await open()).find((s) => s.sessionId === sessionId)
-      if (!session) return { ok: false, reason: 'This pi session is no longer open.', unknown: false }
+      if (!session) return { ok: false, reason: closed, unknown: false }
       const { asked, answer } = await ask(session.path, { type: 'message', sessionId, id, text, urgent }, timeLimit)
       const { data } = sendAnswer.safeParse(answer)
       if (data?.ok) return { ok: true, msgId: id, exact: true }
-      if (data) return { ok: false, reason: data.error === 'other-session' ? 'pi has changed to another session.' : 'pi refused the message.', unknown: false }
-      return { ok: false, reason: asked ? 'pi did not answer. The message may or may not have arrived.' : 'This pi session is no longer open.', unknown: asked }
+      if (data) return { ok: false, reason: data.error === 'other-session' ? `${program} has changed to another session.` : `${program} refused the message.`, unknown: false }
+      return { ok: false, reason: asked ? `${program} did not answer. The message may or may not have arrived.` : closed, unknown: asked }
     },
   }
 }

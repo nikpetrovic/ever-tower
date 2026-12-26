@@ -9,7 +9,8 @@ import type { Config } from './config.ts'
 import { characterFor } from '../shared/characters.ts'
 import type { InboxNote } from './inbox.ts'
 import { withAdded } from './roster.ts'
-import type { AddedRow, Found, OwnedSession, Succession, Tool } from './roster.ts'
+import type { AddedRow, Found, OwnedSession, Succession } from './roster.ts'
+import type { Tool } from '../shared/tools.ts'
 import type { Position } from './tail.ts'
 
 /** Facts as read from the files. Everything shown on the page is derived from these. */
@@ -224,7 +225,7 @@ export function openStore(file: string, config: Config) {
     /** Finds someone who was removed. Nobody else gives up their place for a new agent. */
     findAdded: ({ path, agent, tool, sessionId }: Found): AddedRow | undefined => {
       const row = addedWhere('id = (SELECT person FROM added_sessions WHERE session = ?)', sessionId)[0]
-        ?? addedWhere('removed = 1 AND path = ? AND tool = ?', path, tool).find((r) => (tool === 'pi' ? r.sessions.length === 0 || r.sessions.includes(sessionId) : r.agent === agent))
+        ?? addedWhere('removed = 1 AND path = ? AND tool = ?', path, tool).find((r) => (tool === 'claude' ? r.agent === agent : tool === 'pi' && (r.sessions.length === 0 || r.sessions.includes(sessionId))))
       const changed = row && get<{ name: string | null; photo: string | null }>('SELECT name, photo FROM people WHERE id = ?', row.id)
       return row && { ...row, name: changed?.name ?? row.name, photo: changed?.photo ?? row.photo }
     },
@@ -274,6 +275,8 @@ export function openStore(file: string, config: Config) {
       r.sessions.forEach((session) => store.giveSession({ session, person: r.id, tool: r.tool, path: r.path }))
       current = null
     },
+    /** Everyone's sessions in this tool. */
+    sessionsIn: (tool: Tool): OwnedSession[] => owned().filter((s) => s.tool === tool && store.config().owners?.[s.session] === s.person),
     roles: (): Role[] => all<Role>('SELECT id, name, description FROM roles ORDER BY rowid').map((r) => ({ ...r })),
     /** A new name also changes the people with this role. */
     saveRole: (role: Role): void => {

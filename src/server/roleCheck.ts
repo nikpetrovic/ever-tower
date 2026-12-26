@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { agentNameOf, isSameRole } from '../shared/roles.ts'
+import { resumeCommand } from '../shared/tools.ts'
+import type { Tool } from '../shared/tools.ts'
 import type { Obstacle, Way } from '../shared/types.ts'
 import type { AgentFile } from './agentFiles.ts'
 import type { PiRole } from './piLink.ts'
 
 /** What is known about an open session, as far as it matters for a role. */
 export interface SessionFacts {
-  tool: 'claude' | 'pi'
+  tool: Tool
   sessionId: string
   path: string
   project: string
@@ -110,9 +112,22 @@ function checkPi(role: string, session: SessionFacts, files: AgentFile[]): Obsta
   }
 }
 
+/** Its add-on could stop, and Copilot would go on without the role's limits. So there are no roles with limits there. */
+function checkCopilot(role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null {
+  if (isWorker(role)) return null
+  const file = fileFor(role, session, files)
+  if (!file) return noInstructions(role, session)
+  return {
+    reason: `In GitHub Copilot, agents can only be workers. EverTower couldn’t guarantee what a ${role} may do there.`,
+    ways: [{ title: `Use Claude Code for a ${role}`, steps: [{ text: 'Run this in a terminal. It then appears as a new agent.', command: inFolder(session.path, `claude --agent ${agentArgument(file.name)}`) }] }],
+  }
+}
+
+const CHECKS = { claude: checkClaude, pi: checkPi, copilot: checkCopilot }
+
 /** Null when the agent really has this role, or gets it as soon as the user says so. Otherwise why not, and what to do. */
 export const checkRole = (role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null =>
-  (session.tool === 'pi' ? checkPi : checkClaude)(role, session, files)
+  CHECKS[session.tool](role, session, files)
 
 /** What the add-on has to apply. Null for a standard agent. Only for roles that passed the check. */
 export function piRoleFor(role: string, session: SessionFacts, files: AgentFile[]): PiRole | null {
@@ -124,9 +139,9 @@ export function piRoleFor(role: string, session: SessionFacts, files: AgentFile[
 }
 
 /** Starts a new session. In pi, EverTower gives the role afterwards. */
-export const freshCommand = (tool: 'claude' | 'pi', path: string, agent?: string, /** Another folder it may read. */ addDir?: string): string =>
-  inFolder(path, tool === 'pi' ? 'pi' : ['claude', ...(addDir ? ['--add-dir', quote(addDir)] : []), ...(agent ? ['--agent', agentArgument(agent)] : [])].join(' '))
+export const freshCommand = (tool: Tool, path: string, agent?: string, /** Another folder it may read. */ addDir?: string): string =>
+  inFolder(path, tool !== 'claude' ? tool : ['claude', ...(addDir ? ['--add-dir', quote(addDir)] : []), ...(agent ? ['--agent', agentArgument(agent)] : [])].join(' '))
 
 /** Continues a session with everything it remembers. */
-export const restartCommand = (tool: 'claude' | 'pi', sessionId: string, path: string): string | null =>
-  (SESSION_ID.test(sessionId) ? inFolder(path, tool === 'pi' ? `pi --session ${sessionId}` : `claude --resume ${sessionId}`) : null)
+export const restartCommand = (tool: Tool, sessionId: string, path: string): string | null =>
+  (SESSION_ID.test(sessionId) ? inFolder(path, resumeCommand(tool, sessionId)) : null)
