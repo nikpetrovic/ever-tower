@@ -36,7 +36,7 @@ export function ReadyAnswers({ item, asksAreVisible, session, isAnswered, draft,
   if (from.type !== 'person' || isAnswered) return null
   const answers = readyAnswers(item, placeOf(item, states.find((s) => s.personId === from.personId), toolOf(item, people.find((p) => p.id === from.personId))))
   if (answers.length === 0) return null
-  if (!asksAreVisible) return <p className="role">Choose “Show all” to answer with one click.</p>
+  if (!asksAreVisible) return <p className="role">Choose “Show more” to answer with one click.</p>
 
   const answer = async (text: string) => {
     const own = withAnswer({ ...EMPTY_DRAFT, text }, item, session)

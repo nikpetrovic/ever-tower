@@ -426,6 +426,7 @@ test('chats with two agents at once, apart from everything else', async ({ page 
   await page.getByRole('dialog').getByRole('button', { name: /Nora L News/ }).click()
   await page.getByRole('dialog').getByRole('button', { name: /Sam W News/ }).click()
   await page.getByLabel('Name').fill('Both')
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-new.png') })
   await page.getByRole('button', { name: 'Create conversation' }).click()
 
   const chat = page.locator('.chat')
@@ -433,12 +434,17 @@ test('chats with two agents at once, apart from everything else', async ({ page 
   await page.keyboard.press('Enter')
   await expect(chat.locator('.note.mine')).toHaveCount(1)
   await expect(chat.locator('.note.mine')).toContainText('Read by 2 of 2', { timeout: 6000 })
-  says('nl', 'The plan is ready.')
-  says('nw', 'Shall I start with blue?')
+  says('nl', `The plan is ready. ${'It has a few more parts than I expected. '.repeat(9)}\n\n- one\n- two\n\nNext I will write the tests.`)
+  says('nw', `**I compared the colours.** ${'Two of them are easy to read on the map. '.repeat(9)}\n\nShall I start with blue?`)
   await expect(chat.locator('.note')).toHaveCount(3, LIVE)
   const [mine, theirs] = [(await chat.locator('.note.mine').boundingBox())!, (await chat.locator('.note', { hasText: 'The plan is ready.' }).boundingBox())!]
   expect(mine.x).toBeGreaterThan(theirs.x + 100)
+  await expect(chat.locator('.last-words')).toHaveText(['Next I will write the tests.', 'Shall I start with blue?'])
+  setAgents(nora(), { ...sam(), status: 'busy' })
+  await expect(chat.locator('.at-work')).toContainText('Nora L News and Sam W News are working', { timeout: 7000 })
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
+  setAgents(nora(), sam())
+  await expect(chat.locator('.at-work')).toContainText('Nora L News is working', { timeout: 7000 })
 
   // A long message keeps its lines, and the conversation goes to it from the open question.
   await chat.getByRole('combobox', { name: 'Message' }).fill(`My list:\n- one\n- two\n\n${'More words. '.repeat(70)}`)
@@ -446,7 +452,7 @@ test('chats with two agents at once, apart from everything else', async ({ page 
   const long = chat.locator('.note.mine').last()
   await expect(long).toBeInViewport()
   expect(await long.locator('.line.bullet').count()).toBe(2)
-  await expect(long.getByRole('button', { name: 'Show all' })).toBeVisible()
+  await expect(long.getByRole('button', { name: 'Show more' })).toBeVisible()
 
   // One click goes only to the agent who asked.
   await chat.getByRole('button', { name: 'Yes' }).click({ timeout: 4000 })

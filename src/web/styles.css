@@ -107,6 +107,8 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tag { font-size: 13.5px; font-weight: 600; color: var(--soft); }
 .tag.failed { color: #a3261b; }
 .text { max-width: 88ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What a long message asks, or how it ends, apart from how it starts. */
+.last-words { max-width: 88ch; margin: 9px 0 3px; padding-top: 9px; border-top: 1px solid #1b2f4233; font-weight: 500; }
 .message.worker, .hop.worker { box-shadow: inset 4px 0 var(--name); }
 .line { min-height: .75em; }
 .line.bullet, .line.number { padding-left: 1.3em; text-indent: -1.3em; }
@@ -144,6 +146,15 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .person { flex: none; align-self: flex-start; border-radius: 50%; line-height: 0; }
 
 /* Windows */
+.at-work { flex: none; padding: 7px 20px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+.at-work p { display: flex; align-items: center; gap: 7px; min-height: 24px; }
+.at-work .face { align-self: center; }
+.dots { display: inline-flex; gap: 4px; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: #27a04c; animation: dot 1.2s infinite ease-in-out; }
+.dots i:nth-child(2) { animation-delay: .15s; }
+.dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes dot { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dots i { animation: none; } }
 .windows { flex: 1; min-height: 0; display: flex; overflow-x: auto; }
 .window { flex: 1 0 350px; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 .window header { display: flex; align-items: center; gap: 6px; padding: 9px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -302,6 +313,8 @@ blockquote { max-height: 30vh; margin: 14px 0; padding: 10px 14px; overflow: aut
 .dialog label { display: block; margin-top: 14px; }
 .dialog .check { display: flex; gap: 8px; align-items: center; }
 input[type="text"], select, .dialog textarea { width: 100%; background: #fff; padding: 7px 10px; border: 1px solid var(--strong-line); border-radius: 6px; }
+.chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.chosen p { flex: 1 1 200px; margin: 0 0 0 6px; }
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-top: 10px; }
 .choices button { display: flex; align-items: center; gap: 10px; padding: 8px; border: 2px solid var(--line); border-radius: 8px; }
 .choices button[aria-pressed="true"] { border-color: var(--ink); background: var(--panel); }

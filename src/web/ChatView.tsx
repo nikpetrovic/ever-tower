@@ -1,6 +1,7 @@
 import { useContext, useMemo } from 'react'
 import { gather } from '../shared/broadcast.ts'
 import type { Conversation, Item, Person } from '../shared/types.ts'
+import { AtWork } from './AtWork.tsx'
 import { CandidateBar } from './CandidateBar.tsx'
 import type { TypedAssignment } from './CandidateBar.tsx'
 import { Composer } from './Composer.tsx'
@@ -27,6 +28,7 @@ function Chat({ conversation, members, items, feed, draft, onDraft, typed, onTyp
     <div className="chat">
       <MessageList items={messages} label={`Chat: ${conversation.name}`} empty={candidate ? `Tell ${candidate.name} what you need. They will ask about the goal and the limits before you employ them.` : `${listNames(members)} will get what you write here. What they said before is in “Everything”.`}
         render={note} waitsFor={waitsForYou} endAfterSending placeKey={`chatPlace:${conversation.id}`} answering={draft.answers?.itemId} />
+      <AtWork people={members} />
       {failure}
       {candidate && <CandidateBar person={candidate} chat={conversation.id} items={items} typed={typed} onTyped={onTyped} onChanged={onDecided} />}
       <Composer feed={feed} draft={draft} onDraft={onDraft} chat={{ id: conversation.id, members }} />

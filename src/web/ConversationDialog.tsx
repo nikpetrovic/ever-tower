@@ -5,7 +5,7 @@ import { isChat } from '../shared/chat.ts'
 import type { Conversation, Person } from '../shared/types.ts'
 import { createConversation, send } from './api.ts'
 import { Modal } from './Modal.tsx'
-import { Face } from './people.tsx'
+import { Face, listNames } from './people.tsx'
 
 interface Props { people: Person[]; editing: Conversation | null; onClose: () => void; onSaved: (createdId?: string) => Promise<void> }
 
@@ -40,7 +40,9 @@ export function ConversationDialog({ people, editing, onClose, onSaved }: Props)
         <h1>{title}</h1>
         {!editing && (
           <>
-            <p>Choose one or more people. What you write there goes to all of them.</p>
+            {chosen.length === 0
+              ? <p>Choose one or more people. What you write there goes to all of them.</p>
+              : <div className="chosen">{chosen.map((p) => <Face key={p.id} person={p} size={56} />)}<p>What you write there goes to {listNames(chosen)}.</p></div>}
             <div className="choices">
               {people.map((p) => (
                 <button key={p.id} type="button" aria-pressed={members.includes(p.id)} onClick={() => toggle(p.id)}>

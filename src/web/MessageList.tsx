@@ -149,7 +149,7 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     const same = items.find((i) => i.id === place?.id)
     const row = rowOf((same ?? items.find((i) => place !== null && i.at >= place.at))?.id ?? '')
     if (!place || !row) return false
-    // A message that was opened with "Show all" is short again.
+    // A message that was opened with "Show more" is short again.
     const offset = same && place.offset < row.offsetHeight ? place.offset : 0
     box.current!.scrollTop = row.offsetTop + offset
     setFollowing(isAtEnd())

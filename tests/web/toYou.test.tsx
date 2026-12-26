@@ -19,14 +19,14 @@ describe('short messages', () => {
     show(item({ text: long, summary: 'About colours' }))
     const text = () => screen.getByRole('article').querySelector('.text')!.textContent
     expect(text()).toBe('About colours')
-    await click('Show all')
+    await click('Show more')
     expect(text()).toBe(long)
     await click('Show less')
     expect(text()).toBe('About colours')
   })
   it('have no button when everything is visible', () => {
     show(item({ text: 'Short.' }))
-    expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
   })
 })
 
@@ -392,7 +392,7 @@ describe('your own messages', () => {
   it('are still shortened when they are very long, with your own words first', () => {
     show(mine(`> Which part first?\n\nBegin here. ${words} ${words} ${words}`))
     expect(panel().getByText(/^Begin here\./)).toBeTruthy()
-    expect(panel().getByRole('button', { name: 'Show all' })).toBeTruthy()
+    expect(panel().getByRole('button', { name: 'Show more' })).toBeTruthy()
   })
   it('stay in the main section when a type of message is turned off', async () => {
     show(mine('Go on'), item({ text: 'Between agents' }))

@@ -39,12 +39,12 @@ export function shorten(text: string, length: number, wanted = text.length): str
   return isTooLong || end < wanted ? `${short}…` : short
 }
 
-/** The start of the user's own message, with its lines as they were typed. */
-function shortenOwn(text: string): string {
+/** The start of a text, with its lines as they were typed. */
+function shortenLines(text: string, length: number): string {
   const lines = text.split('\n').slice(0, OWN_LINES).join('\n').length
-  const lastSpace = text.slice(0, OWN_LENGTH + 1).search(/\s\S*$/)
+  const lastSpace = text.slice(0, length + 1).search(/\s\S*$/)
   // The signs around a block of code aren't the marks of code within a line.
-  const end = safeEnd(text.replaceAll('```', '   '), lines <= OWN_LENGTH ? lines : lastSpace > 0 ? lastSpace : OWN_LENGTH)
+  const end = safeEnd(text.replaceAll('```', '   '), lines <= length ? lines : lastSpace > 0 ? lastSpace : length)
   const start = text.slice(0, end).trimEnd()
   const isInBlock = start.split('\n').filter((l) => /^\s*```/.test(l)).length % 2 === 1
   return `${start}…${isInBlock ? '\n```' : ''}`
@@ -84,13 +84,49 @@ function shortClosing(text: string): string {
   return [shorten(text, SHORT_LENGTH, first.length).replace(/…$/, asks.length > 0 && first.length <= SHORT_LENGTH ? '' : '…'), ...asks.map((a) => shorten(a, SHORT_LENGTH))].join('\n\n')
 }
 
+export interface Parts { start: string; end: string; /** Whether the message says more than both. */ hasMore: boolean }
+
+/** Up to here the start of a closing reply is shown above its end. */
+const START_LENGTH = 240
+const END_LENGTH = 320
+/** What is left of a list or of bold text when it is cut right before its words. */
+const LOOSE_MARKS = /(?:\n\s*(?:[-*•]|\d+[.)]|#{1,6}))?\s*(?:\*\*)?\s*$/
+const words = (text: string) => text.replace(/[\s*•#-]+/g, ' ').trim()
+
+/** The last paragraph, unless it belongs to a block of code or would show a part of a secret. */
+function lastWords(text: string): string | null {
+  const last = text.trimEnd().split(/\n\s*\n/).at(-1)!.trim()
+  const isCode = text.slice(0, text.lastIndexOf(last)).split('```').length % 2 === 0 || last.includes('```')
+  return isCode || !isSafeAlone(last, text) ? null : last
+}
+
+/** A long closing reply in two parts: how it starts, and what it asks, or else how it ends. Null when it is better shown as one. */
+export function partsOf(item: Item): Parts | null {
+  const { kind, text, summary } = item
+  if (kind !== 'closing' || summary || shortText(item) === null) return null
+  const first = firstSentence(text)
+  const asks = safeAsksOf(text).filter((a) => a !== first.trim()).slice(-MOST_QUESTIONS)
+  const last = asks.length > 0 ? null : lastWords(text)
+  const from = asks.length > 0 ? text.indexOf(asks[0]!) : last === null ? -1 : text.lastIndexOf(last)
+  if (from <= 0) return null
+  const wanted = first.length <= SHORT_LENGTH ? Math.max(first.length, START_LENGTH) : START_LENGTH
+  const lastSpace = text.slice(0, wanted + 1).search(/\s\S*$/)
+  const cut = safeEnd(text.replaceAll('```', '   '), from <= wanted ? from : lastSpace > 0 ? lastSpace : wanted)
+  const isInBlock = text.slice(0, cut).split('```').length % 2 === 0
+  const start = text.slice(0, isInBlock ? text.lastIndexOf('```', cut) : cut).replace(LOOSE_MARKS, '')
+  if (!start.trim()) return null
+  const end = asks.length > 0 ? asks.map((a) => shorten(a, SHORT_LENGTH)).join('\n\n') : last!.length <= END_LENGTH ? last! : shortenLines(last!, END_LENGTH)
+  const hasMore = words(`${start} ${end}`) !== words(text)
+  return { start: start.length < text.slice(0, from).replace(LOOSE_MARKS, '').length ? `${start}…` : start, end, hasMore }
+}
+
 /** A message of the user without the quoted question at its start. */
 export const ownWords = (text: string): string => text.replace(/^(?:>[^\n]*\n)+\s*/, '')
 
 /** One line to show instead of a long text: its author's own summary, or else its first sentence. Null when the whole text is short. */
 export function shortText({ kind, text, summary, outgoing }: Item): string | null {
   if (kind === 'update' || text.length <= SHORT_LENGTH) return null
-  if (outgoing) return ownWords(text).length <= OWN_LENGTH ? null : shortenOwn(ownWords(text))
+  if (outgoing) return ownWords(text).length <= OWN_LENGTH ? null : shortenLines(ownWords(text), OWN_LENGTH)
   if (summary) return summary
   if (kind === 'closing') return shortClosing(text)
   const plain = withoutStart(text)
