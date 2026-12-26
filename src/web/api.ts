@@ -1,4 +1,4 @@
-import type { Assignment, Conversation, Obstacle, Outgoing, Role, SessionChoices, TowerState } from '../shared/types.ts'
+import type { Assignment, Conversation, NewRole, Obstacle, Outgoing, Person, Role, SessionChoices, TowerState } from '../shared/types.ts'
 
 /** The server's answer when something can't be done, with what to do instead when it knows. */
 export class Refusal extends Error {
@@ -32,6 +32,16 @@ export async function createRole(role: Omit<Role, 'id'>): Promise<void> {
 
 export async function addPerson(person: { sessionId: string; name: string; role?: string; photo: string; print?: string; /** Someone who can't come back; their role is the new one's too. */ succeeds?: string; isMan?: boolean; assignment?: Assignment }): Promise<void> {
   await check(await fetch('/api/people', json('POST', person)))
+}
+
+export const loadNewRoles = async (project: string): Promise<NewRole[]> =>
+  (await check(await fetch(`/api/candidates/roles?project=${encodeURIComponent(project)}`))).json() as Promise<NewRole[]>
+
+export const meetCandidate = async (candidate: { id: string; project: string; role: string; name: string; photo: string }): Promise<Person> =>
+  (await check(await fetch('/api/candidates', json('POST', candidate)))).json() as Promise<Person>
+
+export async function employ(personId: string, body: { id: string; assignment: Assignment }): Promise<void> {
+  await check(await fetch(`/api/candidates/${personId}/employ`, json('POST', body)))
 }
 
 /** Null when the session is closed. */

@@ -1,0 +1,88 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { portraitsFor, suggestName } from '../shared/portraits.ts'
+import type { NewRole, Obstacle, Person } from '../shared/types.ts'
+import { loadNewRoles, meetCandidate, Refusal } from './api.ts'
+import { Modal } from './Modal.tsx'
+import { ObstacleBox } from './Obstacle.tsx'
+import { PhotoChoice } from './PhotoChoice.tsx'
+
+/** Most often someone is needed who finds something out. */
+const FIRST_CHOICE = 'researcher'
+/** Their sessions run in EverTower's own folder, which isn't possible from here yet. */
+const isAuditor = ({ name }: NewRole) => /\bauditor$/i.test(name)
+
+interface Props { projects: string[]; /** Also former ones. */ people: Person[]; usedPhotos: string[]; onClose: () => void; onMet: (person: Person) => Promise<void> }
+
+/** Starts someone the user wants to get to know. */
+export function CandidateDialog({ projects, people, usedPhotos, onClose, onMet }: Props) {
+  // The same start keeps its ID, so that trying again can't start two agents.
+  const [id] = useState(() => crypto.randomUUID())
+  const [project, setProject] = useState(projects[0] ?? '')
+  const [known, setKnown] = useState<{ project: string; roles: NewRole[] } | null>(null)
+  const [chosenRole, setRole] = useState<string | null>(null)
+  const [chosenPhoto, setPhoto] = useState<string | null>(null)
+  const [typedName, setTypedName] = useState<string | null>(null)
+  const [error, setError] = useState<Obstacle | null>(null)
+  const [isStarting, setStarting] = useState(false)
+
+  useEffect(() => {
+    let isGone = false
+    loadNewRoles(project)
+      .then((roles) => { if (!isGone) setKnown({ project, roles: roles.filter((r) => !isAuditor(r)) }) })
+      .catch((e: Error) => { if (!isGone) setError({ reason: e.message, ways: [] }) })
+    return () => { isGone = true }
+  }, [project])
+
+  const roles = known?.project === project ? known.roles : []
+  const role = roles.find((r) => r.name === chosenRole) ?? roles.find((r) => r.name === FIRST_CHOICE && !r.obstacle) ?? roles.find((r) => !r.obstacle)
+  const free = portraitsFor(role?.name ?? '', people, usedPhotos)
+  const photo = free.length === 0 || free.some((p) => p.photo === chosenPhoto) ? chosenPhoto : free[0]!.photo
+  const portrait = free.find((p) => p.photo === photo)
+  const name = typedName ?? (portrait && role ? suggestName(portrait, role.name, project) : '')
+  const isReady = role !== undefined && !role.obstacle && name.trim() !== '' && photo !== null && !isStarting
+
+  const start = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!isReady) return
+    setStarting(true)
+    setError(null)
+    try {
+      const person = await meetCandidate({ id, project, role: role.name, name: name.trim(), photo })
+      onClose()
+      await onMet(person)
+    } catch (e) {
+      setError(e instanceof Refusal && e.obstacle ? e.obstacle : { reason: e instanceof Error ? e.message : String(e), ways: [] })
+      setStarting(false)
+    }
+  }
+  return (
+    <Modal label="New candidate" className="dialog" onClose={onClose}>
+      <form onSubmit={(e) => void start(e)}>
+        <h1>New candidate</h1>
+        <p>You talk first, and employ them once you agree on the assignment. Until then they can only read the project.</p>
+        <label htmlFor="candidate-project">Project</label>
+        <select id="candidate-project" value={project} onChange={(e) => { setProject(e.target.value); setError(null) }}>
+          {projects.map((p) => <option key={p}>{p}</option>)}
+        </select>
+        <label htmlFor="candidate-role">Role</label>
+        <select id="candidate-role" value={role?.name ?? ''} onChange={(e) => setRole(e.target.value)}>
+          {roles.map((r) => <option key={r.name} value={r.name}>{r.name}{r.obstacle && ' (not possible yet)'}</option>)}
+        </select>
+        {role?.description && <p className="role hint">{role.description}</p>}
+        {role?.obstacle ? <ObstacleBox obstacle={role.obstacle} /> : (
+          <>
+            <PhotoChoice photos={free.map((p) => ({ photo: p.photo, label: p.firstName }))} needsNew={free.length === 0} chosen={photo} onChoose={setPhoto} />
+            <label htmlFor="candidate-name">Name</label>
+            <input id="candidate-name" type="text" value={name} maxLength={80} onChange={(e) => setTypedName(e.target.value)} />
+          </>
+        )}
+        {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
+        <div className="actions">
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button type="submit" className="primary" disabled={!isReady}>{isStarting ? 'Starting…' : 'Start the conversation'}</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}

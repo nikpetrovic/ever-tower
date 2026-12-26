@@ -21,7 +21,12 @@ export interface Person {
   tookOver?: { /** Person id */ from: string; name: string; at: string }
   /** What the user wants from them, apart from what their role says. Both texts may be empty. */
   assignment?: Assignment & { /** Last change */ at: string }
+  /** Not employed yet: the user is still getting to know them. */
+  candidate?: true
 }
+
+/** A role as someone new in a project would get it. */
+export interface NewRole { name: string; description: string; obstacle: Obstacle | null; /** What they may use once employed: null for every tool. */ tools: string[] | null }
 
 export interface Assignment { /** A few words that tell people with the same role apart. */ topic: string; text: string }
 
@@ -215,6 +220,8 @@ export interface TowerState {
   yourPhoto: string | null
   running: RunningAgent[]
   roles: Role[]
+  /** Names of all projects someone can be started in. */
+  projects: string[]
   conversations: Conversation[]
   items: Item[]
   warnings: string[]

@@ -16,17 +16,17 @@ export interface OwnedSession { session: string; person: string; tool: Tool; pat
 
 /** Someone whose work a new person has taken over. */
 export interface Succession { person: string; successor: string; at: string }
-export interface Fates { lost: ReadonlySet<string>; successions: Succession[] }
+export interface Fates { lost: ReadonlySet<string>; successions: Succession[]; candidates?: ReadonlySet<string> }
 
 /** The settings file and the added people together, everyone in the tool they work in now. */
-export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[] = [], homes: ReadonlyMap<string, Tool> = new Map(), { lost, successions }: Fates = { lost: new Set(), successions: [] }): Config {
+export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[] = [], homes: ReadonlyMap<string, Tool> = new Map(), { lost, successions, candidates }: Fates = { lost: new Set(), successions: [] }): Config {
   const all = [...config.people, ...rows.map(({ id, repo, role, name, photo, agent, tool }): Member => ({ id, repo, role, name, photo, added: true, ...(tool === 'pi' && { tool }), agent }))]
   const nameOf = (id: string) => all.find((p) => p.id === id)?.name ?? ''
   const fateOf = (id: string): Partial<Member> => {
     const next = successions.find((s) => s.person === id)
     const last = successions.find((s) => s.successor === id)
     return {
-      ...(lost.has(id) && { lost: true }), ...(next && { former: { by: next.successor, name: nameOf(next.successor), at: next.at } }),
+      ...(candidates?.has(id) && { candidate: true as const }), ...(lost.has(id) && { lost: true }), ...(next && { former: { by: next.successor, name: nameOf(next.successor), at: next.at } }),
       ...(last && { tookOver: { from: last.person, name: nameOf(last.person), at: last.at } }),
     }
   }
@@ -65,7 +65,7 @@ export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[
 
 /** Who a session of this project belongs to: the one with its agent. A session with an agent of nobody, or of more than one, is nobody's, so that the user says who it is. Someone lost gets no new ones, but could still have a successor. */
 export function memberFor(config: Config, repo: RepoConfig, agent: string | null): Member | null {
-  const own = config.people.filter((p) => isCurrent(p) && p.tool !== 'pi' && p.repo === repo.name)
+  const own = config.people.filter((p) => isCurrent(p) && !p.candidate && p.tool !== 'pi' && p.repo === repo.name)
   const agentOf = (p: Member) => (p.agent === undefined && p.role === 'liaison' ? repo.liaisonAgent : p.agent)
   const [first, ...others] = own.filter((p) => (agentOf(p) ?? null) === agent)
   return first && !first.lost && others.length === 0 ? first : null
@@ -158,6 +158,29 @@ export function addPerson(store: Store, { sessionId, ...found }: Found, { name, 
     if (assignment) store.setAssignment(row.id, assignment)
   })
   return store.people().find((p) => p.id === row.id)!
+}
+
+/** Someone the user wants to get to know, in a session EverTower has started. */
+export function saveCandidate(store: Store, row: AddedRow, session: string): void {
+  store.saveAdded(row)
+  store.setCandidate(row.id, session)
+  store.setStarted(session, row.agent)
+  store.endAttempt(row.id)
+  store.giveSession({ session, person: row.id, tool: 'claude', path: row.path })
+}
+
+/** From now on a colleague, who goes on in a copy of the old session. `others` as in `addPerson`. */
+export function employCandidate(store: Store, { id, role }: Person, { old, sessionId, path, agent }: { old: string; sessionId: string; path: string; agent: string | null }, assignment: Assignment, others: OwnedSession[]): void {
+  store.transaction(() => {
+    others.forEach(store.giveSession)
+    store.giveSession({ session: sessionId, person: id, tool: 'claude', path })
+    store.setStarted(sessionId, agent)
+    store.retire(old)
+    store.endAttempt(id)
+    store.endCandidacy(id)
+    store.setAssignment(id, assignment)
+    joinGroup(store, id, role)
+  })
 }
 
 /** Someone goes on in another session. `before` is everything they worked in until now, when they come from the other tool: it stays theirs. `others` as in `addPerson`. */

@@ -40,6 +40,9 @@ export interface Facts {
   recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]; closings: ClosingRow[]; /** When the user wrote in a console. */ typed: TouchRow[]; outgoing: OutgoingRow[]
 }
 
+/** A session that is being started for someone. */
+export interface Attempt { person: string; name: string; path: string; at: string; /** Sessions with this name that were there already. They are never ended. */ before: string[] }
+
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, cwd TEXT, agent TEXT);
   CREATE TABLE IF NOT EXISTS session_names (session TEXT, name TEXT, PRIMARY KEY (session, name));
@@ -66,6 +69,10 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS genders (person TEXT PRIMARY KEY, is_man INTEGER);
   CREATE TABLE IF NOT EXISTS used_photos (photo TEXT PRIMARY KEY, person TEXT);
   CREATE TABLE IF NOT EXISTS assignments (person TEXT PRIMARY KEY, topic TEXT, text TEXT, at TEXT);
+  CREATE TABLE IF NOT EXISTS candidates (person TEXT PRIMARY KEY, session TEXT);
+  CREATE TABLE IF NOT EXISTS started (session TEXT PRIMARY KEY, agent TEXT);
+  CREATE TABLE IF NOT EXISTS attempts (person TEXT PRIMARY KEY, name TEXT, path TEXT, at TEXT, before TEXT);
+  CREATE TABLE IF NOT EXISTS retired (session TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS approved_roles (person TEXT PRIMARY KEY, role TEXT, file TEXT);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
@@ -213,7 +220,7 @@ export function openStore(file: string, config: Config) {
 
     // The user's own settings
     /** The settings file with everyone the user has added. */
-    config: (): Config => (current ??= withAdded(config, added(), owned(), homes(), fates())),
+    config: (): Config => (current ??= withAdded(config, added(), owned(), homes(), { ...fates(), candidates: new Set(all<{ person: string }>('SELECT person FROM candidates').map((c) => c.person)) })),
     /** Finds someone who was removed. Nobody else gives up their place for a new agent. */
     findAdded: ({ path, agent, tool, sessionId }: Found): AddedRow | undefined => {
       const row = addedWhere('id = (SELECT person FROM added_sessions WHERE session = ?)', sessionId)[0]
@@ -294,6 +301,33 @@ export function openStore(file: string, config: Config) {
       current = null
       return isRemoved
     },
+    /** Someone in this session is still a candidate. */
+    setCandidate: (person: string, session: string): void => {
+      run('INSERT INTO candidates VALUES (?, ?)', person, session)
+      current = null
+    },
+    sessionOfCandidate: (person: string): string | null => get<{ session: string }>('SELECT session FROM candidates WHERE person = ?', person)?.session ?? null,
+    isOfCandidate: (session: string): boolean => get('SELECT 1 FROM candidates WHERE session = ?', session) !== undefined,
+    endCandidacy: (person: string): void => {
+      run('DELETE FROM candidates WHERE person = ?', person)
+      current = null
+    },
+    /** They never were a colleague, so their name and photo are free again. Their session stays nobody's. */
+    forgetCandidate: (person: string): void => {
+      if (!run('DELETE FROM candidates WHERE person = ?', person)) return
+      for (const sql of ['DELETE FROM added WHERE id = ?', 'DELETE FROM people WHERE id = ?', 'DELETE FROM used_photos WHERE person = ?', 'DELETE FROM assignments WHERE person = ?', 'DELETE FROM outgoing WHERE person = ?']) run(sql, person)
+      current = null
+    },
+    /** EverTower has started this session itself, with this agent. Its transcript only begins with the first message. */
+    setStarted: (session: string, agent: string | null): void => { run('INSERT OR REPLACE INTO started VALUES (?, ?)', session, agent) },
+    startedWith: (session: string): string | null | undefined => get<{ agent: string | null }>('SELECT agent FROM started WHERE session = ?', session)?.agent,
+    /** Written down before a session is started, until it is saved whose it is. Whatever is left of it has to be ended. */
+    setAttempt: ({ person, name, path, at, before }: Attempt): void => { run('INSERT OR REPLACE INTO attempts VALUES (?, ?, ?, ?, ?)', person, name, path, at, JSON.stringify(before)) },
+    attempts: (): Attempt[] => all<Omit<Attempt, 'before'> & { before: string }>('SELECT person, name, path, at, before FROM attempts').map((a) => ({ ...a, before: JSON.parse(a.before) as string[] })),
+    endAttempt: (person: string): void => { run('DELETE FROM attempts WHERE person = ?', person) },
+    /** A copy has replaced this session, so it is never continued. */
+    retire: (session: string): void => { run('INSERT OR IGNORE INTO retired VALUES (?)', session) },
+    retired: (): Set<string> => new Set(all<{ session: string }>('SELECT session FROM retired').map((r) => r.session)),
     /** An empty one stays, so that the agent is told that the earlier one is over. */
     setAssignment: (person: string, { topic, text }: Assignment): void => { run('INSERT OR REPLACE INTO assignments VALUES (?, ?, ?, ?)', person, topic, text, new Date().toISOString()) },
     /** Also of someone who was removed. */

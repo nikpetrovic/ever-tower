@@ -11,7 +11,7 @@ import { useStatusChanges } from './useStatusChanges.ts'
 import { describing, DirectoryContext, Face, Reincarnated, useActivity } from './people.tsx'
 
 interface Props {
-  conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; running: RunningAgent[]; current: string
+  conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; /** Whether new ones can be started. */ canMeet: boolean; onMeet: () => void; running: RunningAgent[]; current: string
   onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void
 }
 
@@ -71,8 +71,9 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles }: Props) {
   const { states } = useContext(DirectoryContext)
+  const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
     <button key={c.id} type="button" className="entry" aria-current={c.id === current || undefined} onClick={() => onChoose(c.id)}>{c.name}<Badge count={unread[c.id]} /></button>
   )
@@ -81,7 +82,7 @@ export function Sidebar({ conversations, unread, people, running, current, onCho
       <Logo />
       <nav aria-label="Conversations">
         {conversations.filter((c) => c.members === 'all').map(readyMade)}
-        <Chats chats={conversations.filter(isChat)} {...{ unread, people, current, onChoose, onNew, onClosed }} />
+        <Chats chats={conversations.filter((c) => isChat(c) && !candidates.some((p) => isWith(p)(c)))} {...{ unread, people, current, onChoose, onNew, onClosed }} />
         <Part title="Teams and groups">{conversations.filter((c) => c.members !== 'all' && !isChat(c)).map(readyMade)}</Part>
       </nav>
       <Part title="People">
@@ -92,6 +93,20 @@ export function Sidebar({ conversations, unread, people, running, current, onCho
           </button>
         ))}
       </Part>
+      {(canMeet || candidates.length > 0) && (
+        <Part title="Candidates">
+          {candidates.map((p) => {
+            const chat = conversations.find(isWith(p))
+            return chat && (
+              <button key={p.id} type="button" className="entry" aria-current={chat.id === current || undefined} onClick={() => onChoose(chat.id)}>
+                <Face person={p} size={34} />
+                <span>{p.name}<small>{jobOf(p)}</small><WorkingIn person={p} /></span><Badge count={unread[chat.id]} />
+              </button>
+            )
+          })}
+          {canMeet && <button type="button" className="entry new" onClick={onMeet}>+ New candidate</button>}
+        </Part>
+      )}
       {running.length > 0 && (
         <Part title="Also running">
           {running.map((r) => (

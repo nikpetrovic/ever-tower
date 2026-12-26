@@ -399,3 +399,8 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .facts.moves { font-size: 14px; }
 
 .assignment { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.candidate-bar { flex: none; padding: 10px 24px; border-top: 1px solid var(--line); background: #fbf6e9; }
+.candidate-bar > p { margin: 0; }
+.candidate-bar > .actions { flex-wrap: wrap; margin-top: 8px; }
+.dialog .role.hint + .portraits { margin-top: 12px; }
