@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Item } from '../shared/types.ts'
+import { firstShown, LIST_LENGTH } from '../shared/window.ts'
 import { loadPlace, savePlace } from './place.ts'
+import type { Place } from './place.ts'
 
 const NEAR_BOTTOM_PX = 40
 const EDGE_PX = 14
@@ -32,9 +34,12 @@ interface Props {
 interface Stop { to: string; edge: 'top' | 'bottom' }
 const END: Stop = { to: 'end', edge: 'bottom' }
 
+/** The message where the reader was, or the next one when it is gone. */
+const itemAt = (items: Item[], place: Place) => items.find((i) => i.id === place.id) ?? items.find((i) => i.at >= place.at)
+
 const NO_MATCH = 'No messages match. Choose another conversation or turn on more message types.'
 
-/** Scrolling list with day headings. Follows new messages until the reader scrolls up, or with `waitsFor`, until one has to be answered. */
+/** Scrolling list with day headings. Shows the newest messages, and earlier ones when wanted. Follows new messages until the reader scrolls up, or with `waitsFor`, until one has to be answered. */
 export function MessageList({ items, render, header, label = 'Messages', empty = NO_MATCH, target, onTargetShown, waitsFor, endAfterSending, placeKey, answering }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const known = useRef<ReadonlySet<string> | null>(null)
@@ -61,6 +66,17 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
   const [below, setBelow] = useState<number | null>(null)
   /** Off for the first jump to the end, so that opening a conversation doesn't scroll through all of it. */
   const [smooth, setSmooth] = useState(false)
+  /** The first message that is shown. Earlier ones are left out, because drawing all of them makes the page slow. */
+  const [first, setFirst] = useState<Pick<Item, 'id' | 'at'> | null>(null)
+  /** The message that stays in its place while earlier ones are added above it. */
+  const staying = useRef<{ id: string; top: number } | null>(null)
+  /** Where the reader was on the last visit. Only for the first time the list is drawn. */
+  const [lastVisit] = useState(() => {
+    const place = placeKey === undefined ? null : loadPlace(placeKey)
+    return place && !place.end ? itemAt(items, place)?.id : undefined
+  })
+  const start = firstShown(items, first, (i) => i.forYou === 'open' || i.id === target || i.id === answering || (first === null && i.id === lastVisit) || waitsFor?.(i) === true)
+  const shown = items.slice(start)
 
   const toBottom = () => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight
@@ -146,15 +162,37 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
       else follow()
       return true
     }
-    const same = items.find((i) => i.id === place?.id)
-    const row = rowOf((same ?? items.find((i) => place !== null && i.at >= place.at))?.id ?? '')
-    if (!place || !row) return false
+    const item = place && itemAt(items, place)
+    const row = item && rowOf(item.id)
+    if (!row) return false
     // A message that was opened with "Show more" is short again.
-    const offset = same && place.offset < row.offsetHeight ? place.offset : 0
+    const offset = item.id === place.id && place.offset < row.offsetHeight ? place.offset : 0
     box.current!.scrollTop = row.offsetTop + offset
     setFollowing(isAtEnd())
     return true
   }
+
+  useLayoutEffect(() => {
+    const now = items[start]
+    if (now && now.id !== first?.id) setFirst({ id: now.id, at: now.at })
+  }, [items, start])
+
+  const showEarlier = () => {
+    const [top, next] = [shown[0]!, items[Math.max(0, start - LIST_LENGTH)]!]
+    staying.current = { id: top.id, top: rowOf(top.id)!.offsetTop - box.current!.scrollTop }
+    setFirst({ id: next.id, at: next.at })
+    // The button is gone when there is nothing earlier left.
+    if (start <= LIST_LENGTH) box.current!.focus({ preventScroll: true })
+  }
+  useLayoutEffect(() => {
+    if (!staying.current) return
+    const { id, top } = staying.current
+    staying.current = null
+    // At once: the reader shouldn't see the list move.
+    box.current!.style.scrollBehavior = 'auto'
+    box.current!.scrollTop = rowOf(id)!.offsetTop - top
+    box.current!.style.scrollBehavior = ''
+  }, [first])
 
   useLayoutEffect(() => {
     const before = known.current
@@ -244,13 +282,14 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     }
   }
   const release = () => setAligned(null)
-  const days = items.map((i) => day.format(new Date(i.at)))
+  const days = shown.map((i) => day.format(new Date(i.at)))
   return (
     <div className="list">
       <div className={smooth ? 'scroll smooth' : 'scroll'} ref={box} onScroll={onScroll} onWheel={release} onTouchMove={release} onPointerDown={release} onKeyDown={release} tabIndex={0} role="log" aria-label={label}>
         {header}
         {items.length === 0 && <p className="empty">{empty}</p>}
-        {items.map((item, i) => (
+        {start > 0 && <button type="button" className="quiet show-earlier" onClick={showEarlier}>Show earlier messages ({start})</button>}
+        {shown.map((item, i) => (
           <Fragment key={item.id}>
             {days[i] !== days[i - 1] && <h2 className="day">{days[i]}</h2>}
             <div data-id={item.id} className={item.id === highlighted ? 'target' : arriving.has(item.id) ? 'arriving' : undefined}>{render(item)}</div>

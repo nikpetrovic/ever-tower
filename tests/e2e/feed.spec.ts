@@ -451,7 +451,7 @@ test('chats with two agents at once, apart from everything else', async ({ page 
   await page.keyboard.press('Enter')
   const long = chat.locator('.note.mine').last()
   await expect(long).toBeInViewport()
-  expect(await long.locator('.line.bullet').count()).toBe(2)
+  await expect(long.locator('.line.bullet')).toHaveCount(2)
   await expect(long.getByRole('button', { name: 'Show more' })).toBeVisible()
 
   // The last message can be written again; the page shows only the new version.
@@ -903,4 +903,27 @@ test('gets to know a candidate, and employs them with what was agreed', async ({
   await expect.poll(() => { try { return readFileSync(started()[1]!.transcript, 'utf8') } catch { return '' } }).toContain('Find a worldwide weather API.')
   answers('Open-Meteo fits.')
   await expect(page.getByText('Open-Meteo fits.')).toBeVisible(LIVE)
+})
+
+test('shows the newest messages, and earlier ones without moving the list', async ({ page }) => {
+  inbox('# Inbox\n\n## Needs the user\n\n- [done] 2026-01-01 First question\n')
+  const start = Date.now() - 300 * 60_000
+  append('ever-news', 'nl', ...Array.from({ length: 250 }, (_, i) => fx.received(`Number ${i}.`, { sessionId: 'nl', cwd: repo('ever-news'), msgId: `n${i}`, name: 'ever-admin-liaison', at: new Date(start + i * 60_000).toISOString() })))
+  await page.goto(`http://localhost:${port}`)
+  const list = page.getByRole('log', { name: 'Messages', exact: true })
+  const messages = list.getByRole('article')
+  await expect(messages.filter({ hasText: 'Number 249.' })).toBeInViewport()
+  // What arrives while the page is open stays.
+  await page.reload()
+  await expect(messages).toHaveCount(100)
+  await list.evaluate((e) => { e.style.scrollBehavior = 'auto'; e.scrollTop = 0 })
+  const top = messages.filter({ hasText: 'Number 160.' })
+  const before = (await top.boundingBox())!.y
+  await page.getByRole('button', { name: /^Show earlier messages/ }).click()
+  await expect(messages).toHaveCount(200)
+  expect(Math.abs((await top.boundingBox())!.y - before)).toBeLessThan(2)
+  if (process.env.SHOTS) {
+    await list.evaluate((e) => { e.style.scrollBehavior = 'auto'; e.scrollTop = 0 })
+    await page.screenshot({ path: join(process.env.SHOTS, 'earlier.png') })
+  }
 })
