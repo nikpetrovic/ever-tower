@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Item, PersonState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
 import { closing, reply, towerState } from '../items.ts'
 
 const console = (name: string) => ({ name, status: 'idle' as const, attachId: null })
 const states = (...names: string[]): PersonState[] => [{ personId: 'news-worker', status: 'idle', sessions: names, consoles: names.map(console) }]
+const long = `${'Built it with care. '.repeat(30)}\n\nShould the card stay?`
 const question = { ...closing('news-worker', 'Built.\n\nShould the card stay?', { forYou: 'open' }), id: 'q', sessionId: undefined }
 const show = (items: Item[] = [question], s = states('Rain')) => render(<Tower state={towerState({ items, states: s })} connected reload={async () => {}} />)
 const panel = () => within(screen.getByRole('complementary', { name: 'To you' }))
@@ -30,6 +31,79 @@ it('sends the answer with one click, and keeps what is being written', async () 
   expect(fetched.mock.calls[0]![0]).toBe('/api/messages')
   expect(sent()).toMatchObject({ to: [{ personId: 'news-worker', session: 'Rain' }], text: '> Should the card stay?\n\nYes', urgent: false, answers: 'q', audience: null })
   expect(box().value).toBe('@Alex W Admin hello')
+})
+describe('a long message', () => {
+  /** Reports what is on the screen, like a browser. */
+  let seen: (visible: Record<string, boolean>) => void
+  beforeEach(() => {
+    const watched = new Map<Element, (entries: object[]) => void>()
+    vi.stubGlobal('IntersectionObserver', class {
+      callback: (entries: object[]) => void
+      constructor(callback: (entries: object[]) => void) { this.callback = callback }
+      observe(target: Element) { watched.set(target, this.callback) }
+      disconnect() { for (const [target, callback] of watched) if (callback === this.callback) watched.delete(target) }
+    })
+    seen = (visible) => act(() => { for (const [target, callback] of watched) { const part = (target as HTMLElement).dataset.part!; if (part in visible) callback([{ target, isIntersecting: visible[part] }]) } })
+  })
+  const buttons = () => panel().queryByRole('button', { name: 'Yes' })
+
+  it('has no ready-made answer until it is open, even when its question is visible', async () => {
+    show([{ ...question, text: long }])
+    seen({ start: true, end: true, all: true })
+    expect(panel().getByText(/Should the card stay/)).toBeTruthy()
+    expect(buttons()).toBeNull()
+    expect(panel().getByText(/Choose “Show more”/)).toBeTruthy()
+    await userEvent.click(panel().getByRole('button', { name: 'Show more' }))
+    seen({ start: true, end: true, all: true })
+    expect(buttons()).toBeTruthy()
+  })
+  it('needs its beginning and its end to have been on the screen, not at once', async () => {
+    show([{ ...question, text: long }])
+    await userEvent.click(panel().getByRole('button', { name: 'Show more' }))
+    seen({ start: false, end: true, all: true })
+    expect(buttons()).toBeNull()
+    expect(panel().getByText(/Read the whole message/)).toBeTruthy()
+    seen({ start: true, end: false })
+    expect(buttons()).toBeTruthy()
+    seen({ start: false, end: true })
+    expect(buttons()).toBeTruthy()
+    // Closed and open again: from the beginning.
+    await userEvent.click(panel().getByRole('button', { name: 'Show less' }))
+    await userEvent.click(panel().getByRole('button', { name: 'Show more' }))
+    seen({ start: false, end: true, all: true })
+    expect(buttons()).toBeNull()
+  })
+  it('starts again when its text changes', async () => {
+    const view = show([{ ...question }])
+    seen({ start: true, end: true, all: true })
+    expect(buttons()).toBeTruthy()
+    view.rerender(<Tower state={towerState({ items: [{ ...question, text: 'Should it go?' }], states: states('Rain') })} connected reload={async () => {}} />)
+    expect(buttons()).toBeNull()
+  })
+  it('has a suggested reply only then, and asks nobody for one before', async () => {
+    localStorage.clear()
+    fetched.mockImplementation(async () => Response.json({ text: 'Keep it.' }))
+    show([{ ...question, text: long }])
+    await userEvent.click(panel().getByRole('button', { name: 'Show more' }))
+    seen({ start: true, end: false, all: true })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetched).not.toHaveBeenCalled()
+    seen({ end: true })
+    await waitFor(() => expect(box().placeholder).toBe('Keep it.'))
+    const lines = () => panel().getByRole('form', { name: 'Write to the agents' }).querySelectorAll('.suggested').length
+    expect(lines()).toBe(1)
+    // Out of sight, it is gone until the message is back. The line above the box stays, so that nothing moves.
+    seen({ all: false })
+    expect(lines()).toBe(1)
+    expect(panel().getByText(/Read all of/).textContent).toBe('Read all of @Sam W News for a suggestion')
+    expect(box().placeholder).not.toBe('Keep it.')
+    seen({ all: true })
+    expect(box().placeholder).toBe('Keep it.')
+    // The question the user chose to answer may be out of sight.
+    await userEvent.click(panel().getByRole('button', { name: 'Answer' }))
+    seen({ all: false })
+    expect(panel().getByRole('group', { name: 'Suggested reply' }).textContent).toContain('Keep it.')
+  })
 })
 it('waits until the whole message is shown when a question is not visible', async () => {
   const text = `${'Built it with care. '.repeat(12)}\n\nIs it red? Is it big? Is it new? Is it safe?`

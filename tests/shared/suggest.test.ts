@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canSuggest } from '../../src/shared/suggest.ts'
+import { canSuggest, questionFor } from '../../src/shared/suggest.ts'
 import type { OtherTool } from '../../src/shared/tools.ts'
 import { testConfig } from '../config.ts'
 import { closing, noteToYou } from '../items.ts'
@@ -16,9 +16,14 @@ describe('a reply is suggested', () => {
   it.each(['Shall I delete the old table?', 'The branch is ready to merge.\n\nShall I go ahead?', 'May I install it?'])('never for an approval, whatever the tool: %s', (text) => {
     for (const tool of [undefined, 'pi', 'copilot'] as const) expect(can(text, tool)).toBe(false)
   })
-  it('never for something that isn’t shown in full', () => {
-    expect(can(`I changed the plan. ${'More about it. '.repeat(20)}\n\nShall I do this?`, 'pi')).toBe(false)
-    expect(can(`I changed the plan. ${'More about it. '.repeat(20)}\n\nShall I start with ${'a very long list of things '.repeat(8)}?`, 'pi')).toBe(false)
+  it('only for a message that was open on the screen, the newest first', () => {
+    const [old, long] = [closing('news-liaison', 'Which colour?', { forYou: 'open', sessionId: 's', at: '2026-01-01T10:00:00.000Z' }), closing('news-liaison', `${'More about it. '.repeat(20)}\n\nShall I do this?`, { forYou: 'open', sessionId: 's' })]
+    const find = (...read: string[]) => questionFor([old, long], undefined, { people: [nora], states: [state], among: new Set(read) })
+    expect(find()).toBeUndefined()
+    expect(questionFor([old, long], undefined, { people: [nora], states: [state] })).toBe(long)
+    expect(find(old.id)).toBe(old)
+    expect(find(old.id, long.id)).toBe(long)
+    expect(questionFor([old, long], old.id, { people: [nora], states: [state], among: new Set([long.id]) })).toBeUndefined()
   })
   it('never for an approval in a note', () => {
     expect(canSuggest({ ...noteToYou('news-liaison', 'Shall I push the branch?'), forYou: 'open', tool: 'pi' }, state, { ...nora, tool: 'pi' })).toBe(false)

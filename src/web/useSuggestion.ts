@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import type { Item } from '../shared/types.ts'
 import { loadSuggestion } from './api.ts'
 
-/** The reply suggested for a message. Null until it is there, and when there is none. */
-export function useSuggestion(item: Item | undefined): string | null {
+/** The reply suggested for a message. Null when there is none, and undefined until that is known. */
+export function useSuggestion(item: Item | undefined): string | null | undefined {
   const [found, setFound] = useState<{ key: string; text: string | null } | null>(null)
   // A note can change while it is open.
   const key = item ? JSON.stringify([item.id, item.text]) : null
@@ -14,5 +14,5 @@ export function useSuggestion(item: Item | undefined): string | null {
     loadSuggestion(item.id).catch(() => null).then((text) => { if (isCurrent) setFound({ key, text }) })
     return () => { isCurrent = false }
   }, [key])
-  return found?.key === key ? found?.text ?? null : null
+  return found && found.key === key ? found.text : undefined
 }

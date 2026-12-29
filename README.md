@@ -110,7 +110,7 @@ To delete everything, stop EverTower and delete that folder. Messages that are s
 
 ## Ready-made answers
 
-When an agent asks for an approval, a confirmation or an OK, its message in "To you" has the buttons **Yes** and **No**. A click sends the answer at once. Claude Code accepts an approval to merge, push or similar only in its console. Such a message has no answer buttons and says which console to go to.
+When an agent asks for an approval, a confirmation or an OK, its message in "To you" has the buttons **Yes** and **No**. A click sends the answer at once. They appear only when the whole message is open and you have had its beginning and its end on your screen; the message says what is missing. Claude Code accepts an approval to merge, push or similar only in its console. Such a message has no answer buttons and says which console to go to.
 
 ## Who is who
 
@@ -118,7 +118,7 @@ With the first message to a session, EverTower tells the agent its name, its cha
 
 ## Removing messages
 
-When an agent waits for an answer, the empty text box shows a **suggested reply** in grey, with the agent it is for above it. **Tab** puts it into the box, where you can change it; nothing is sent before you send it. **Escape** hides it. The tool of the agent who asks writes the suggestion: Claude Code for its agents, and pi for agents in pi, with the model of their session. So the end of the question goes only to the AI provider that this agent already uses, and passwords and keys that EverTower recognises are taken out first. For Copilot there is only a simple "Yes, go ahead". Nothing is suggested when an agent asks for an approval, such as to merge or delete something, or when its question isn't shown in full. Each question costs one small request. You can switch it off in the menu under "Settings".
+When an agent waits for an answer, the empty text box shows a **suggested reply** in grey, with the agent it is for above it. **Tab** puts it into the box, where you can change it; nothing is sent before you send it. **Escape** hides it. The tool of the agent who asks writes the suggestion: Claude Code for its agents, and pi for agents in pi, with the model of their session. So the end of the question goes only to the AI provider that this agent already uses, and passwords and keys that EverTower recognises are taken out first. For Copilot there is only a simple "Yes, go ahead". Nothing is suggested when an agent asks for an approval, such as to merge or delete something. Like the buttons Yes and No, a suggestion appears only when the whole message is open and you have seen all of it. Each question costs one small request. You can switch it off in the menu under "Settings".
 
 **Edit** lets you rewrite the last message you sent to someone. EverTower asks the agents who got it to wait, and puts the text into the text box. **Send** replaces the old message with the new one, which is marked "Edited". **Keep the old one** tells them that the old message still counts. An agent who is busy sees the note only after its current step, and one who isn't running can't be asked to wait; the page says so. You edit a message where you wrote it: in its conversation, or under "To you".
 

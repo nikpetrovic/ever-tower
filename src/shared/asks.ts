@@ -43,7 +43,7 @@ export const asksIn = (item: Item): string[] => questionsIn(askingPart(item))
 /** An answer from EverTower never counts as approval for these. Only the basic form: "is merged" asks for nothing. */
 const APPROVAL = /\b(commit|push|merge|delete|deploy|publish|install|approve|allow)\b/gi
 /** Says "yes" to something that was described before. */
-export const REFERS_BACK = /\b(?:go ahead|proceed|do (?:this|that|it|these|both))\b/i
+const REFERS_BACK = /\b(?:go ahead|proceed|do (?:this|that|it|these|both))\b/i
 const ELSEWHERE = /\bin (?:the|your|its|their) [^.?]{0,30}\b(?:session|console|terminal)\b/i
 
 export interface AnswerPlace {
