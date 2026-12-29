@@ -5,6 +5,7 @@ import type { NewMessage } from '../../src/server/outbox.ts'
 import { openStore } from '../../src/server/store.ts'
 import type { Store } from '../../src/server/store.ts'
 import type { PersonState } from '../../src/shared/types.ts'
+import { sentText } from '../../src/shared/broadcast.ts'
 import { testConfig } from '../config.ts'
 
 const ok: SendOutcome = { ok: true, msgId: 'm1', exact: true }
@@ -39,6 +40,19 @@ describe('outbox', () => {
     await outboxWith(courier).send(message({ to: [worker, liaison] }))
     expect(courier.mock.calls.map(([to]) => to)).toEqual(['Build widgets', 'ever-news-liaison'])
     expect(rows().map((r) => [r.to, r.state, r.reason])).toEqual([['news-worker', 'unknown', 'broken'], ['news-liaison', 'sent', null]])
+  })
+  it('asks for a short answer only in the conversation that Signal is in', async () => {
+    store.saveConversation({ id: 'chat-1', name: 'Phone', members: ['signal', 'news-liaison'], updates: 'none' })
+    store.saveConversation({ id: 'chat-2', name: 'Mac', members: ['news-liaison'], updates: 'none' })
+    const courier = vi.fn(async (_to: string, _text: string) => ok)
+    const outbox = outboxWith(courier)
+    await outbox.send(message({ chat: 'chat-1' }))
+    await outbox.send(message({ id: 'b', chat: 'chat-2' }))
+    await outbox.send(message({ id: 'c' }))
+    await outbox.send(message({ id: 'd', chat: 'chat-1', urgent: true }))
+    expect(courier.mock.calls.map(([, text]) => text.includes('ON MY PHONE'))).toEqual([true, false, false, true])
+    // Kept, because the agent's copy is recognised by its exact text.
+    expect(rows().map((r) => sentText(r))).toEqual(courier.mock.calls.map(([, text]) => text))
   })
   it('sends the same message once, however often it is asked', async () => {
     const courier = vi.fn(async () => ok)
