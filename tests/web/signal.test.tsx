@@ -27,12 +27,12 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('connecting', () => {
-  it('explains what leaves the Mac before it starts', async () => {
+  it('explains what leaves the computer before it starts', async () => {
     show({ signal: { status: 'off', undelivered: 0 } })
     expect(screen.queryByText('Your phone')).toBeNull()
     await click('Connect Signal')
     const dialog = within(screen.getByRole('dialog', { name: 'Signal' }))
-    expect(dialog.getByText(/Everything else stays on this Mac/)).toBeTruthy()
+    expect(dialog.getByText(/Everything else stays on this computer/)).toBeTruthy()
     await userEvent.click(dialog.getByRole('button', { name: 'Connect Signal' }))
     expect(calls.at(-1)).toEqual({ method: 'POST', url: '/api/signal', body: {} })
   })
@@ -82,13 +82,13 @@ describe('conversations', () => {
     await click('Create conversation')
     expect(calls[0]).toMatchObject({ url: '/api/conversations', body: { name: 'Signal', members: ['signal'] } })
   })
-  it('say what leaves the Mac, and that Signal moves', async () => {
+  it('say what leaves the computer, and that Signal moves', async () => {
     show({}, [plans])
     await click('+ New conversation')
     const dialog = within(screen.getByRole('dialog'))
     await userEvent.click(dialog.getByRole('button', { name: /^Signal/ }))
     await userEvent.click(dialog.getByRole('button', { name: /Nora L News/ }))
-    expect(dialog.getByText(/leave this Mac through Signal/)).toBeTruthy()
+    expect(dialog.getByText(/leave this computer through Signal/)).toBeTruthy()
     expect(dialog.getByText(/Signal is in “Plans” now/)).toBeTruthy()
   })
   it('don’t offer Signal while it isn’t connected', async () => {

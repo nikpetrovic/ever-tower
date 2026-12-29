@@ -268,3 +268,4 @@ export type TowerEvent =
   | { type: 'running'; running: RunningAgent[] }
   | { type: 'warnings'; warnings: string[] }
   | { type: 'signal'; signal: SignalState }
+  | { type: 'conversations'; conversations: Conversation[] }

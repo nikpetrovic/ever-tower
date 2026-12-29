@@ -1118,6 +1118,14 @@ test('connects the phone, and passes messages between it and the agents', async 
   await expect(page.locator('.chat')).not.toContainText('Delete it')
   await shot('signal-4-agents')
 
+  // The phone chooses whom to talk to, and the page follows.
+  fromPhone('Talk to Sam')
+  await expect(page.getByRole('button', { name: /Signal and Sam W News/ }).first()).toBeVisible(LIVE)
+  await expect.poll(lastOnPhone).toContain('now talking with Sam W News')
+  await shot('signal-6-moved')
+  fromPhone('Back')
+  await expect.poll(lastOnPhone).toContain('now talking with Nora L News')
+
   // A restart neither loses the phone nor sends anything twice.
   const before = onPhone().length
   await stopTower()

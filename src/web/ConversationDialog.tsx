@@ -46,7 +46,7 @@ export function ConversationDialog({ people, canChooseSignal, signalIn, editing,
             {chosen.length === 0 && !withSignal
               ? <p>Choose one or more people. What you write there goes to all of them.</p>
               : <div className="chosen">{withSignal && <SignalFace size={56} />}{chosen.map((p) => <Face key={p.id} person={p} size={56} />)}<p>What you write there goes to {listNames([...chosen, ...(withSignal ? [{ name: chosen.length > 0 ? 'your phone' : 'your phone, through Signal' }] : [])])}.</p></div>}
-            {withSignal && chosen.length > 0 && <p className="hint">All messages of this conversation leave this Mac through Signal, to your own phone. What you write on the phone goes to {chosen.length > 1 ? 'these agents' : 'this agent'}.</p>}
+            {withSignal && chosen.length > 0 && <p className="hint">All messages of this conversation leave this computer through Signal, to your own phone. What you write on the phone goes to {chosen.length > 1 ? 'these agents' : 'this agent'}.</p>}
             {withSignal && signalIn !== null && <p className="hint">Signal is in “{signalIn}” now, and leaves it for this one.</p>}
             <div className="choices">
               {canChooseSignal && (

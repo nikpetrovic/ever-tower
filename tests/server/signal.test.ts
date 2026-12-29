@@ -271,14 +271,14 @@ describe('with agents', () => {
     await flush()
     expect(sent).toHaveLength(count)
   })
-  it('also shows the phone what the user writes on the Mac, once for all agents', async () => {
+  it('also shows the phone what the user writes in EverTower, once for all agents', async () => {
     const o = { chat: 'c1', at: later() }
     await arrives(
       { ...reply('news-liaison', 'Go on'), id: 'm1:news-liaison', ...o }, { ...reply('news-worker', 'Go on'), id: 'm1:news-worker', ...o },
       { ...reply('news-worker', 'Wait'), id: 'hold-x:news-worker', ...o }, { ...reply('news-worker', 'Mine'), id: 'signal-5:news-worker', ...o },
       { ...reply('news-worker', 'Lost', { state: 'failed' }), id: 'm2:news-worker', ...o },
     )
-    expect(texts()).toEqual(['You, on the Mac: Go on'])
+    expect(texts()).toEqual(['You, in EverTower: Go on'])
   })
   it('gives a message from the phone to all agents, or to the one it names', async () => {
     await from('Go on')
@@ -467,7 +467,152 @@ describe('with agents', () => {
     await flush()
     expect(sent).toEqual([])
     await arrives(closing('news-worker', 'Did it', { chat: 'c1', at: later() }))
-    expect(texts()).toEqual(['You, on the Mac: Do it', `${nameOf('news-worker')}: Did it`])
+    expect(texts()).toEqual(['You, in EverTower: Do it', `${nameOf('news-worker')}: Did it`])
+  })
+  describe('choosing whom to talk to', () => {
+    const now_ = () => store.conversations().find((c) => c.members.includes('signal') && !c.closed)!
+    it('creates the conversation, moves there, and tells the page and the phone', async () => {
+      const events: TowerEvent[] = []
+      signal.subscribe((e) => events.push(e))
+      await from('I want to talk with Robin and Nora')
+      expect(now_()).toMatchObject({ name: 'Signal and Robin L Admin and Nora L News', members: ['signal', 'admin-liaison', 'news-liaison'], updates: 'none' })
+      expect(store.conversations().find((c) => c.id === 'c1')!.members).toEqual(['news-liaison', 'news-worker'])
+      expect(events).toContainEqual({ type: 'conversations', conversations: store.conversations() })
+      expect(texts()).toEqual([expect.stringMatching(/you are now talking with Robin L Admin and Nora L News\..*@Robin.*can’t be reached now: Robin L Admin/is)])
+      expect(send).not.toHaveBeenCalled()
+      expect(signal.items()).toEqual([])
+      await from('Hello')
+      expect(send.mock.lastCall![0]).toMatchObject({ text: 'Hello', to: [{ personId: 'news-liaison' }], chat: now_().id })
+    })
+    it('uses the open conversation with exactly these people, and goes back and forth', async () => {
+      store.saveConversation({ id: 'c5', name: 'Sam', members: ['news-worker'], updates: 'none' })
+      store.saveConversation({ id: 'c6', name: 'Closed', members: ['news-liaison'], updates: 'none', closed: true })
+      const count = store.conversations().length
+      await from('Talk to Sam')
+      expect(now_()).toMatchObject({ id: 'c5', members: ['signal', 'news-worker'] })
+      await from('Back')
+      expect(now_()).toMatchObject({ id: 'c1', members: ['signal', 'news-liaison', 'news-worker'] })
+      await from('Back')
+      expect(now_().id).toBe('c5')
+      expect(store.conversations()).toHaveLength(count)
+      await from('Talk to Nora')
+      expect(now_().id).not.toBe('c6')
+    })
+    it('says so when there is nothing to go back to, or nothing to change', async () => {
+      await from('Back')
+      expect(texts().at(-1)).toContain('no earlier conversation')
+      await from('Talk to Sam and Nora')
+      expect(texts().at(-1)).toContain('already talking with')
+      await from('Talk to Sam')
+      store.saveConversation({ ...chat, members: ['news-liaison', 'news-worker'], closed: true })
+      await from('Back')
+      expect(texts().at(-1)).toContain('no earlier conversation')
+      expect(now_().members).toEqual(['signal', 'news-worker'])
+    })
+    it('changes nothing when a name is unknown', async () => {
+      await from('Talk to Nora and Zorro')
+      expect(now_().id).toBe('c1')
+      expect(texts().at(-1)).toMatch(/Zorro.*Nora L News/s)
+      expect(send).not.toHaveBeenCalled()
+    })
+    it('says who is here, and who else can be reached', async () => {
+      states = [...states, { personId: 'admin-worker', status: 'offline', sessions: [], asleep: { sessionId: 's', name: 'Old', lastUsed: null } } as unknown as PersonState]
+      await from('Who is here?')
+      expect(texts().at(-1)).toMatch(/talking with Nora L News and Sam W News.*also.*Alex W Admin.*can’t be reached now: Robin L Admin/is)
+      expect(send).not.toHaveBeenCalled()
+    })
+    it('never takes a “yes” from before the move along, but what was written right after it', async () => {
+      const before = ++now
+      const moving = ++now
+      const after = ++now
+      now += 5000
+      const arrive = async (timestamp: number, message: string) => { on.onMessage({ envelope: { sourceUuid: PHONE, dataMessage: { timestamp, message } } }); await flush() }
+      await arrive(moving, 'Talk to Sam')
+      await arrive(before, 'Yes, merge it')
+      expect(send).not.toHaveBeenCalled()
+      await arrive(after, 'Hi Sam')
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send.mock.lastCall![0].text).toBe('Hi Sam')
+    })
+    it('moves only once, never late, and not for a reply to an agent', async () => {
+      await from('Talk to Sam')
+      const sentAt = now
+      const there = now_().id
+      await from('Back')
+      on.onMessage({ envelope: { sourceUuid: PHONE, dataMessage: { timestamp: sentAt, message: 'Talk to Sam' } } })
+      await flush()
+      expect(now_().id).toBe('c1')
+      now += 2 * 60 * 60_000
+      on.onMessage({ envelope: { sourceUuid: PHONE, dataMessage: { timestamp: now - 61 * 60_000, message: 'Talk to Sam' } } })
+      await flush()
+      expect(now_().id).not.toBe(there)
+      expect(texts().at(-1)).toContain('more than an hour late')
+      await arrives(closing('news-worker', 'Whom should I ask?', { id: 'q', chat: 'c1', at: later() }))
+      await from('Talk to Nora', { quote: { id: stamp } })
+      expect(now_().id).toBe('c1')
+      expect(send.mock.lastCall![0].text).toBe('Talk to Nora')
+    })
+    it('sends nothing to the phone that was said before Signal really moved', async () => {
+      store.saveConversation({ id: 'c5', name: 'Sam', members: ['news-worker'], updates: 'none' })
+      const asked = ++now
+      now += 30 * 60_000
+      items = [closing('news-worker', 'Between', { chat: 'c5', at: new Date(asked + 1000).toISOString() })]
+      on.onMessage({ envelope: { sourceUuid: PHONE, dataMessage: { timestamp: asked, message: 'Talk to Sam' } } })
+      await flush()
+      expect(now_().id).toBe('c5')
+      signal.itemsChanged(items)
+      await flush()
+      expect(texts().join()).not.toContain('Between')
+      await arrives(closing('news-worker', 'After', { chat: 'c5', at: later() }))
+      expect(texts().at(-1)).toContain('After')
+    })
+    it('still gives the old conversation what was written before the request', async () => {
+      const say = (message: string) => on.onMessage({ envelope: { sourceUuid: PHONE, dataMessage: { timestamp: ++now, message } } })
+      say('Yes, merge it')
+      say('Talk to Sam')
+      await flush()
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send.mock.lastCall![0]).toMatchObject({ text: 'Yes, merge it', chat: 'c1' })
+      expect(now_().members).toEqual(['signal', 'news-worker'])
+    })
+    it('but not when that conversation was closed in the meantime', async () => {
+      const say = (message: string) => on.onMessage({ envelope: { sourceUuid: PHONE, dataMessage: { timestamp: ++now, message } } })
+      say('Yes, merge it')
+      say('Talk to Sam')
+      store.saveConversation({ ...chat, members: ['news-liaison', 'news-worker'], closed: true })
+      await flush()
+      expect(send).not.toHaveBeenCalled()
+      expect(texts().join()).toMatch(/“Yes, merge it” wasn’t passed on/)
+    })
+    it('compares the phone only with its own clock', async () => {
+      const ahead = now + 5000
+      const arrive = async (timestamp: number, message: string) => { on.onMessage({ envelope: { sourceUuid: PHONE, dataMessage: { timestamp, message } } }); await flush() }
+      await arrive(ahead, 'Talk to Sam')
+      await arrive(ahead - 2000, 'Yes, merge it')
+      expect(send).not.toHaveBeenCalled()
+    })
+    it('doesn’t take a reply to your own message along', async () => {
+      await from('Do it')
+      const own = now
+      await from('Talk to Sam')
+      send.mockClear()
+      await from('Yes', { quote: { id: own } })
+      expect(send).not.toHaveBeenCalled()
+      expect(texts().at(-1)).toContain('another conversation')
+    })
+    it('doesn’t go back past a conversation that was closed', async () => {
+      await from('Talk to Sam')
+      store.saveConversation({ ...now_(), closed: true })
+      await from('Talk to Nora')
+      await from('Back')
+      expect(texts().at(-1)).toContain('no earlier conversation')
+      expect(now_().members).toEqual(['signal', 'news-liaison'])
+    })
+    it('works when Signal is in no conversation', async () => {
+      store.saveConversation({ ...chat, closed: true })
+      await from('Talk to Sam')
+      expect(now_().members).toEqual(['signal', 'news-worker'])
+    })
   })
   it('says so when it is in no conversation', async () => {
     store.saveConversation({ ...chat, closed: true })
