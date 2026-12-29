@@ -23,7 +23,7 @@ const badge = (name: string) => within(screen.getByRole('button', { name: new Re
 const fetched = vi.fn<typeof fetch>()
 const sent = () => JSON.parse(String(fetched.mock.calls[0]![1]!.body))
 
-beforeEach(() => { localStorage.clear(); fetched.mockReset().mockImplementation(async () => new Response(null, { status: 202 })); vi.stubGlobal('fetch', fetched) })
+beforeEach(() => { localStorage.clear(); localStorage.setItem('suggestions', 'off'); fetched.mockReset().mockImplementation(async () => new Response(null, { status: 202 })); vi.stubGlobal('fetch', fetched) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('a conversation you created', () => {

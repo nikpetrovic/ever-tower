@@ -5,7 +5,9 @@ import fastifyStatic from '@fastify/static'
 import Fastify from 'fastify'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
+import { toolOf } from '../shared/asks.ts'
 import { isChat } from '../shared/chat.ts'
+import { canSuggest } from '../shared/suggest.ts'
 import type { Conversation, TowerState } from '../shared/types.ts'
 import type { Collector } from './collector.ts'
 import { isCurrent } from './config.ts'
@@ -13,6 +15,7 @@ import type { Config } from './config.ts'
 import { addCandidates } from './candidates.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
+import type { Suggester } from './suggest.ts'
 import { fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
 import { isFixed, isSameRole } from '../shared/roles.ts'
 import { addPerson, changeRole, comesBack, continueIn, succeed } from './roster.ts'
@@ -30,7 +33,7 @@ const IMAGES = {
   'image/webp': { extension: 'webp', matches: (b: Buffer) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
 }
 
-interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without it, nobody new can be started. */ employer?: Employer }
+interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -329,7 +332,7 @@ function addMessages(app: FastifyInstance, { store, outbox }: Deps): void {
   })
 }
 
-function addAsides(app: FastifyInstance, { store, collector }: Deps): void {
+function addItems(app: FastifyInstance, { store, collector, suggester }: Deps): void {
   // Only here: its agent isn't told.
   app.delete<{ Params: { id: string } }>('/api/items/:id', (request, reply) => {
     const { id } = request.params
@@ -343,6 +346,14 @@ function addAsides(app: FastifyInstance, { store, collector }: Deps): void {
     if (store.setAside(id, aside)) collector.outgoingChanged()
     return reply.code(204).send()
   }
+  app.post<{ Params: { id: string } }>('/api/items/:id/suggestion', async (request, reply) => {
+    const item = collector.items().find((i) => i.id === request.params.id)
+    if (!item) return refuse(reply, 404, 'This message no longer exists')
+    const { from } = item
+    const author = from.type === 'person' ? store.config().people.find((p) => p.id === from.personId && isCurrent(p)) : undefined
+    const isWanted = author && canSuggest(item, collector.states().find((s) => s.personId === author.id), author)
+    return reply.send({ text: suggester && isWanted ? await suggester(item, toolOf(item, author) ?? 'claude') : null })
+  })
   app.put<{ Params: { id: string } }>('/api/items/:id/aside', set(true))
   app.delete<{ Params: { id: string } }>('/api/items/:id/aside', set(false))
 }
@@ -375,7 +386,7 @@ export function buildServer(deps: Deps): FastifyInstance {
   addPeople(app, deps, photosDir)
   addRoles(app, deps)
   addMessages(app, deps)
-  addAsides(app, deps)
+  addItems(app, deps)
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {

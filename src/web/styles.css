@@ -273,6 +273,9 @@ small.lane-row-text { display: -webkit-box; -webkit-box-orient: vertical; -webki
 .composer .actions label { display: flex; align-items: center; gap: 7px; margin-right: auto; }
 .composer .actions { align-items: center; margin-top: 8px; }
 .composer .error { margin-top: 6px; }
+.suggested { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; font-size: 14px; color: var(--soft); }
+.suggested p { flex: 1; margin: 0; }
+.suggested b { color: var(--ink); font-weight: 600; }
 .receivers { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0 0 8px; padding: 0; list-style: none; }
 .receivers li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; max-width: 100%; padding: 2px 10px; border-radius: 14px; background: var(--chosen); font-size: 14px; font-weight: 600; }
 .everyone { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--chosen); font-size: 14px; }

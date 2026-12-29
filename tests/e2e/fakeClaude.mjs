@@ -12,6 +12,9 @@ const print = (record) => console.log(JSON.stringify(record))
 
 if (args[0] === 'agents') {
   console.log(JSON.stringify(agents.map(({ transcript, ...a }) => a)))
+} else if (args.includes('--system-prompt')) {
+  // Writes a suggested reply.
+  console.log(/colour/.test(readFileSync(0, 'utf8')) ? 'Use blue, as you suggest.' : '')
 } else if (args[0] === 'stop') {
   writeFileSync(file, JSON.stringify({ agents: agents.map((a) => (a.id === args[1] ? { ...a, pid: undefined } : a)), closed }))
 } else if (args.includes('--name') && args[0] === '--bg') {

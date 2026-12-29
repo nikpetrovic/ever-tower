@@ -13,7 +13,7 @@ import { describing, DirectoryContext, Face, Reincarnated, useActivity } from '.
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; /** Whether new ones can be started. */ canMeet: boolean; onMeet: () => void; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void; suggests: boolean; onSuggests: (on: boolean) => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -72,7 +72,7 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles, suggests, onSuggests }: Props) {
   const { states } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
@@ -118,7 +118,10 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
           ))}
         </Part>
       )}
-      <Part title="Settings"><button type="button" className="entry" onClick={onRoles}>Roles</button></Part>
+      <Part title="Settings">
+        <button type="button" className="entry" onClick={onRoles}>Roles</button>
+        <button type="button" className="entry" aria-label="Suggested replies" aria-pressed={suggests} title="The question goes to the AI provider that its agent already uses" onClick={() => onSuggests(!suggests)}>Suggested replies: {suggests ? 'on' : 'off'}</button>
+      </Part>
       <Part title="Help"><a className="entry" href="/guide/index.html" target="_blank" title="Opens in a new tab">Installation guide</a></Part>
     </aside>
   )

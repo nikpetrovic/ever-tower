@@ -102,7 +102,9 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     if (chatId) setCurrentId(chatId)
     else setProfileId(id)
   }
-  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson }), [people, everyone, states, yourPhoto, state.conversations])
+  const [suggestions, setSuggestions] = useStored('suggestions', 'on')
+  const suggests = suggestions === 'on'
+  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, suggests }), [people, everyone, states, yourPhoto, state.conversations, suggests])
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
   const filters = useMemo(() => ({ kinds, onlyFrom }), [kinds, onlyFrom])
   const filterKey = `${[...kinds].join()} ${onlyFrom}`
@@ -163,7 +165,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={state.conversations} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} />}
+        {!inWindows && <Sidebar conversations={state.conversations} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}

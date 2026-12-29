@@ -10,6 +10,7 @@ import { buildServer } from './http.ts'
 import { createOutbox } from './outbox.ts'
 import { createPiLink } from './piLink.ts'
 import { openStore } from './store.ts'
+import { createPiModels, createSuggester, runQuietly } from './suggest.ts'
 import { createWaker, runInFolder, startInFolder } from './wake.ts'
 
 const HOST = '127.0.0.1'
@@ -47,7 +48,8 @@ async function main(): Promise<void> {
   const wake = async (sessionId: string) => waker({ sessionId, cwd: collector.folderOf(sessionId) ?? '', onlyListed: store.isOfCandidate(sessionId) })
   const employer = createEmployer({ start: startInFolder(), listAgents })
   const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged })
-  const app = buildServer({ config, store, collector, outbox, employer })
+  const suggester = createSuggester({ ask: runQuietly(), piModelOf: config.pi ? createPiModels(config.pi.dir) : () => null })
+  const app = buildServer({ config, store, collector, outbox, employer, suggester })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   console.log(`ever-tower is running at http://localhost:${config.port} (stop with Ctrl+C)`)

@@ -9,7 +9,7 @@ const YES_NO = /(?:^|[,:;–—]\s+|\b(?:and|so)\s+)(?:should|shall|do|does|did|
 const OPEN_QUESTION = /(?:^|[,:;–—]\s+)(?:which|what|how|why|where|who|whose)\b|\bor\b/i
 const CONFIRM = /\bplease confirm\b|\byour (?:ok|okay|approval|confirmation|permission|go-ahead)\b/i
 
-function isYesNo(ask: string): boolean {
+export function isYesNo(ask: string): boolean {
   const words = ask.replace(/`[^`]*`/g, 'x').replace(/[*_"“”]/g, '').trim()
   return !OPEN_QUESTION.test(words) && (CONFIRM.test(words) || (words.includes('?') && YES_NO.test(words)))
 }

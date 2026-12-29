@@ -26,6 +26,11 @@ export async function send(method: 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: str
 export const createConversation = async (conversation: Omit<Conversation, 'id'>): Promise<Conversation> =>
   (await check(await fetch('/api/conversations', json('POST', conversation)))).json() as Promise<Conversation>
 
+export async function loadSuggestion(itemId: string): Promise<string | null> {
+  const { text } = await (await check(await fetch(`/api/items/${encodeURIComponent(itemId)}/suggestion`, { method: 'POST' }))).json() as { text: string | null }
+  return text
+}
+
 export async function createRole(role: Omit<Role, 'id'>): Promise<void> {
   await check(await fetch('/api/roles', json('POST', role)))
 }

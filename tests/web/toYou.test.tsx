@@ -11,7 +11,7 @@ const note = (text: string, forYou: Item['forYou'], from = 'news-liaison'): Item
 const show = (...items: Item[]) => render(<Tower state={towerState({ items })} connected reload={async () => {}} />)
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
 const panel = () => within(screen.getByRole('complementary', { name: 'To you' }))
-beforeEach(() => localStorage.clear())
+beforeEach(() => { localStorage.clear(); localStorage.setItem('suggestions', 'off') })
 afterEach(cleanup)
 
 describe('short messages', () => {
