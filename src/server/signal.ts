@@ -11,6 +11,7 @@ import type { SignalRow, Store } from './store.ts'
 
 const CODE_VALID_MS = 10 * 60_000
 const CODE_TRIES = 5
+const MOST_ACCEPTED = 5
 /** A message from the phone that is older was written for another moment: the Mac was asleep, or off. */
 const TOO_LATE_MS = 60 * 60_000
 const LONGEST_TEXT = 10_000
@@ -46,7 +47,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   const stored = store.signalSettings()
   let settings: Settings = stored === null ? NOTHING_SET : settingsShape.parse(JSON.parse(stored))
   let state: SignalState = { status: 'off', undelivered: 0 }
-  let pairing: { code: string; until: number; tries: number; timer: NodeJS.Timeout } | null = null
+  let pairing: { code: string; until: number; tries: number; timer: NodeJS.Timeout; /** Whose new safety number was accepted. */ accepted: Set<string> } | null = null
   let retry: NodeJS.Timeout | undefined
   let retryAfter = FIRST_RETRY_MS
   let isEnded = false
@@ -270,6 +271,17 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     show({ status: 'off', problem })
   }
 
+  const showCode = () => { if (pairing) show({ status: 'pairing', code: pairing.code, until: iso(pairing.until) }) }
+  /** Signal CLI holds back what someone it knows writes with a new safety number, until that is accepted and it starts again. Only the code connects a phone, so this gives nobody access. */
+  const acceptNumber = async (from: string): Promise<void> => {
+    const { account } = settings
+    if (!pairing || !account || pairing.accepted.has(from) || pairing.accepted.size >= MOST_ACCEPTED) return
+    pairing.accepted.add(from)
+    const own = pairing
+    await cli.call('trust', { recipient: from, trustAllKnownKeys: true }).catch(() => undefined)
+    if (pairing === own) await launch(account, showCode)
+  }
+
   /** Signal CLI may pass on what has waited before it says that it is ready. */
   let early: Received[] = []
   const onMessage = (received: Received): void => {
@@ -279,7 +291,9 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   const take = ({ envelope: { sourceUuid: from, dataMessage, editMessage }, exception }: Received): void => {
     if (!from) return
     if (exception) {
-      if (from === settings.phone && /UntrustedIdentity/.test(exception.type)) lose(CHANGED)
+      if (!/UntrustedIdentity/.test(exception.type)) return
+      if (pairing) void acceptNumber(from).catch((error) => console.error(error))
+      else if (from === settings.phone) lose(CHANGED)
       return
     }
     const message = dataMessage ?? editMessage?.dataMessage
@@ -392,8 +406,8 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
         if (own !== run) return
         const code = newCode()
         const until = now() + CODE_VALID_MS
-        pairing = { code, until, tries: 0, timer: setTimeout(() => endPairing('The code is no longer valid.'), CODE_VALID_MS) }
-        show({ status: 'pairing', code, until: iso(until) })
+        pairing = { code, until, tries: 0, accepted: new Set(), timer: setTimeout(() => endPairing('The code is no longer valid.'), CODE_VALID_MS) }
+        showCode()
       })
     },
     /** Nothing is sent or received any more, and the phone is forgotten. The account stays in Signal CLI. */
