@@ -24,7 +24,7 @@ export function Undelivered() {
   )
 }
 
-/** Above the text box of a conversation with agents: what is said there leaves this Mac. */
+/** Above the text box of a conversation with agents: what is said there leaves this computer. */
 export function PhoneNote() {
   const { signal } = useContext(DirectoryContext)
   if (!signal) return null
