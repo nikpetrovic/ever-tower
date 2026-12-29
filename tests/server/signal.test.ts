@@ -114,6 +114,40 @@ describe('connecting', () => {
     await expect(signal.connect()).rejects.toThrow('not installed')
     expect(() => signal.joins(chat)).toThrow('Connect Signal first')
   })
+  const heldBack = async (uuid = PHONE) => { on.onMessage({ envelope: { sourceUuid: uuid }, exception: { type: 'UntrustedIdentityException' } }); await flush() }
+  it('connects a known phone with a new safety number, whose code is held back at first', async () => {
+    await signal.connect()
+    await heldBack()
+    expect(cli.call).toHaveBeenCalledWith('trust', { recipient: PHONE, trustAllKnownKeys: true })
+    expect(cli.start).toHaveBeenCalledTimes(2)
+    expect(signal.state()).toMatchObject({ status: 'pairing', code: '123456', until: '2026-01-02T12:10:00.000Z' })
+    await from('123456')
+    expect(signal.state().status).toBe('on')
+    expect(texts()[0]).toContain('connected')
+  })
+  it('also when the code arrives before Signal CLI says that it is ready again', async () => {
+    await signal.connect()
+    let ready = () => {}
+    const works = cli.call.getMockImplementation()!
+    cli.call.mockImplementation((method, params) => (method === 'version' ? new Promise((done) => { ready = () => done({}) }) : works(method, params)))
+    await heldBack()
+    await from('123456')
+    ready()
+    await flush()
+    expect(signal.state().status).toBe('on')
+    expect(texts()[0]).toContain('connected')
+  })
+  it('accepts a new safety number without connecting anyone, once per sender and five times at most', async () => {
+    await signal.connect()
+    await heldBack('stranger')
+    await heldBack('stranger')
+    expect(cli.start).toHaveBeenCalledTimes(2)
+    for (let i = 0; i < 9; i++) await heldBack(`stranger-${i}`)
+    expect(cli.start).toHaveBeenCalledTimes(6)
+    await from('000000', { uuid: 'stranger' })
+    expect(signal.state().status).toBe('pairing')
+    expect(sent).toEqual([])
+  })
   it('shows no code after it was cancelled', async () => {
     await pair()
     const works = cli.call.getMockImplementation()!
