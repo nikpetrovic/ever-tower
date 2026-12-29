@@ -994,3 +994,75 @@ test('offers a ready-made yes only after a long message was read', async ({ page
     expect(heights).toEqual([before])
   }
 })
+
+test('shows who is working without covering a message, and a message read in its conversation is read everywhere', async ({ page, context }) => {
+  setAgents(nora(), sam())
+  inbox('# Inbox\n')
+  const url = `http://localhost:${port}`
+  const at = () => new Date(Date.now() + 1000).toISOString()
+  const says = (text: string) => append('ever-news', 'nw', fx.closing(text, { sessionId: 'nw', cwd: repo('ever-news'), at: at() }))
+  await page.goto(url)
+  await expect.poll(async () => (await (await page.request.get(`${url}/api/state`)).json()).states.find((s: { personId: string }) => s.personId === 'news-worker').sessions.length, { timeout: 7000 }).toBe(1)
+  await page.getByRole('button', { name: '+ New conversation' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Sam W News/ }).click()
+  await page.getByLabel('Name').fill('Only Sam')
+  await page.getByRole('button', { name: 'Create conversation' }).click()
+  const chat = page.locator('.chat')
+  // Another tab, where the user looks at something else.
+  const other = await context.newPage()
+  await other.goto(url)
+  await other.getByRole('button', { name: 'Liaisons' }).click()
+  await page.bringToFront()
+
+  // So low that the conversation has to scroll.
+  await page.setViewportSize({ width: 1440, height: 520 })
+  const long = Array.from({ length: 40 }, (_, i) => `Line ${i} of what I want.`).join('\n')
+  await chat.getByRole('combobox', { name: 'Message' }).fill(long)
+  await page.keyboard.press('Enter')
+  const last = chat.locator('.note.mine').last()
+  await expect(last).toContainText('Read', { timeout: 7000 })
+  const list = chat.getByRole('log')
+  const height = () => list.evaluate((e) => e.clientHeight)
+  const before = await height()
+  expect(await list.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeGreaterThan(50)
+  // It comes, goes, and comes again.
+  for (const turn of [1, 2]) {
+    setAgents(nora(), { ...sam(), status: 'busy' })
+    const line = chat.locator('.at-work p')
+    await expect(line).toContainText('Sam W News is working', { timeout: 7000 })
+    await page.waitForTimeout(500)
+    const [pill, note, box] = [(await line.boundingBox())!, (await last.boundingBox())!, (await list.boundingBox())!]
+    expect(pill.width).toBeLessThan(box.width / 2)
+    expect(note.y + note.height).toBeLessThanOrEqual(pill.y)
+    expect(pill.y + pill.height).toBeLessThanOrEqual(box.y + box.height)
+    expect(await height()).toBe(before)
+    if (process.env.SHOTS && turn === 2) await page.screenshot({ path: join(process.env.SHOTS, 'working.png') })
+    setAgents(nora(), sam())
+    await expect(line).toHaveCount(0, { timeout: 7000 })
+    await page.waitForTimeout(300)
+  }
+
+  // Two labels in a narrow window still need only one row.
+  await page.setViewportSize({ width: 700, height: 520 })
+  await page.getByRole('button', { name: 'Everything', exact: true }).click()
+  setAgents(nora(), { ...sam(), status: 'waiting' })
+  const labels = page.locator('main > .at-work-place p')
+  await expect(labels).toHaveCount(2, { timeout: 7000 })
+  const boxes = await labels.evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON() as DOMRect))
+  expect(boxes[0]!.y).toBe(boxes[1]!.y)
+  for (const box of boxes) expect(box.height).toBe(32)
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'narrow.png') })
+  await page.setViewportSize({ width: 1440, height: 520 })
+  setAgents(nora(), sam())
+  await page.getByRole('button', { name: 'Only Sam', exact: true }).click()
+
+  says('Here is the answer.')
+  await expect(chat.locator('.note', { hasText: 'Here is the answer.' })).toBeVisible(LIVE)
+  await expect(other.getByRole('button', { name: 'Everything', exact: true })).toBeVisible(LIVE)
+  await page.getByRole('button', { name: 'Liaisons' }).click()
+  await page.reload()
+  for (const tab of [page, other]) {
+    await expect(tab.getByRole('button', { name: 'Everything', exact: true })).toBeVisible()
+    await expect(tab.getByRole('button', { name: 'Only Sam', exact: true })).toBeVisible()
+  }
+})

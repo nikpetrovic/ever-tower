@@ -29,6 +29,13 @@ function withRead(before: Read, items: Item[]): Read {
   return { since, ids: Object.fromEntries(Object.entries(all).filter(([, at]) => at > since)) }
 }
 
+/** What either of them has read. Several tabs share one memory, so none may undo what another has read. */
+function together(stored: Read | null, read: Read): Read {
+  if (!stored) return read
+  const since = stored.since > read.since ? stored.since : read.since
+  return { since, ids: Object.fromEntries(Object.entries({ ...stored.ids, ...read.ids }).filter(([, at]) => at > since)) }
+}
+
 /** Counts new messages, and remembers what has been on the screen. On the first visit nothing is new. */
 export function useUnread(items: Item[], onScreen: Item[]): (among: Item[]) => number {
   const [read, setRead] = useState(() => load() ?? withRead({ since: '', ids: {} }, items))
@@ -41,6 +48,12 @@ export function useUnread(items: Item[], onScreen: Item[]): (among: Item[]) => n
   useLayoutEffect(() => {
     if (!isHidden && onScreen.some((i) => !isRead(read, i))) setRead(withRead(read, onScreen))
   }, [onScreen, isHidden, read])
-  useEffect(() => localStorage.setItem(KEY, JSON.stringify(read)), [read])
+  useEffect(() => localStorage.setItem(KEY, JSON.stringify(together(load(), read))), [read])
+  useEffect(() => {
+    // Only other tabs cause this event.
+    const hear = (event: StorageEvent) => { if (event.key === KEY) setRead((before) => together(load(), before)) }
+    window.addEventListener('storage', hear)
+    return () => window.removeEventListener('storage', hear)
+  }, [])
   return (among) => among.filter((i) => !isRead(read, i)).length
 }
