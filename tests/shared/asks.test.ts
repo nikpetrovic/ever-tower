@@ -74,3 +74,23 @@ it('goes by the tool of the session, also after its author moved to the other on
   expect(toolOf({ ...old, sessionId: 's', tool: 'pi' }, { ...max, tool: undefined })).toBe('pi')
   expect(toolOf({ ...noteToYou('m', 'Which?'), sessionId: undefined }, max)).toBe('pi')
 })
+
+describe('a report asks nothing', () => {
+  it.each([
+    'I found no way to cause it. If it happens again after reloading, tell me which view you were in, because then there\'s another cause.',
+    'If anything looks wrong, let me know.',
+    'If you see this again, please tell me which tab was open.',
+    'Claude Code agents still need your approval in their console.',
+  ])('%s', (text) => expect(asksOf(text)).toEqual([]))
+  it.each([
+    'If you agree, please confirm.',
+    'When you have looked at it, tell me which one you want.',
+    'If the colour is right, tell me which size you want.',
+    'If this looks good, let me know.',
+    'If that works for you, please confirm.',
+    'The liaison still needs your approval.',
+    'PR #4 needs your check.',
+    'Tell me which view you were in.',
+    'If it happens again, shall I restart it?',
+  ])('but still: %s', (text) => expect(asksOf(text).length).toBeGreaterThan(0))
+})
