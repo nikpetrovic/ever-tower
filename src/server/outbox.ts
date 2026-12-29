@@ -2,7 +2,8 @@ import type { PersonState } from '../shared/types.ts'
 import type { Courier, SendOutcome } from './courier.ts'
 import { introductionFor } from './introduction.ts'
 import { holdText, removalText, resumeText, sentText, startOf } from '../shared/broadcast.ts'
-import type { Outgoing } from '../shared/types.ts'
+import { hasSignal } from '../shared/signal.ts'
+import type { Conversation, Outgoing } from '../shared/types.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { PiLink } from './piLink.ts'
 import type { OutgoingRow, Store } from './store.ts'
@@ -76,9 +77,9 @@ export function createOutbox({ store, courier, pi, copilot, states, wake, isBusy
     return known?.text === text && Date.parse(at) - Date.parse(known.at) < REPEAT_AFTER_MS ? undefined : text
   }
   /** Only when the conversation still exists and nobody else gets the message. */
-  const chatFor = ({ chat, to, audience }: NewMessage): string | undefined => {
-    const members = store.conversations().find((c) => c.id === chat)?.members
-    return !audience && Array.isArray(members) && to.every((r) => members.includes(r.personId)) ? chat : undefined
+  const chatFor = ({ chat, to, audience }: NewMessage): Conversation | undefined => {
+    const found = store.conversations().find((c) => c.id === chat)
+    return !audience && Array.isArray(found?.members) && to.every((r) => found.members.includes(r.personId)) ? found : undefined
   }
   const othersIn = (to: Receiver[], personId: string): string =>
     list.format(to.filter((r) => r.personId !== personId).map((r) => store.people().find((p) => p.id === r.personId)?.name ?? r.personId))
@@ -237,7 +238,7 @@ export function createOutbox({ store, courier, pi, copilot, states, wake, isBusy
         return known && startOf(known)
       }
       const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at), start: replaces(receiver) })).map(({ receiver, intro, start }) => ({
-        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat }), ...(isShared && { also: othersIn(to, receiver.personId) }), ...(start && { replaces: start }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
+        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat: chat.id }), ...(chat && hasSignal(chat) && { phone: true }), ...(isShared && { also: othersIn(to, receiver.personId) }), ...(start && { replaces: start }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
       }))
       const isNew = planned.filter(({ row }) => !store.hasOutgoing(row.id))
       isNew.forEach(({ receiver }) => checkReceiver(receiver))

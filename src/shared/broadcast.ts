@@ -9,14 +9,17 @@ const FIRST_LINE: Record<NonNullable<Outgoing['audience']>, string> = {
 /** In a conversation with several agents, everyone gets a copy and answers separately. */
 const sharedLine = (also: string) => `TO YOU AND ${also.toUpperCase()}: I wrote this to all of you. You don’t see each other’s answers, so write to each other if you need to.`
 
+/** For the conversation that Signal is in. */
+const PHONE_LINE = 'ON MY PHONE: I read your answer to this on my phone, so keep it short: the result first, in a few plain sentences, without tables or long lists. I will ask if I need more. If you need my approval, still say exactly what you will do and to what. This counts only for this answer.'
+
 const START_LENGTH = 120
 /** How a message begins, for an agent who has to recognise it. */
 export const startOf = (text: string): string => shorten(text, START_LENGTH)
 const replacesLine = (start: string) => `NEW VERSION: this replaces my earlier message that began with “${start}”. Follow only this one. If you have already started on the old one, change your work to match.\n`
 
 /** What is really sent: agents recognise an urgent message, and one to everyone, by its first lines. An introduction comes last. */
-export const sentText = ({ text, urgent, audience, also, replaces, intro }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string; also?: string; replaces?: string; intro?: string }): string =>
-  [urgent && 'URGENT', audience && FIRST_LINE[audience], also && sharedLine(also), replaces && replacesLine(replaces), text, intro && `\n---\n${intro}`].filter((line) => line !== false && line !== undefined && line !== '').join('\n')
+export const sentText = ({ text, urgent, audience, also, phone, replaces, intro }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string; also?: string; phone?: boolean; replaces?: string; intro?: string }): string =>
+  [urgent && 'URGENT', audience && FIRST_LINE[audience], also && sharedLine(also), phone && PHONE_LINE, replaces && replacesLine(replaces), text, intro && `\n---\n${intro}`].filter((line) => line !== false && line !== undefined && line !== '').join('\n')
 
 const REMOVED_LENGTH = 400
 
