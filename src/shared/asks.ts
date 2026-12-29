@@ -66,6 +66,12 @@ function approvalsIn(ask: string, context: string): string[] {
 /** Whether a closing reply asks for something that only an answer in the console can approve. */
 export const needsApproval = (text: string): boolean => asksOf(text).some((a) => approvalsIn(a, lastPart(text)).length > 0)
 
+/** Whether any part of a message asks for an approval, whatever tool its author works in. */
+export function asksApproval(item: Item): boolean {
+  const context = askingPart(item)
+  return questionsIn(context).some((ask) => approvalsIn(ask, context).length > 0)
+}
+
 /** An older message may come from the tool its author worked in before. */
 export const toolOf = ({ sessionId, tool }: Pick<Item, 'sessionId' | 'tool'>, author: Person | undefined): Person['tool'] => (sessionId ? tool : author?.tool)
 
