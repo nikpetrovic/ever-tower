@@ -9,6 +9,7 @@ import type { Draft, DraftReceiver } from './draft.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { DirectoryContext, listNames } from './people.tsx'
 import { send as request } from './api.ts'
+import { ReadingContext } from './reading.ts'
 import { SessionChoice } from './SessionChoice.tsx'
 import { TagBox } from './TagBox.tsx'
 import { questionFor } from '../shared/suggest.ts'
@@ -70,12 +71,17 @@ function ChatHints({ draft, onDraft, chat, unreachable, blocked, outsiders }: Pr
   )
 }
 
-/** Who would get the suggested reply. Its words are in grey in the text box, unless a quoted question is there. */
-function Suggested({ name, text, onUse, onHide }: { name: string; text: string | null; onUse: () => void; onHide: () => void }) {
+/**
+ * Who would get the suggested reply. Its words are in grey in the text box, unless a quoted question is there.
+ * One line in all cases: if it came and went with the message on the screen, the list would change its height, and move the message out of sight and back.
+ */
+function Suggested({ name, state, quoted, onUse, onHide }: { name: string; state: 'unread' | 'loading' | 'ready'; quoted: string | null; onUse: () => void; onHide: () => void }) {
   return (
-    <div className="suggested" role="group" aria-label="Suggested reply">
-      <p>Suggested for <b>@{name}</b>{text && <>: <span>{text}</span></>}</p>
-      <button type="button" className="quiet" title="Tab" aria-label="Use" onClick={onUse}>Use (Tab)</button>
+    <div className={quoted ? 'suggested quoted' : 'suggested'} role="group" aria-label={state === 'ready' ? 'Suggested reply' : 'No suggested reply yet'}>
+      {state === 'unread' && <p title={`Open the whole message of ${name} and read it to its end`}>Read all of <b>@{name}</b> for a suggestion</p>}
+      {state === 'loading' && <p>Suggesting for <b>@{name}</b>…</p>}
+      {state === 'ready' && <><p>Suggested for <b>@{name}</b>{quoted && <>: <span>{quoted}</span></>}</p>
+        <button type="button" className="quiet" title="Tab" aria-label="Use" onClick={onUse}>Use (Tab)</button></>}
       <button type="button" className="quiet" title="Escape" aria-label="Hide the suggested reply" onClick={onHide}>×</button>
     </div>
   )
@@ -84,6 +90,7 @@ function Suggested({ name, text, onUse, onHide }: { name: string; text: string |
 /** Where the user writes to the agents. Nothing is sent before Enter or the button is pressed. */
 export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[]; chat?: Chat }) {
   const { people, states, suggests } = useContext(DirectoryContext)
+  const reading = useContext(ReadingContext)
   const box = useRef<HTMLTextAreaElement>(null)
   const answered = useRef(draft.answers)
   const edited = useRef(draft.edits?.id)
@@ -91,11 +98,17 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
   const question = draft.answers && feed.find((i) => i.id === draft.answers?.itemId)
   // An answer from the panel belongs to the conversation where the question was asked.
   const { busy, error, send, clearError } = useSend(draft, people, onDraft, { chat: chat?.id ?? question?.chat, isChat: chat !== undefined })
-  const asking = suggests && !draft.edits ? questionFor(chat ? feed.filter((i) => i.chat === chat.id) : feed, draft.answers?.itemId, { people, states }) : undefined
-  const suggestion = useSuggestion(asking)
+  const inView = chat ? feed.filter((i) => i.chat === chat.id) : feed
+  const find = (among?: ReadonlySet<string>) => (suggests && !draft.edits ? questionFor(inView, draft.answers?.itemId, { people, states, among }) : undefined)
+  // The question that is being answered was chosen by the user, so it may be out of sight.
+  const seen = find(draft.answers ? reading.read : reading.onScreen)
+  const asking = seen ?? find()
+  const suggestion = useSuggestion(seen)
   const [hidden, setHidden] = useState<string | null>(null)
-  const isSuggested = asking && suggestion !== null && asking.id !== hidden && !hasContent(draft) && !draft.urgent && !draft.only && !busy
-  const asker = isSuggested && asking.from.type === 'person' ? people.find((p) => p.id === (asking.from as { personId: string }).personId) : undefined
+  const isHelpful = asking && suggestion !== null && asking.id !== hidden && !hasContent(draft) && !draft.urgent && !draft.only && !busy
+  const askerId = isHelpful && asking.from.type === 'person' ? asking.from.personId : null
+  const asker = people.find((p) => p.id === askerId)
+  const ready = asker && seen && suggestion ? suggestion : null
   const latest = useRef(draft)
   latest.current = draft
   const [warnsOfSecret, setWarnsOfSecret] = useState(false)
@@ -164,9 +177,9 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
     box.current?.focus()
   }
   const useSuggested = () => {
-    if (!asking || !asker || suggestion === null) return
-    const session = states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === asking.sessionId)?.name
-    change(withSuggestion(draft, asking, suggestion, { session, tag: chat ? null : asker.name, only: chat && chat.members.length > 1 ? asker.id : null }))
+    if (!seen || !asker || ready === null) return
+    const session = states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === seen.sessionId)?.name
+    change(withSuggestion(draft, seen, ready, { session, tag: chat ? null : asker.name, only: chat && chat.members.length > 1 ? asker.id : null }))
     box.current?.focus()
   }
   const hideSuggested = () => {
@@ -185,8 +198,8 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
       {listed.length > 0 && <ul className="receivers" aria-label="Receivers">{listed.map((r) => <Receiver key={r.person.id} receiver={r} draft={draft} onDraft={change} />)}</ul>}
       {chat && <ChatHints draft={draft} onDraft={change} chat={chat} unreachable={chosen.filter((r) => isUnreachable(r) && !r.blocked).map((r) => r.person)} blocked={chosen.filter((r) => r.blocked).map((r) => r.person)} outsiders={taggedPeople(draft.text, people).filter((p) => !chat.members.some((m) => m.id === p.id))} />}
       {question && <AnswerPlaceHint item={question} />}
-      {asker && <Suggested name={asker.name} text={draft.text === '' ? null : suggestion} onUse={useSuggested} onHide={hideSuggested} />}
-      <TagBox box={box} text={draft.text} people={chat?.members ?? people} suggestion={asker && { use: useSuggested, hide: hideSuggested }} placeholder={asker && suggestion ? suggestion : chat ? `Write to ${listNames(chat.members)}. Shift+Enter starts a new line.` : EVERYONE_HINT} offersAll={!chat} onChange={(text) => change(withText(draft, text))} onEnter={onEnter} />
+      {asker && <Suggested name={asker.name} state={ready !== null ? 'ready' : seen ? 'loading' : 'unread'} quoted={draft.text === '' ? null : ready} onUse={useSuggested} onHide={hideSuggested} />}
+      <TagBox box={box} text={draft.text} people={chat?.members ?? people} suggestion={ready !== null ? { use: useSuggested, hide: hideSuggested } : undefined} placeholder={ready !== null ? ready : chat ? `Write to ${listNames(chat.members)}. Shift+Enter starts a new line.` : EVERYONE_HINT} offersAll={!chat} onChange={(text) => change(withText(draft, text))} onEnter={onEnter} />
       {!chat && !audience && !draft.urgent && !draft.answers && receivers.length > 0 && CALLS_EVERYONE.test(draft.text) && <p className="role" role="status">Only {receivers.map((r) => r.person.name).join(', ')} {receivers.length > 1 ? 'get' : 'gets'} this. Type @all to reach everyone.</p>}
       {stranger && !draft.urgent && <p className="error" role="status">“{stranger}” is nobody here. Choose a name, or type @all.</p>}
       {warnsOfSecret && <p className="error">This looks like it contains a password or key. The agent will see it.</p>}

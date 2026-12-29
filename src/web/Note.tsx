@@ -11,12 +11,13 @@ import { withAnswer, withOldMessage } from './draft.ts'
 import type { Draft } from './draft.ts'
 import { Labels } from './Labels.tsx'
 import { MessageBody } from './MessageBody.tsx'
+import type { Shown } from './MessageBody.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
 import { DirectoryContext, PartyFace, useParty, useRecipients } from './people.tsx'
 import { ReadyAnswers } from './ReadyAnswers.tsx'
 import { RemoveMessage } from './RemoveMessage.tsx'
 
-interface NoteProps { item: Item; /** How many agents get what is written here. Those who got a message are named when it were fewer. */ size: number; actions: ReactNode; answers: (asksAreVisible: boolean) => ReactNode }
+interface NoteProps { item: Item; /** How many agents get what is written here. Those who got a message are named when it were fewer. */ size: number; actions: ReactNode; answers: (shown: Shown) => ReactNode }
 
 function Note({ item, size, actions, answers }: NoteProps) {
   const from = useParty(item.from)
@@ -68,7 +69,7 @@ export function useNotes({ feed, draft, onDraft, onShow, chatSize }: Options) {
   const setAside = (i: Item, aside: boolean) =>
     send(aside ? 'PUT' : 'DELETE', `/api/items/${encodeURIComponent(i.id)}/aside`).then(() => setFailed(false), () => setFailed(true))
   const note = (i: Item) => (
-    <Note key={i.id} item={i} size={chatSize ?? Infinity} answers={(visible) => !draft.edits && <ReadyAnswers item={i} asksAreVisible={visible} session={sessionOf(i)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
+    <Note key={i.id} item={i} size={chatSize ?? Infinity} answers={(shown) => !draft.edits && <ReadyAnswers item={i} shown={shown} session={sessionOf(i)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
       {!draft.edits && canAnswer(i) && placeFor(i)?.place !== 'console' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
       {i.forYou === 'open' && <button type="button" onClick={() => void setAside(i, true)}>Not needed</button>}
       {i.aside && <button type="button" onClick={() => void setAside(i, false)}>Still needed</button>}

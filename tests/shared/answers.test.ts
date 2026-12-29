@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asksAreVisible, readyAnswers } from '../../src/shared/answers.ts'
+import { readyAnswers } from '../../src/shared/answers.ts'
 import { placeOf } from '../../src/shared/asks.ts'
 import type { Status } from '../../src/shared/types.ts'
 import { closing, noteToYou } from '../items.ts'
@@ -9,23 +9,6 @@ const answers = (text: string, status: Status = 'idle', forYou: 'open' | 'done' 
   const item = closing('news-worker', text, { forYou })
   return readyAnswers(item, placeOf(item, state(status)))
 }
-
-describe('asksAreVisible', () => {
-  const visible = (text: string) => asksAreVisible(closing('news-worker', text))
-  const long = 'Built it with care. '.repeat(12)
-  it('is true when the shortened message still has every question in full', () => {
-    expect(visible('Should it stay?')).toBe(true)
-    expect(visible(`${long}\n\nShould it stay? Is **small** enough?`)).toBe(true)
-  })
-  it.each([
-    ['a question is left out', `${long}\n\nIs it red? Is it big? Is it new? Is it safe?`],
-    ['a question is cut', `${long}\n\nShould it stay ${'very very '.repeat(20)}long?`],
-    ['a question would show part of a password', `${long}\n\nShould I use password: "abc 123? ghi456" now?`],
-    ['the question points to something above', `${long} I would remove the old list.\n\nShall I go ahead?`],
-  ])('is false when %s', (_why, text) => {
-    expect(visible(text)).toBe(false)
-  })
-})
 
 describe('readyAnswers', () => {
   it.each([

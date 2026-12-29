@@ -465,7 +465,11 @@ test('chats with two agents at once, apart from everything else', async ({ page 
   await expect(chat.locator('.note.mine').last()).toContainText('Edited.', { timeout: 7000 })
   await expect(chat.locator('.note.mine')).toHaveCount(2)
 
-  // One click goes only to the agent who asked.
+  // One click goes only to the agent who asked, and needs the whole message.
+  const asking = chat.locator('.note', { hasText: 'I compared the colours.' })
+  await expect(asking.getByRole('button', { name: 'Yes' })).toHaveCount(0)
+  await asking.getByRole('button', { name: 'Show more' }).click()
+  await asking.scrollIntoViewIfNeeded()
   await chat.getByRole('button', { name: 'Yes' }).click({ timeout: 4000 })
   await expect(chat.locator('.note.mine').last()).toContainText('to Sam W News')
   await page.getByRole('button', { name: 'Liaisons' }).click()
@@ -934,7 +938,7 @@ test('suggests a reply, which is sent only after Tab and Enter', async ({ page }
   await page.goto(`http://localhost:${port}`)
   const box = page.getByRole('combobox', { name: 'Message' })
   await expect(box).toHaveAttribute('placeholder', 'Use blue, as you suggest.', { timeout: 7000 })
-  const hint = page.getByRole('group', { name: 'Suggested reply' })
+  const hint = page.getByRole('group', { name: 'Suggested reply', exact: true })
   await expect(hint).toContainText('Suggested for @Nora L News')
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'suggested.png') })
   await box.click()
@@ -947,4 +951,46 @@ test('suggests a reply, which is sent only after Tab and Enter', async ({ page }
   await page.keyboard.press('Enter')
   await expect(page.locator('.note.mine')).toContainText('Use blue, as you suggest.')
   await expect(page.locator('.note.mine')).toContainText('Read', { timeout: 7000 })
+})
+
+test('offers a ready-made yes only after a long message was read', async ({ page }) => {
+  inbox('# Inbox\n\n## Needs the user\n\n- [done] 2026-01-01 First question\n')
+  const long = Array.from({ length: 60 }, (_, i) => `Step ${i} is done, and this is what I found out about it.`).join('\n\n')
+  append('ever-news', 'nl', fx.closing(`${long}\n\nShould the blue colour stay?`, { sessionId: 'nl', cwd: repo('ever-news'), id: 'long' }))
+  await page.goto(`http://localhost:${port}`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  const yes = panel.getByRole('button', { name: 'Yes', exact: true })
+  const hint = panel.getByRole('group', { name: 'Suggested reply', exact: true })
+  await expect(panel).toContainText('Should the blue colour stay?')
+  await expect(panel).toContainText('Choose “Show more” to answer with one click.')
+  await expect(yes).toHaveCount(0)
+  await expect(hint).toHaveCount(0)
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'unread.png') })
+  await panel.getByRole('button', { name: 'Show more' }).click()
+  await expect(panel).toContainText('Read the whole message to answer with one click.')
+  const list = panel.getByRole('log')
+  const scroll = (to: 'start' | 'end') => list.evaluate((e, end) => { e.style.scrollBehavior = 'auto'; e.scrollTop = end ? e.scrollHeight : 0 }, to === 'end')
+  await scroll('start')
+  await expect(panel.getByText('Step 0 is done')).toBeInViewport()
+  await expect(yes).toHaveCount(0)
+  await scroll('end')
+  await expect(yes).toBeInViewport()
+  await expect(hint).toBeVisible({ timeout: 7000 })
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'read.png') })
+  // Only a sliver of the message is left at the lower edge, or at the upper one: nothing may flicker.
+  const height = () => list.evaluate((e) => e.clientHeight)
+  const before = await height()
+  for (const edge of ['lower', 'upper']) {
+    await list.evaluate((e, isLower) => {
+      const body = e.querySelector<HTMLElement>('.note.for-you .body')!.getBoundingClientRect()
+      const box = e.getBoundingClientRect()
+      e.scrollTop += isLower ? body.top - box.bottom + 6 : body.bottom - box.top - 6
+    }, edge === 'lower')
+    const heights = await list.evaluate(async (e) => {
+      const all = new Set<number>()
+      for (let i = 0; i < 40; i++) { await new Promise((d) => requestAnimationFrame(d)); all.add(e.clientHeight) }
+      return [...all]
+    })
+    expect(heights).toEqual([before])
+  }
 })

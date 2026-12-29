@@ -20,6 +20,7 @@ import { AtWork } from './AtWork.tsx'
 import { MessageList } from './MessageList.tsx'
 import { DirectoryContext, PersonButton } from './people.tsx'
 import { Profile } from './Profile.tsx'
+import { ReadingContext, useReadMessages } from './reading.ts'
 import { RoleDialog } from './RoleDialog.tsx'
 import { send } from './api.ts'
 import { Sidebar } from './Sidebar.tsx'
@@ -105,6 +106,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [suggestions, setSuggestions] = useStored('suggestions', 'on')
   const suggests = suggestions === 'on'
   const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, suggests }), [people, everyone, states, yourPhoto, state.conversations, suggests])
+  const reading = useReadMessages()
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
   const filters = useMemo(() => ({ kinds, onlyFrom }), [kinds, onlyFrom])
   const filterKey = `${[...kinds].join()} ${onlyFrom}`
@@ -163,7 +165,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const newConversation = () => setDialog({ editing: null })
 
   return (
-    <DirectoryContext value={directory}>
+    <DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app">
         {!inWindows && <Sidebar conversations={state.conversations} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} />}
         <main>
@@ -198,6 +200,6 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
         {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
       </div>
-    </DirectoryContext>
+    </ReadingContext></DirectoryContext>
   )
 }

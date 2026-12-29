@@ -7,6 +7,7 @@ import type { Item } from '../shared/types.ts'
 import { sendMessage } from './api.ts'
 import { addressOf, EMPTY_DRAFT, hasContent, receiversOf, withAnswer } from './draft.ts'
 import type { Draft } from './draft.ts'
+import type { Shown } from './MessageBody.tsx'
 import { DirectoryContext } from './people.tsx'
 
 /** The next question moves up after an answer. A click this soon was meant for the one before. */
@@ -14,8 +15,8 @@ const PAUSE_MS = 600
 
 interface Props {
   item: Item
-  /** Nothing can be answered with one click before the user can see all that is asked. */
-  asksAreVisible: boolean
+  /** Nothing can be answered with one click before the user has seen the whole message. */
+  shown: Shown
   /** The open session that asks, when it is known. */
   session: string | undefined
   isAnswered: boolean
@@ -26,7 +27,7 @@ interface Props {
 }
 
 /** Buttons that send an answer at once. What the user is writing stays as it is. */
-export function ReadyAnswers({ item, asksAreVisible, session, isAnswered, draft, onDraft, lastClick }: Props) {
+export function ReadyAnswers({ item, shown, session, isAnswered, draft, onDraft, lastClick }: Props) {
   const { people, states } = useContext(DirectoryContext)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -36,7 +37,8 @@ export function ReadyAnswers({ item, asksAreVisible, session, isAnswered, draft,
   if (from.type !== 'person' || isAnswered) return null
   const answers = readyAnswers(item, placeOf(item, states.find((s) => s.personId === from.personId), toolOf(item, people.find((p) => p.id === from.personId))))
   if (answers.length === 0) return null
-  if (!asksAreVisible) return <p className="role">Choose “Show more” to answer with one click.</p>
+  if (!shown.isWhole) return <p className="role">Choose “Show more” to answer with one click.</p>
+  if (!shown.isRead) return <p className="role">Read the whole message to answer with one click.</p>
 
   const answer = async (text: string) => {
     const own = withAnswer({ ...EMPTY_DRAFT, text }, item, session)
