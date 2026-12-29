@@ -24,7 +24,7 @@ A local live dashboard of AI agent sessions and the messages between them. The u
 - `copilot/ever-tower/extension.mjs`: the add-on that runs inside GitHub Copilot, in plain JavaScript because Copilot can't load anything else. The user installs it with `npm run setup:copilot`; EverTower itself never writes to `~/.copilot`. `piLink` talks to it too, and `copilot` reads the session files. Agents in Copilot can only be workers (058).
 - `src/shared/`: types, and pure logic used by the page (`select`, `mask`, `profile`, `short`, `tags`, `labels`).
 - `src/web/public/guide/`: the installation guide, plain HTML so that it also opens as a file before EverTower runs. Update it whenever a step of the installation, an add-on or the settings file changes (060).
-- `src/web/`: the React page. Photos are in `src/web/public/faces/`.
+- `src/web/`: the React page. Photos are in `src/web/public/faces/`. The picture of the Signal account is in `assets/signal/`.
 - Claude Code's transcript format is internal and can change. Everything that knows it is in `transcript.ts`, `status.ts` and `courier.ts`. Unknown records are skipped; broken ones become a warning on the page.
 - `.claude/agents/`: the auditors, with their shared rules in `docs/guides/auditing.md`. They audit the projects beside this one and never change them.
 
