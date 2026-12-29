@@ -45,6 +45,16 @@ export interface Facts {
   recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]; closings: ClosingRow[]; /** When the user wrote in a console. */ typed: TouchRow[]; outgoing: OutgoingRow[]
 }
 
+/** What went between EverTower and the phone. "phone" was written there, "page" in a conversation with only Signal, "copy" goes with a message of a conversation, "notice" is from EverTower itself. */
+export interface SignalRow {
+  key: string; kind: 'phone' | 'page' | 'copy' | 'notice'; chat: string; at: string; text: string
+  state: 'waiting' | 'sending' | 'sent' | 'failed' | 'received' | 'passed' | 'dropped'; reason: string | null
+  /** When its parts were sent. A reply on the phone names one of them. */
+  stamps: number[]
+  /** The item a copy was made of. */
+  item: string | null
+}
+
 /** A session that is being started for someone. */
 export interface Attempt { person: string; name: string; path: string; at: string; /** Sessions with this name that were there already. They are never ended. */ before: string[] }
 
@@ -81,6 +91,9 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS approved_roles (person TEXT PRIMARY KEY, role TEXT, file TEXT);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS signal_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT);
+  CREATE TABLE IF NOT EXISTS signal_messages (key TEXT PRIMARY KEY, kind TEXT, chat TEXT, at TEXT, text TEXT, state TEXT, reason TEXT, stamps TEXT, item TEXT);
+  CREATE INDEX IF NOT EXISTS signal_states ON signal_messages (state);
   CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT, closed TEXT);
 `
 
@@ -111,6 +124,9 @@ type StoredOutgoing = Omit<OutgoingRow, 'urgent' | 'audience' | 'session' | 'rem
 const SELECT_OUTGOING = 'SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId, audience, session, removed_at AS removedAt, removes, intro, chat, also, replaces, editing_at AS editingAt FROM outgoing'
 const outgoingFrom = ({ urgent, audience, session, removedAt, removes, intro, chat, also, replaces, editingAt, ...o }: StoredOutgoing): OutgoingRow =>
   ({ ...o, urgent: urgent === 1, ...(audience && { audience }), ...(session && { session }), ...(removedAt && { removedAt }), ...(removes && { removes }), ...(intro && { intro }), ...(chat && { chat }), ...(also && { also }), ...(replaces && { replaces }), ...(editingAt && { editingAt }) })
+
+type StoredSignal = Omit<SignalRow, 'stamps'> & { stamps: string }
+const signalFrom = (r: StoredSignal): SignalRow => ({ ...r, stamps: JSON.parse(r.stamps) as number[] })
 
 export function openStore(file: string, config: Config) {
   if (file !== ':memory:') preparePrivateFile(file)
@@ -377,6 +393,19 @@ export function openStore(file: string, config: Config) {
         ON CONFLICT (id) DO UPDATE SET name = excluded.name, members = excluded.members, updates = excluded.updates, closed = excluded.closed`, c.id, c.name, JSON.stringify(c.members), c.updates, c.closed ? 'yes' : null)
     },
     deleteConversation: (id: string): void => { run('DELETE FROM conversations WHERE id = ?', id) },
+    signalSettings: (): string | null => get<{ value: string }>('SELECT value FROM signal_settings')?.value ?? null,
+    setSignalSettings: (value: string): void => { run('INSERT OR REPLACE INTO signal_settings VALUES (1, ?)', value) },
+    signalMessages: (): SignalRow[] => all<StoredSignal>('SELECT * FROM signal_messages ORDER BY rowid').map(signalFrom),
+    signalMessage: (key: string): SignalRow | undefined => all<StoredSignal>('SELECT * FROM signal_messages WHERE key = ?', key).map(signalFrom)[0],
+    signalMessagesIn: (state: SignalRow['state']): SignalRow[] => all<StoredSignal>('SELECT * FROM signal_messages WHERE state = ? ORDER BY rowid', state).map(signalFrom),
+    /** The next one for the phone. */
+    nextSignalMessage: (): SignalRow | undefined => all<StoredSignal>("SELECT * FROM signal_messages WHERE state = 'waiting' AND kind != 'phone' ORDER BY rowid LIMIT 1").map(signalFrom)[0],
+    /** The message that has this time stamp on the phone. */
+    signalMessageAt: (stamp: number): SignalRow | undefined =>
+      all<StoredSignal>('SELECT * FROM signal_messages WHERE key = ? OR EXISTS (SELECT 1 FROM json_each(stamps) WHERE value = CAST(? AS INTEGER)) LIMIT 1', `phone:${stamp}`, String(stamp)).map(signalFrom)[0],
+    /** False when it is there already. */
+    addSignalMessage: (r: SignalRow): boolean => run('INSERT OR IGNORE INTO signal_messages (key, kind, chat, at, text, state, reason, stamps, item) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', r.key, r.kind, r.chat, r.at, r.text, r.state, r.reason, JSON.stringify(r.stamps), r.item),
+    setSignalMessage: (key: string, state: SignalRow['state'], reason: string | null = null, stamps: number[] = []): void => { run('UPDATE signal_messages SET state = ?, reason = ?, stamps = ? WHERE key = ?', state, reason, JSON.stringify(stamps), key) },
 
     transaction: <T>(work: () => T): T => {
       db.exec('BEGIN')

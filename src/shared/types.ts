@@ -130,6 +130,8 @@ export interface Outgoing {
   edited?: true
   /** It can still be edited: nothing was sent to this agent after it. */
   canEdit?: true
+  /** Written on the user's phone. */
+  viaSignal?: true
   /** Name of the session that got it, for the last message to someone. */
   session?: string
   /** The user is writing a new version. Whether its agent knows: the note to wait is on its way, sent, read, or couldn't be sent. "unneeded" when the message never arrived. */
@@ -224,7 +226,24 @@ export interface PersonState {
   elsewhere?: Elsewhere[]
 }
 
+/** "changed" when the phone has a new safety number, so nobody knows whose it is until it is connected again. */
+export interface SignalState {
+  status: 'off' | 'starting' | 'pairing' | 'on' | 'down' | 'changed'
+  /** The number that Signal CLI has, to which the user writes. */
+  account?: string
+  /** Set when Signal CLI has several, and the user has to choose. */
+  accounts?: string[]
+  /** To be sent from the phone, until this time. */
+  code?: string
+  until?: string
+  problem?: string
+  /** Messages that didn't reach the phone. */
+  undelivered: number
+}
+
 export interface TowerState {
+  /** Missing when EverTower runs without Signal. */
+  signal?: SignalState
   /** Also those who are former, for the sake of their messages. */
   people: Person[]
   /** Photos that someone has or had. Nobody else gets them. */
@@ -246,3 +265,4 @@ export type TowerEvent =
   | { type: 'states'; states: PersonState[] }
   | { type: 'running'; running: RunningAgent[] }
   | { type: 'warnings'; warnings: string[] }
+  | { type: 'signal'; signal: SignalState }

@@ -1,3 +1,4 @@
+import { isFromPhone } from '../shared/signal.ts'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Item, Outgoing, Party } from '../shared/types.ts'
@@ -167,7 +168,7 @@ function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Dire
     const outgoing = read.has(o) ? { state: 'read' as const, reason: o.state === 'sent' ? o.reason : null } : { state: o.state, reason: o.reason }
     return {
       id: o.id, kind: 'within', via: 'reply', at: o.at, dateOnly: false, from: { type: 'you' }, to: { type: 'person', personId: o.to },
-      text: o.text, summary: null, delivery: null, edited: false, forYou: null, outgoing: { ...outgoing, urgent, answers, ...(audience && { audience }), ...(o.replaces && { edited: true as const }), ...((o.editingAt || latest.get(o.to) === o) && o.session && { session: o.session }), ...(o.editingAt ? { editing: editing(o) } : latest.get(o.to) === o && o.state !== 'sending' && { canEdit: true as const }) }, ...(chat && { chat }),
+      text: o.text, summary: null, delivery: null, edited: false, forYou: null, outgoing: { ...outgoing, urgent, answers, ...(audience && { audience }), ...(isFromPhone(o.id) && { viaSignal: true as const }), ...(o.replaces && { edited: true as const }), ...((o.editingAt || latest.get(o.to) === o) && o.session && { session: o.session }), ...(o.editingAt ? { editing: editing(o) } : latest.get(o.to) === o && o.state !== 'sending' && { canEdit: true as const }) }, ...(chat && { chat }),
     }
   })
 }

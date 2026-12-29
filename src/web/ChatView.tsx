@@ -1,5 +1,6 @@
 import { useContext, useMemo } from 'react'
 import { gather } from '../shared/broadcast.ts'
+import { hasSignal, isOnlySignal } from '../shared/signal.ts'
 import type { Conversation, Item, Person } from '../shared/types.ts'
 import { AtWork } from './AtWork.tsx'
 import { CandidateBar } from './CandidateBar.tsx'
@@ -9,6 +10,8 @@ import type { Draft } from './draft.ts'
 import { MessageList } from './MessageList.tsx'
 import { useNotes } from './Note.tsx'
 import { DirectoryContext, listNames } from './people.tsx'
+import { PhoneComposer } from './PhoneComposer.tsx'
+import { PhoneNote } from './signal.tsx'
 
 interface Props { conversation: Conversation; members: Person[]; /** Only those of this conversation. */ items: Item[]; feed: Item[]; draft: Draft; onDraft: (draft: Draft) => void; typed: TypedAssignment | undefined; onTyped: (typed: TypedAssignment) => void; /** A candidate was employed, or not. */ onDecided: () => Promise<void> }
 
@@ -23,15 +26,17 @@ export function ChatView(props: Props) {
 /** A regular chat between the user and a few agents. */
 function Chat({ conversation, members, items, feed, draft, onDraft, typed, onTyped, onDecided, candidate }: Props & { candidate: Person | undefined }) {
   const messages = useMemo(() => gather(items, { tagged: true }), [items])
-  const { note, waitsForYou, failure } = useNotes({ feed, draft, onDraft, chatSize: members.length })
+  const isPhone = isOnlySignal(conversation)
+  const { note, waitsForYou, failure } = useNotes({ feed, draft, onDraft, chatSize: isPhone ? 1 : members.length })
   return (
     <div className="chat">
-      <MessageList items={messages} label={`Chat: ${conversation.name}`} empty={candidate ? `Tell ${candidate.name} what you need. They will ask about the goal and the limits before you employ them.` : `${listNames(members)} will get what you write here. What they said before is in “Everything”.`}
+      <MessageList items={messages} label={`Chat: ${conversation.name}`} empty={isPhone ? 'What you write here goes to your phone, and what you write there appears here.' : candidate ? `Tell ${candidate.name} what you need. They will ask about the goal and the limits before you employ them.` : `${listNames(members)} will get what you write here. What they said before is in “Everything”.`}
         render={note} waitsFor={waitsForYou} endAfterSending placeKey={`chatPlace:${conversation.id}`} answering={draft.answers?.itemId} />
       <AtWork people={members} />
       {failure}
       {candidate && <CandidateBar person={candidate} chat={conversation.id} items={items} typed={typed} onTyped={onTyped} onChanged={onDecided} />}
-      <Composer feed={feed} draft={draft} onDraft={onDraft} chat={{ id: conversation.id, members }} />
+      {hasSignal(conversation) && !isPhone && <PhoneNote />}
+      {isPhone ? <PhoneComposer chat={conversation.id} draft={draft} onDraft={onDraft} /> : <Composer feed={feed} draft={draft} onDraft={onDraft} chat={{ id: conversation.id, members }} />}
     </div>
   )
 }

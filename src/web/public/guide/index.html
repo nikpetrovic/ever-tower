@@ -26,6 +26,7 @@
           <li><a href="#claude">Claude Code</a></li>
           <li><a href="#copilot">GitHub Copilot</a></li>
           <li><a href="#pi">pi</a></li>
+          <li><a href="#signal">Signal on your phone</a></li>
         </ul>
         <h2>Later</h2>
         <ul>
@@ -157,6 +158,43 @@ cp pi/ever-tower.ts ~/.pi/agent/extensions/</code></pre>
           <li><p>Type <code>/reload</code> in every open pi session. New sessions load it by themselves.</p></li>
           <li><p>The session appears in EverTower as a new agent. Add it on the page.</p></li>
         </ol>
+      </section>
+
+      <section id="signal">
+        <h3>Signal on your phone</h3>
+        <p>With this, you write with your agents from your phone. You can skip it.</p>
+        <ol>
+          <li>
+            <p>Install Signal CLI:</p>
+            <pre><code>brew install signal-cli</code></pre>
+          </li>
+          <li>
+            <p>Signal CLI needs a phone number of its own that can receive one SMS. <b>Never use the number of your phone</b>, because that signs Signal out there. Turn off any VPN, open <a href="https://signalcaptchas.org/registration/generate.html" target="_blank" rel="noreferrer">Signal’s captcha page</a>, solve it, right-click <b>Open Signal</b> and copy the link.</p>
+          </li>
+          <li>
+            <p>Register the number right away, with the copied link inside the quotes:</p>
+            <pre><code>signal-cli -a +NUMBER register --captcha "PASTE_LINK_HERE"</code></pre>
+          </li>
+          <li>
+            <p>Enter the code from the SMS as soon as it arrives:</p>
+            <pre><code>signal-cli -a +NUMBER verify CODE</code></pre>
+          </li>
+          <li>
+            <p>In EverTower, click <b>Connect Signal</b> under Settings, and send the code it shows from your phone to that number.</p>
+          </li>
+          <li>
+            <p>Click <b>+ New conversation</b> and choose Signal, alone or together with agents.</p>
+          </li>
+        </ol>
+        <ul class="notes">
+          <li>Update Signal CLI every month or two with <code>brew upgrade signal-cli</code>, and restart EverTower. Signal may remove accounts that are used with an old version.</li>
+          <li>Messages of the conversation Signal is in leave this Mac, end-to-end encrypted. Recognised passwords and keys are left out.</li>
+          <li>Agents in pi and GitHub Copilot may take a message from your phone as your approval, so keep the phone locked.</li>
+          <li>No other program can use the same account while EverTower does.</li>
+          <li>Registering says <code>403</code>: the captcha was used before or is too old. Solve a new one. If the number had an account before, add <code>--reregister</code> after <code>register</code>.</li>
+          <li>Verifying says <code>404</code>: the code is too old. Begin again with a new captcha.</li>
+          <li>Signal CLI says <code>429</code>: you tried too often. Wait until the next day.</li>
+        </ul>
       </section>
 
       <h2 class="part">Later</h2>

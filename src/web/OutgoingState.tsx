@@ -59,7 +59,7 @@ function EditingState({ copies }: { copies: Item[] }) {
 export function OutgoingState({ item, outgoing }: { item: Item; outgoing: Outgoing }) {
   const copies = item.copies ?? [item]
   if (copies.some((c) => c.outgoing!.editing)) return <EditingState copies={copies} />
-  return <span>{copies.some((c) => c.outgoing!.edited) && <span className="tag">Edited. </span>}<SentState item={item} outgoing={outgoing} />{copies.some((c) => c.outgoing!.edited && c.outgoing!.state === 'failed') && <span className="tag failed"> The agent still has the old version and may be waiting for this one. Edit it to send it again, or remove it.</span>}</span>
+  return <span>{copies.some((c) => c.outgoing!.viaSignal) && <span className="tag">From Signal. </span>}{copies.some((c) => c.outgoing!.edited) && <span className="tag">Edited. </span>}<SentState item={item} outgoing={outgoing} />{copies.some((c) => c.outgoing!.edited && c.outgoing!.state === 'failed') && <span className="tag failed"> The agent still has the old version and may be waiting for this one. Edit it to send it again, or remove it.</span>}</span>
 }
 
 const SentState = ({ item, outgoing }: { item: Item; outgoing: Outgoing }) =>
@@ -67,7 +67,8 @@ const SentState = ({ item, outgoing }: { item: Item; outgoing: Outgoing }) =>
 
 function SingleState({ item, outgoing: { state, reason, urgent } }: { item: Item; outgoing: Outgoing }) {
   const isLate = useIsLate(item.at)
-  const words = state === 'sent' && isLate ? LATE : WORDS[state]
+  // Signal says when a message was sent, not when it was read.
+  const words = item.to?.type === 'outside' && state === 'sent' ? 'Sent' : state === 'sent' && isLate ? LATE : WORDS[state]
   const isWrong = state === 'failed' || state === 'unknown'
   return (
     <span>

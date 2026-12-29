@@ -31,3 +31,8 @@ export function findSecrets(text: string): Range[] {
   })).toSorted((a, b) => a.start - b.start || b.end - a.end)
   return found.reduce<Range[]>((kept, r) => (r.start < (kept.at(-1)?.end ?? 0) ? kept : [...kept, r]), [])
 }
+
+/** What stands in the place of a secret that isn't sent on. */
+export const HIDDEN = '[hidden]'
+export const withoutSecrets = (text: string): string =>
+  findSecrets(text).toReversed().reduce((t, { start, end }) => `${t.slice(0, start)}${HIDDEN}${t.slice(end)}`, text)

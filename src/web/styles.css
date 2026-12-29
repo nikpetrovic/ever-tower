@@ -431,3 +431,11 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .candidate-bar > p { margin: 0; }
 .candidate-bar > .actions { flex-wrap: wrap; margin-top: 8px; }
 .dialog .role.hint + .portraits { margin-top: 12px; }
+
+.face.stranger.signal { background: #3a76f0; color: #fff; }
+.phone-note { flex: none; padding: 6px 24px 0; font-size: 14px; }
+.phone-note p { margin: 0 0 4px; }
+.steps { margin: 12px 0; padding-left: 22px; }
+.steps li { margin-bottom: 8px; }
+.steps .number { white-space: nowrap; user-select: all; }
+.steps .code { display: block; margin-top: 4px; font-size: 32px; letter-spacing: 6px; user-select: all; }

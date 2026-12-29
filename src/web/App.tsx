@@ -9,6 +9,10 @@ import { AgentDialog } from './AgentDialog.tsx'
 import { CandidateDialog } from './CandidateDialog.tsx'
 import type { TypedAssignment } from './CandidateBar.tsx'
 import { ChatView } from './ChatView.tsx'
+import { hasSignal, isSignalItem } from '../shared/signal.ts'
+import { canJoin } from './signal.tsx'
+import { SignalDialog } from './SignalDialog.tsx'
+import { SignalFace } from './SignalFace.tsx'
 import { ConversationDialog } from './ConversationDialog.tsx'
 import { EMPTY_DRAFT } from './draft.ts'
 import type { Draft } from './draft.ts'
@@ -76,6 +80,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const closeMeeting = useCallback(() => setMeeting(false), [])
   const conversations = useMemo(() => state.conversations.filter((c) => !c.closed), [state.conversations])
   const [showsRoles, setShowsRoles] = useState(false)
+  const [showsSignal, setShowsSignal] = useState(false)
+  const closeSignal = useCallback(() => setShowsSignal(false), [])
   const closeRoles = useCallback(() => setShowsRoles(false), [])
   // Kept as it was: the dialog stays open when the agent stops.
   const [agent, setAgent] = useState<RunningAgent | null>(null)
@@ -105,15 +111,15 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   }
   const [suggestions, setSuggestions] = useStored('suggestions', 'on')
   const suggests = suggestions === 'on'
-  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, suggests }), [people, everyone, states, yourPhoto, state.conversations, suggests])
+  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
   const reading = useReadMessages()
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
   const filters = useMemo(() => ({ kinds, onlyFrom }), [kinds, onlyFrom])
   const filterKey = `${[...kinds].join()} ${onlyFrom}`
   const shown = useMemo(() => gather(selectItems(items, conversation, filters)), [items, conversation, filters])
   const closeDialog = useCallback(() => setDialog(null), [])
-  const allForYou = useMemo(() => allItems.filter((i) => (i.kind === 'closing' && i.to !== null) || i.forYou !== null || i.outgoing).toSorted((a, b) => a.at.localeCompare(b.at)), [allItems])
-  const forYou = useMemo(() => { const known = new Set(items); return allForYou.filter((i) => known.has(i)) }, [allForYou, items])
+  const allForYou = useMemo(() => allItems.filter((i) => (i.kind === 'closing' && i.to !== null) || i.forYou !== null || i.outgoing || isSignalItem(i)).toSorted((a, b) => a.at.localeCompare(b.at)), [allItems])
+  const forYou = useMemo(() => { const known = new Set(items); return allForYou.filter((i) => known.has(i) && !isSignalItem(i)) }, [allForYou, items])
   const openCount = forYou.filter((i) => i.forYou === 'open').length
   const clearTarget = useCallback(() => setTarget(null), [])
   const closeProfile = useCallback(() => setProfileId(null), [])
@@ -173,14 +179,14 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={state.conversations} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} />}
+        {!inWindows && <Sidebar conversations={state.conversations} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}
             <h1>{inWindows ? 'Your windows' : conversation.name}</h1>
             {inWindows && <button type="button" className="quiet" onClick={newConversation}>+ New conversation</button>}
             {!inWindows && conversation.members !== 'all' && !candidates.some(isMember) && <button type="button" className="quiet" aria-label="Edit conversation" onClick={() => setDialog({ editing: conversation })}>Edit</button>}
-            {chat && <div className="chat-members">{[...people, ...candidates].filter(isMember).map((p) => <PersonButton key={p.id} person={p} size={34} />)}</div>}
+            {chat && <div className="chat-members">{hasSignal(chat) && <SignalFace size={34} />}{[...people, ...candidates].filter(isMember).map((p) => <PersonButton key={p.id} person={p} size={34} />)}</div>}
             {!chat && <div className="chips">
               {onlyFrom && <button type="button" aria-pressed="true" onClick={() => setOnlyFrom(null)}>Only from {everyone.find((p) => p.id === onlyFrom)?.name} ×</button>}
               {KINDS.map(({ kind, label }) => <button key={kind} type="button" aria-pressed={kinds.has(kind)} onClick={() => toggleKind(kind)}>{label}</button>)}
@@ -199,8 +205,9 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           {inWindows && <WindowsView conversations={windows} people={people} items={items} filters={filters} filterKey={filterKey} repos={repos} />}
           {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} conversationName={conversation.name} items={shown} people={people.filter(isMember)} missing={people.filter((p) => !isMember(p))} onShowEveryone={showEveryoneInLanes} repos={repos} />}
         </main>
-        {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
+        {dialog && <ConversationDialog people={people} canChooseSignal={canJoin(state.signal)} signalIn={conversations.find(hasSignal)?.name ?? null} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
         {isMeeting && <CandidateDialog projects={state.projects} people={everyone} usedPhotos={state.usedPhotos} succeeds={isMeeting.succeeds} onClose={closeMeeting} onMet={async ({ id }) => { await reload(); setMetId(id) }} />}
+        {showsSignal && state.signal && <SignalDialog signal={state.signal} onClose={closeSignal} />}
         {showsRoles && <RoleDialog roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} onClose={closeAgent} onAdded={reload} />}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}

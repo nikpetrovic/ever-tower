@@ -2,18 +2,21 @@ import { useContext, useId, useState } from 'react'
 import { jobOf } from '../shared/profile.ts'
 import type { ReactNode } from 'react'
 import { isChat } from '../shared/chat.ts'
+import { hasSignal, SIGNAL_NAME } from '../shared/signal.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Conversation, Person, RunningAgent } from '../shared/types.ts'
 import { Logo } from './Logo.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { Lost, RoleOff } from './Obstacle.tsx'
 import { RoleChanged } from './RoleChange.tsx'
+import { SIGNAL_TEXT } from './signal.tsx'
+import { SignalFace } from './SignalFace.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
 import { describing, DirectoryContext, Face, Reincarnated, useActivity } from './people.tsx'
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; /** Whether new ones can be started. */ canMeet: boolean; onMeet: () => void; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void; suggests: boolean; onSuggests: (on: boolean) => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -46,7 +49,7 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   const closed = chats.filter((c) => c.closed)
   const label = (c: Conversation) => (
     <>
-      <span className="members">{people.filter((p) => c.members.includes(p.id)).slice(0, 2).map((p) => <Face key={p.id} person={p} size={26} />)}</span>
+      <span className="members">{hasSignal(c) && <SignalFace size={26} />}{people.filter((p) => c.members.includes(p.id)).slice(0, hasSignal(c) ? 1 : 2).map((p) => <Face key={p.id} person={p} size={26} />)}</span>
       <span>{c.name}</span><Badge count={unread[c.id]} />
     </>
   )
@@ -72,8 +75,8 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles, suggests, onSuggests }: Props) {
-  const { states } = useContext(DirectoryContext)
+export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles, suggests, onSuggests, onSignal }: Props) {
+  const { states, signal } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
     <button key={c.id} type="button" className="entry" aria-current={c.id === current || undefined} onClick={() => onChoose(c.id)}>{c.name}<Badge count={unread[c.id]} /></button>
@@ -93,6 +96,12 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
             <span>{p.name}<small>{jobOf(p)}</small><Reincarnated person={p} />{states.some((s) => s.personId === p.id && s.lost) && <Lost />}{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
           </button>
         ))}
+        {signal && ['on', 'down', 'changed'].includes(signal.status) && (
+          <button type="button" className="entry" onClick={onSignal}>
+            <SignalFace size={34} />
+            <span>{SIGNAL_NAME}<small>Your phone</small>{signal.status !== 'on' && <span className="status">{SIGNAL_TEXT[signal.status]}</span>}</span>
+          </button>
+        )}
       </Part>
       {(canMeet || candidates.length > 0) && (
         <Part title="Candidates">
@@ -121,6 +130,7 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
       <Part title="Settings">
         <button type="button" className="entry" onClick={onRoles}>Roles</button>
         <button type="button" className="entry" aria-label="Suggested replies" aria-pressed={suggests} title="The question goes to the AI provider that its agent already uses" onClick={() => onSuggests(!suggests)}>Suggested replies: {suggests ? 'on' : 'off'}</button>
+        {signal && <button type="button" className="entry" onClick={onSignal}>{signal.status === 'off' ? 'Connect Signal' : `Signal: ${SIGNAL_TEXT[signal.status].toLowerCase()}`}</button>}
       </Part>
       <Part title="Help"><a className="entry" href="/guide/index.html" target="_blank" title="Opens in a new tab">Installation guide</a></Part>
     </aside>

@@ -1,9 +1,11 @@
 import { createContext, useContext } from 'react'
 import { STATUS_TEXT } from '../shared/profile.ts'
-import type { Item, Party, Person, PersonState, Status } from '../shared/types.ts'
+import type { Item, Party, Person, PersonState, SignalState, Status } from '../shared/types.ts'
+import { SIGNAL_NAME } from '../shared/signal.ts'
+import { SignalFace } from './SignalFace.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
 
-export interface Directory { /** Whom the user can write to. */ people: Person[]; /** Also those who are former, whose messages stay. */ everyone: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void; /** Whether replies are suggested. */ suggests?: boolean }
+export interface Directory { /** Whom the user can write to. */ people: Person[]; /** Also those who are former, whose messages stay. */ everyone: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void; /** Whether replies are suggested. */ suggests?: boolean; /** The user's phone. */ signal?: SignalState | undefined }
 export const DirectoryContext = createContext<Directory>({ people: [], everyone: [], states: [], yourPhoto: null, openPerson: () => {} })
 
 export function useParty(party: Party | null): { person: Person | undefined; name: string } {
@@ -20,6 +22,7 @@ export const listNames = (people: Pick<Person, 'name'>[]): string => list.format
 export function useRecipients({ to, copies, outgoing }: Item): string {
   const { everyone } = useContext(DirectoryContext)
   if (copies && outgoing?.audience) return 'everyone'
+  if (to?.type === 'outside') return to.name
   return list.format((copies ?? [{ to }]).map((c) => everyone.find((p) => c.to?.type === 'person' && p.id === c.to.personId)?.name ?? 'Unknown'))
 }
 
@@ -66,6 +69,7 @@ export function PersonButton({ person, size }: { person: Person; size: number })
 export function PartyFace({ party, size }: { party: Party; size: number }) {
   const { person, name } = useParty(party)
   const { yourPhoto } = useContext(DirectoryContext)
+  if (party.type === 'outside' && party.name === SIGNAL_NAME) return <SignalFace size={size} />
   if (person) return <PersonButton person={person} size={size} />
   if (party.type === 'you' && yourPhoto) return <span className="face stranger"><img src={yourPhoto} alt="" width={size} height={size} /></span>
   return <span className="face stranger" style={{ width: size, height: size }} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
