@@ -10,6 +10,8 @@ export const SIGNAL_TEXT: Record<SignalState['status'], string> = {
   off: 'Not connected', starting: 'Starting…', pairing: 'Waiting for the code', on: 'Connected', down: 'Not working at the moment', changed: 'Has to be connected again',
 }
 
+export const MISSING_TEXT: Record<NonNullable<SignalState['missing']>, string> = { program: 'Not installed', number: 'No number yet' }
+
 /** What is missing on the phone, with a way to send it again. */
 export function Undelivered() {
   const { signal } = useContext(DirectoryContext)

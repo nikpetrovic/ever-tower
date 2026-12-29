@@ -35,6 +35,7 @@ afterEach(() => app.close())
 describe('Signal in the server', () => {
   it('is connected, joins one conversation at a time, and is disconnected', async () => {
     expect((await state()).signal).toEqual({ status: 'off', undelivered: 0 })
+    expect((await call('POST', '/api/signal/check')).statusCode).toBe(204)
     expect((await create('Early', ['signal'])).json()).toEqual({ message: 'Connect Signal first.' })
     expect((await state()).conversations.some((c) => c.name === 'Early')).toBe(false)
     expect((await call('POST', '/api/signal', {})).statusCode).toBe(204)

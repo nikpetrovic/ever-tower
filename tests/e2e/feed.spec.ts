@@ -1079,9 +1079,20 @@ test('connects the phone, and passes messages between it and the agents', async 
   const onPhone = () => (existsSync(join(root, 'signal/out.jsonl')) ? readFileSync(join(root, 'signal/out.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { timestamp: number; recipient: string[]; message: string }) : [])
   const lastOnPhone = () => onPhone().at(-1)?.message ?? ''
 
+  // Without a number, it says what is missing, and notices when that has changed.
+  writeFileSync(join(root, 'signal/accounts.json'), '[]')
+  await stopTower()
+  await startTower()
   await page.goto(`http://localhost:${port}`)
-  await page.getByRole('button', { name: 'Connect Signal' }).click()
+  // The window checks once by itself when it opens.
+  const checked = page.waitForResponse(/\/api\/signal\/check$/)
+  await page.getByRole('button', { name: 'Connect Signal No number yet' }).click()
+  await checked
   const dialog = page.getByRole('dialog', { name: 'Signal' })
+  await expect(dialog.getByRole('link', { name: 'installation guide' })).toBeVisible()
+  await shot('signal-0-missing')
+  rmSync(join(root, 'signal/accounts.json'))
+  await dialog.getByRole('button', { name: 'Check again' }).click()
   await shot('signal-1-start')
   await dialog.getByRole('button', { name: 'Connect Signal' }).click()
   const code = (await dialog.getByLabel('Code').textContent())!

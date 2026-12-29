@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { formatTime } from '../shared/profile.ts'
 import type { SignalState } from '../shared/types.ts'
 import { send } from './api.ts'
@@ -22,7 +22,16 @@ export function SignalDialog({ signal, onClose }: Props) {
       setBusy(false)
     }
   }
-  const { status, account, accounts, code, until, problem } = signal
+  const { status, account, accounts, code, until, problem, missing } = signal
+  const check = () => send('POST', '/api/signal/check').catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+  const recheck = async () => {
+    setBusy(true)
+    setError(null)
+    await check()
+    setBusy(false)
+  }
+  // It may have been set up since EverTower started.
+  useEffect(() => { if (status === 'off') void check() }, [])
   const isBusy = busy || status === 'starting'
   return (
     <Modal label="Signal" className="dialog" onClose={onClose}>
@@ -41,7 +50,13 @@ export function SignalDialog({ signal, onClose }: Props) {
         <p role="status">{SIGNAL_TEXT[status]}{status === 'on' && `, through the number ${account}`}.{problem && ` ${problem}`}</p>
       )}
       {status === 'on' && <p>Choose Signal in “New conversation”, alone or together with agents. Only what is said in that conversation goes to your phone.</p>}
-      {(status === 'off' || status === 'changed') && !accounts && (
+      {missing && (
+        <>
+          <p>{missing === 'program' ? 'Signal CLI isn’t installed on this computer.' : 'Signal CLI has no phone number yet.'} You only need it to write with your agents from your phone. Everything else in EverTower works without it.</p>
+          <p>The <a href="/guide/index.html#signal" target="_blank">installation guide</a> says how to {missing === 'program' ? 'install it and register a number for it' : 'register one'}. Then click “Check again”.</p>
+        </>
+      )}
+      {(status === 'off' || status === 'changed') && !accounts && !missing && (
         <ul className="steps">
           <li>Messages of the one conversation you choose Signal for go through Signal to your phone, end-to-end encrypted. Everything else stays on this computer.</li>
           <li>What you write on the phone counts as written by you. Agents in pi and GitHub Copilot may take it as your approval.</li>
@@ -54,7 +69,8 @@ export function SignalDialog({ signal, onClose }: Props) {
       <div className="actions">
         {status !== 'off' && <button type="button" className="danger" disabled={busy} onClick={() => void run('DELETE')}>{status === 'pairing' || status === 'starting' ? 'Cancel' : 'Disconnect'}</button>}
         <button type="button" onClick={onClose}>Close</button>
-        {(status === 'off' || status === 'changed') && !accounts && <button type="button" className="primary" disabled={isBusy} onClick={() => void run('POST', {})}>{busy ? 'Starting…' : 'Connect Signal'}</button>}
+        {missing && <button type="button" className="primary" disabled={isBusy} onClick={() => void recheck()}>{busy ? 'Checking…' : 'Check again'}</button>}
+        {(status === 'off' || status === 'changed') && !accounts && !missing && <button type="button" className="primary" disabled={isBusy} onClick={() => void run('POST', {})}>{busy ? 'Starting…' : 'Connect Signal'}</button>}
       </div>
     </Modal>
   )

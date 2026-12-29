@@ -9,7 +9,7 @@ import { Logo } from './Logo.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { Lost, RoleOff } from './Obstacle.tsx'
 import { RoleChanged } from './RoleChange.tsx'
-import { SIGNAL_TEXT } from './signal.tsx'
+import { MISSING_TEXT, SIGNAL_TEXT } from './signal.tsx'
 import { SignalFace } from './SignalFace.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
 import { describing, DirectoryContext, Face, Reincarnated, useActivity } from './people.tsx'
@@ -130,7 +130,7 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
       <Part title="Settings">
         <button type="button" className="entry" onClick={onRoles}>Roles</button>
         <button type="button" className="entry" aria-label="Suggested replies" aria-pressed={suggests} title="The question goes to the AI provider that its agent already uses" onClick={() => onSuggests(!suggests)}>Suggested replies: {suggests ? 'on' : 'off'}</button>
-        {signal && <button type="button" className="entry" onClick={onSignal}>{signal.status === 'off' ? 'Connect Signal' : `Signal: ${SIGNAL_TEXT[signal.status].toLowerCase()}`}</button>}
+        {signal && <button type="button" className="entry" onClick={onSignal}>{signal.status === 'off' ? <span>Connect Signal{signal.missing && <> <small>{MISSING_TEXT[signal.missing]}</small></>}</span> : `Signal: ${SIGNAL_TEXT[signal.status].toLowerCase()}`}</button>}
       </Part>
       <Part title="Help"><a className="entry" href="/guide/index.html" target="_blank" title="Opens in a new tab">Installation guide</a></Part>
     </aside>
