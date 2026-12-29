@@ -43,7 +43,7 @@ export function SignalDialog({ signal, onClose }: Props) {
       {status === 'on' && <p>Choose Signal in “New conversation”, alone or together with agents. Only what is said in that conversation goes to your phone.</p>}
       {(status === 'off' || status === 'changed') && !accounts && (
         <ul className="steps">
-          <li>Messages of the one conversation you choose Signal for go through Signal to your phone, end-to-end encrypted. Everything else stays on this Mac.</li>
+          <li>Messages of the one conversation you choose Signal for go through Signal to your phone, end-to-end encrypted. Everything else stays on this computer.</li>
           <li>What you write on the phone counts as written by you. Agents in pi and GitHub Copilot may take it as your approval.</li>
           <li>You need Signal CLI with a number of its own. The installation guide says how.</li>
         </ul>

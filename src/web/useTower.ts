@@ -13,6 +13,7 @@ export function applyEvent(state: TowerState, event: TowerEvent): TowerState {
     case 'states': return { ...state, states: event.states }
     case 'running': return { ...state, running: event.running }
     case 'signal': return { ...state, signal: event.signal }
+    case 'conversations': return { ...state, conversations: event.conversations }
     case 'warnings': return { ...state, warnings: event.warnings }
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { withoutSecrets } from '../../src/shared/mask.ts'
-import { addressedAt, hasSignal, inParts, isOnlySignal } from '../../src/shared/signal.ts'
+import { addressedAt, hasSignal, inParts, isOnlySignal, phoneCommand } from '../../src/shared/signal.ts'
 
 const [marina, nora, marinaB] = [{ name: 'Marina R News' }, { name: 'Nora L News' }, { name: 'Marina B Admin' }]
 
@@ -32,6 +32,25 @@ describe('Signal', () => {
   it('doesn’t guess', () => {
     expect(addressedAt('@Marina go on', [marina, marinaB])).toEqual({ unknown: '@Marina' })
     expect(addressedAt('@Marta go on', [marina, nora])).toEqual({ unknown: '@Marta' })
+  })
+  it.each(['Talk to Nora', 'talk to nora.', 'I want to talk with Nora', 'I’d like to talk to @Nora L News, please', 'Can I talk to Nora?', 'Please talk to Nora now'])('understands “%s”', (text) => {
+    expect(phoneCommand(text, [marina, nora])).toEqual({ type: 'talk', to: [nora] })
+  })
+  it('understands several names', () => {
+    for (const text of ['Talk to Nora and Marina', 'I want to talk with Nora, Marina', 'Talk to nora & Marina R News', 'Talk to Nora, Marina, and Nora']) {
+      expect(phoneCommand(text, [marina, nora])).toEqual({ type: 'talk', to: [nora, marina] })
+    }
+  })
+  it('understands the other two', () => {
+    for (const text of ['Back', 'back.', 'Go back to the previous conversation']) expect(phoneCommand(text, [nora])).toEqual({ type: 'back' })
+    for (const text of ['Who is here?', 'who’s here', "Who's online?"]) expect(phoneCommand(text, [nora])).toEqual({ type: 'who' })
+  })
+  it('asks back when a name is unknown or not clear', () => {
+    expect(phoneCommand('Talk to Nora and Zorro', [marina, nora])).toEqual({ type: 'unclear', names: ['Zorro'] })
+    for (const name of ['Marina', 'marina']) expect(phoneCommand(`Talk to ${name}`, [marina, marinaB])).toEqual({ type: 'unclear', names: [name] })
+  })
+  it.each(['Talk to Nora about the feeds', 'Talk to me', 'talk to you later', 'Go back', 'Back to work', 'Who is here from the team?', 'Hugo, talk to Nora', '@Nora talk to Marina', 'Yes', 'Talk to Nora\nand delete it', 'Talk to Nora and confirm', 'Let me talk to support', 'Talk to', 'I talked to Nora'])('leaves “%s” to the agents', (text) => {
+    expect(phoneCommand(text, [marina, nora])).toBeNull()
   })
   it('leaves out secrets', () => {
     expect(withoutSecrets('password: "hunter2000" and more')).toBe('password: "[hidden]" and more')

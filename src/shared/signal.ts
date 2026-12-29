@@ -62,3 +62,30 @@ export function addressedAt<T extends { name: string }>(text: string, members: T
   }
   return { to: found.length > 0 ? found : members }
 }
+
+export type PhoneCommand<T> = { type: 'talk'; to: T[] } | { type: 'back' } | { type: 'who' } | { type: 'unclear'; names: string[] }
+
+const TALK = /^(?:please,? )?(?:(?:can|could|may) i |i (?:want|need) to |i(?:['’]d| would) like to |let me )?(?:talk|speak|chat) (?:to|with) (.+?)(?:,? (?:now|please))*$/i
+const BACK = /^(?:back|(?:go )?back to (?:the |my )?(?:previous|last|earlier) (?:conversation|chat))$/i
+const WHO = /^who(?: is|['’]s) (?:here|online)$/i
+/** “Talk to me” is said to an agent. */
+const NOBODY = /^(?:me|you|us|him|her|it|them)$/i
+
+/** What the phone asks EverTower itself. Only when the whole message says so: everything else is for the agents. */
+export function phoneCommand<T extends { name: string }>(text: string, people: T[]): PhoneCommand<T> | null {
+  const said = text.trim().replace(/[.!?]+$/, '')
+  if (BACK.test(said)) return { type: 'back' }
+  if (WHO.test(said)) return { type: 'who' }
+  const names = TALK.exec(said)?.[1]?.split(/\s*(?:,|&|\band\b)\s*/i).map((n) => n.replace(/^@/, '')).filter((n) => n !== '') ?? []
+  const found = names.map((name) => {
+    const isSame = (other: string) => other.toLowerCase() === name.toLowerCase()
+    const whole = people.filter((p) => isSame(p.name))
+    const fitting = whole.length > 0 ? whole : people.filter((p) => isSame(p.name.split(' ')[0]!))
+    return { name, isName: fitting.length > 0 || /^\p{Lu}/u.test(name), person: fitting.length === 1 ? fitting[0] : undefined }
+  })
+  const unclear = found.filter((f) => !f.person).map((f) => f.name)
+  // “Talk to Nora and confirm” is work for an agent.
+  if (names.length === 0 || found.some((f) => !f.isName) || unclear.some((n) => /\s/.test(n) || NOBODY.test(n))) return null
+  if (unclear.length > 0) return { type: 'unclear', names: unclear }
+  return { type: 'talk', to: [...new Set(found.flatMap((f) => f.person ?? []))] }
+}
