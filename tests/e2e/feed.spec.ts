@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -40,7 +40,7 @@ const inbox = (text: string, at = new Date().toISOString()) => {
   writeFileSync(join(repo('ever-news'), '.claude/liaison/inbox.md'), text)
 }
 const startTower = () => new Promise<void>((done, fail) => {
-  tower = spawn(process.execPath, ['src/server/main.ts', join(root, 'config.json')], { env: { ...process.env, PATH: `${join(root, 'bin')}${delimiter}${process.env.PATH}` } })
+  tower = spawn(process.execPath, ['src/server/main.ts', join(root, 'config.json')], { env: { ...process.env, FAKE_SIGNAL_DIR: join(root, 'signal'), PATH: `${join(root, 'bin')}${delimiter}${process.env.PATH}` } })
   let output = ''
   const read = (d: Buffer) => { output += d; if (output.includes('is running at')) done() }
   tower.stdout!.on('data', read)
@@ -60,6 +60,10 @@ test.beforeEach(async () => {
   setAgents(nora(), robin())
   copyFileSync(join(import.meta.dirname, 'fakeClaude.mjs'), join(root, 'bin/claude'))
   chmodSync(join(root, 'bin/claude'), 0o755)
+  // Always there, so that no test can reach a real account.
+  copyFileSync(join(import.meta.dirname, 'fakeSignal.mjs'), join(root, 'bin/signal-cli'))
+  chmodSync(join(root, 'bin/signal-cli'), 0o755)
+  mkdirSync(join(root, 'signal'))
   writeFileSync(join(root, 'config.json'), JSON.stringify({
     ...testConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: testConfig.repos.map((r) => ({ ...r, path: repo(r.name) })),
   }))
@@ -1065,4 +1069,65 @@ test('shows who is working without covering a message, and a message read in its
     await expect(tab.getByRole('button', { name: 'Everything', exact: true })).toBeVisible()
     await expect(tab.getByRole('button', { name: 'Only Sam', exact: true })).toBeVisible()
   }
+})
+
+test('connects the phone, and passes messages between it and the agents', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+  let time = 0
+  const fromPhone = (message: string, more = {}, sourceUuid = 'my-phone') =>
+    appendFileSync(join(root, 'signal/in.jsonl'), `${JSON.stringify({ envelope: { sourceUuid, dataMessage: { timestamp: (time = Math.max(time + 1, Date.now())), message, ...more } } })}\n`)
+  const onPhone = () => (existsSync(join(root, 'signal/out.jsonl')) ? readFileSync(join(root, 'signal/out.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { timestamp: number; recipient: string[]; message: string }) : [])
+  const lastOnPhone = () => onPhone().at(-1)?.message ?? ''
+
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: 'Connect Signal' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Signal' })
+  await shot('signal-1-start')
+  await dialog.getByRole('button', { name: 'Connect Signal' }).click()
+  const code = (await dialog.getByLabel('Code').textContent())!
+  await shot('signal-2-code')
+  fromPhone('hello', {}, 'a-stranger')
+  fromPhone(code)
+  await expect(dialog.getByText(/^Connected/)).toBeVisible(LIVE)
+  await expect.poll(lastOnPhone).toContain('connected')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+
+  await page.getByRole('button', { name: '+ New conversation' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Signal/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Nora L News/ }).click()
+  await shot('signal-3-new')
+  await page.getByLabel('Name').fill('Trip')
+  await page.getByRole('button', { name: 'Create conversation' }).click()
+  await expect(page.getByText('also goes to your phone')).toBeVisible()
+  await expect.poll(lastOnPhone).toContain('“Trip”')
+
+  fromPhone('Go on please')
+  await expect(page.locator('.note.mine')).toContainText('From Signal', LIVE)
+  await expect(page.locator('.note.mine')).toContainText('Go on please')
+  fromPhone('Delete it', {}, 'a-stranger')
+  fromPhone('@Zorro hi')
+  await expect.poll(lastOnPhone).toContain('@Zorro')
+  await expect(page.locator('.chat')).not.toContainText('Delete it')
+  await shot('signal-4-agents')
+
+  // A restart neither loses the phone nor sends anything twice.
+  const before = onPhone().length
+  await stopTower()
+  await startTower()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Signal: connected' })).toBeVisible(LIVE)
+  expect(onPhone()).toHaveLength(before)
+
+  await page.getByRole('button', { name: '+ New conversation' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Signal/ }).click()
+  await expect(page.getByText('Signal is in “Trip” now')).toBeVisible()
+  await page.getByLabel('Name').fill('Phone')
+  await page.getByRole('button', { name: 'Create conversation' }).click()
+  const box = page.getByRole('form', { name: 'Write to your phone' }).getByLabel('Message')
+  await box.fill('Buy milk')
+  await box.press('Enter')
+  await expect.poll(lastOnPhone).toBe('Buy milk')
+  fromPhone('Done')
+  await expect(page.locator('.chat').getByText('Done')).toBeVisible(LIVE)
+  await shot('signal-5-alone')
 })

@@ -1,4 +1,5 @@
 import { useContext, useState } from 'react'
+import { isSignalItem } from '../shared/signal.ts'
 import type { Item } from '../shared/types.ts'
 import { send } from './api.ts'
 import { DirectoryContext, useParty } from './people.tsx'
@@ -28,6 +29,7 @@ export function RemoveMessage({ item }: { item: Item }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const consequence = useConsequence(item)
+  if (isSignalItem(item)) return null
   if ((item.copies ?? [item]).some((c) => c.outgoing?.state === 'sending' || c.outgoing?.editing)) return null
   if (!asks) return <button type="button" onClick={() => setAsks(true)}>Remove</button>
 

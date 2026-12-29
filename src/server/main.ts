@@ -10,6 +10,8 @@ import { buildServer } from './http.ts'
 import { createOutbox } from './outbox.ts'
 import { createPiLink } from './piLink.ts'
 import { openStore } from './store.ts'
+import { createSignal } from './signal.ts'
+import { createSignalCli } from './signalCli.ts'
 import { createPiModels, createSuggester, runQuietly } from './suggest.ts'
 import { createWaker, runInFolder, startInFolder } from './wake.ts'
 
@@ -49,13 +51,18 @@ async function main(): Promise<void> {
   const employer = createEmployer({ start: startInFolder(), listAgents })
   const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged })
   const suggester = createSuggester({ ask: runQuietly(), piModelOf: config.pi ? createPiModels(config.pi.dir) : () => null })
-  const app = buildServer({ config, store, collector, outbox, employer, suggester })
+  const signal = createSignal({ cli: createSignalCli(), store, items: collector.items, states: collector.states, send: outbox.send })
+  collector.subscribe((event) => { if (event.type === 'items') signal.itemsChanged(event.items) })
+  const app = buildServer({ config, store, collector, outbox, employer, suggester, signal })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
+  // What the phone has sent in the meantime needs to know who is running.
+  void collector.refreshStates().catch((error) => console.error(error)).finally(signal.start)
   console.log(`ever-tower is running at http://localhost:${config.port} (stop with Ctrl+C)`)
 
   const stop = async () => {
     collector.stop()
+    await signal.stop()
     await app.close()
     store.close()
     process.exit(0)

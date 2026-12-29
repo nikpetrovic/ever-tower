@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { closeSync, fstatSync, mkdtempSync, openSync, readdirSync, readSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findSecrets } from '../shared/mask.ts'
+import { findSecrets, HIDDEN, withoutSecrets } from '../shared/mask.ts'
 import { fixedReply, wantsSecret } from '../shared/suggest.ts'
 import type { Tool } from '../shared/tools.ts'
 import type { Item } from '../shared/types.ts'
@@ -24,7 +24,6 @@ const MAX_COST_USD = '0.05'
 /** Agents ask at the end of a message. */
 const LONGEST_QUESTION = 2000
 const LONGEST_REPLY = 200
-const HIDDEN = '[hidden]'
 
 const INSTRUCTIONS = [
   'A coding agent waits for an answer from its user. Write the reply that the user could send.',
@@ -43,8 +42,6 @@ function commandFor(tool: Tool, model: PiModel | null): { program: string; args:
   // Copilot saves every question as a session, which would look like a new agent.
   return null
 }
-
-const withoutSecrets = (text: string) => findSecrets(text).toReversed().reduce((t, { start, end }) => `${t.slice(0, start)}${HIDDEN}${t.slice(end)}`, text)
 
 /** What can be put into the text box. Without tags: only the user decides who gets a message. */
 function clean(output: string): string | null {

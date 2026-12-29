@@ -7,14 +7,16 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { toolOf } from '../shared/asks.ts'
 import { isChat } from '../shared/chat.ts'
+import { hasSignal, SIGNAL } from '../shared/signal.ts'
 import { canSuggest } from '../shared/suggest.ts'
-import type { Conversation, TowerState } from '../shared/types.ts'
+import type { Conversation, TowerEvent, TowerState } from '../shared/types.ts'
 import type { Collector } from './collector.ts'
 import { isCurrent } from './config.ts'
 import type { Config } from './config.ts'
 import { addCandidates } from './candidates.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
+import type { SignalService } from './signal.ts'
 import type { Suggester } from './suggest.ts'
 import { fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
 import { isFixed, isSameRole } from '../shared/roles.ts'
@@ -33,7 +35,7 @@ const IMAGES = {
   'image/webp': { extension: 'webp', matches: (b: Buffer) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
 }
 
-interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester }
+interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -51,16 +53,16 @@ function addProtection(app: FastifyInstance, config: Config): void {
   })
 }
 
-function addLiveEvents(app: FastifyInstance, collector: Collector): void {
+function addLiveEvents(app: FastifyInstance, sources: { subscribe: (fn: (event: TowerEvent) => void) => () => void }[]): void {
   app.get('/api/events', (_request, reply) => {
     reply.hijack()
     const { raw } = reply
     raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
     raw.write(': connected\n')
-    const stop = collector.subscribe((event) => raw.write(`data: ${JSON.stringify(event)}\n\n`))
+    const stops = sources.map((s) => s.subscribe((event) => raw.write(`data: ${JSON.stringify(event)}\n\n`)))
     const keepAlive = setInterval(() => raw.write(': still here\n\n'), KEEP_ALIVE_MS)
     raw.on('close', () => {
-      stop()
+      stops.forEach((stop) => stop())
       clearInterval(keepAlive)
     })
   })
@@ -71,11 +73,12 @@ const canGetMessages = (store: Store) => (id: string) => store.config().people.s
 /** Not a candidate either: they are employed first. */
 const isPersonIn = (store: Store) => (id: string) => store.config().people.some((p) => p.id === id && isCurrent(p) && !p.candidate)
 
-function addConversations(app: FastifyInstance, { store }: Deps): void {
+function addConversations(app: FastifyInstance, { store, signal }: Deps): void {
   const isPerson = isPersonIn(store)
+  const isMember = (id: string) => isPerson(id) || (id === SIGNAL && signal !== undefined)
   const newConversation = z.object({
     name,
-    members: z.array(z.string().refine(isPerson, 'Unknown person')).min(1, 'Choose someone for the conversation'),
+    members: z.array(z.string().refine(isMember, 'Unknown person')).min(1, 'Choose someone for the conversation'),
     updates: z.enum(['none', 'with']),
   })
   const conversationChange = z.object({ name: name.optional(), closed: z.boolean().optional() })
@@ -85,6 +88,7 @@ function addConversations(app: FastifyInstance, { store }: Deps): void {
   app.post('/api/conversations', (request, reply) => {
     const { members, ...rest } = newConversation.parse(request.body)
     const conversation: Conversation = { id: randomUUID(), ...rest, members: [...new Set(members)] }
+    if (hasSignal(conversation)) signal!.joins(conversation)
     store.saveConversation(conversation)
     return reply.code(201).send(conversation)
   })
@@ -96,6 +100,12 @@ function addConversations(app: FastifyInstance, { store }: Deps): void {
     if (closed && !isChat(conversation)) return refuse(reply, 400, 'Only conversations you created can be closed')
     const { closed: before, ...rest } = conversation
     const changed: Conversation = { ...rest, ...(change.name !== undefined && { name: change.name }), ...((closed ?? before) && { closed: true as const }) }
+    if (before && closed === false && hasSignal(changed)) {
+      const other = signal?.conversation()
+      if (other) return refuse(reply, 409, `Signal is in “${other.name}” now. Create a new conversation to move it.`)
+      // Without a phone, it joins when one is connected.
+      if (signal?.hasPhone()) signal.joins(changed)
+    }
     store.saveConversation(changed)
     return reply.send(changed)
   })
@@ -368,8 +378,30 @@ function findYourPhoto(photosDir: string): string | null {
   return null
 }
 
+/** Everything about the user's phone. */
+function addSignal(app: FastifyInstance, signal: SignalService): void {
+  const newText = z.object({ id: z.uuid(), chat: z.string().min(1), text: z.string().max(MAX_TEXT_LENGTH, 'The message is too long').refine((t) => t.trim() !== '', 'Please write a message') })
+  app.post('/api/signal', async (request, reply) => {
+    const { account } = z.object({ account: z.string().min(1).optional() }).parse(request.body ?? {})
+    await signal.connect(account)
+    return reply.code(204).send()
+  })
+  app.delete('/api/signal', async (_request, reply) => {
+    await signal.disconnect()
+    return reply.code(204).send()
+  })
+  app.post('/api/signal/messages', (request, reply) => {
+    signal.write(newText.parse(request.body))
+    return reply.code(202).send()
+  })
+  app.post('/api/signal/again', (_request, reply) => {
+    signal.again()
+    return reply.code(202).send()
+  })
+}
+
 export function buildServer(deps: Deps): FastifyInstance {
-  const { config, store, collector, employer } = deps
+  const { config, store, collector, employer, signal } = deps
   const photosDir = join(config.dataDir, 'photos')
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
 
@@ -381,7 +413,8 @@ export function buildServer(deps: Deps): FastifyInstance {
     return refuse(reply, status, status >= 500 ? 'Something went wrong in ever-tower. See its terminal for details.' : error.message)
   })
   addProtection(app, config)
-  addLiveEvents(app, collector)
+  addLiveEvents(app, [collector, ...(signal ? [signal] : [])])
+  if (signal) addSignal(app, signal)
   addConversations(app, deps)
   addPeople(app, deps, photosDir)
   addRoles(app, deps)
@@ -390,7 +423,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: collector.items(), warnings: collector.warnings(),
+      people: store.people(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), warnings: collector.warnings(),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)
