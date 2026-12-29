@@ -66,6 +66,38 @@ beforeEach(() => {
 afterEach(async () => { await signal.stop(); vi.useRealTimers() })
 
 describe('connecting', () => {
+  it('says at the start what is missing, and notices when that has changed', async () => {
+    cli.accounts.mockRejectedValue(new SignalError('Signal CLI is not installed.', false, 'program'))
+    signal.start()
+    await flush()
+    expect(signal.state()).toEqual({ status: 'off', missing: 'program', undelivered: 0 })
+    cli.accounts.mockResolvedValue([])
+    await signal.check()
+    expect(signal.state()).toMatchObject({ status: 'off', missing: 'number' })
+    cli.accounts.mockRejectedValue(new SignalError('Signal CLI couldn’t list its accounts.'))
+    await signal.check()
+    expect(signal.state()).toEqual({ status: 'off', problem: 'Signal CLI couldn’t list its accounts.', undelivered: 0 })
+    cli.accounts.mockResolvedValue(['+1000'])
+    await signal.check()
+    expect(signal.state()).toEqual({ status: 'off', undelivered: 0 })
+    expect(cli.start).not.toHaveBeenCalled()
+  })
+  it('leaves a connection alone when it checks', async () => {
+    await pair()
+    cli.accounts.mockClear()
+    await signal.check()
+    expect(cli.accounts).not.toHaveBeenCalled()
+    expect(signal.state().status).toBe('on')
+  })
+  it('doesn’t overwrite a connection that began while it checked', async () => {
+    let answer = (_: string[]) => {}
+    cli.accounts.mockImplementationOnce(() => new Promise((done) => { answer = done }))
+    const checking = signal.check()
+    await signal.connect()
+    answer([])
+    await checking
+    expect(signal.state().status).toBe('pairing')
+  })
   it('starts nothing before the user asks for it', async () => {
     signal.start()
     await flush()

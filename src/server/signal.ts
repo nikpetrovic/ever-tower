@@ -366,7 +366,26 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     for (const r of store.signalMessagesIn('waiting').filter((r) => r.kind !== 'phone')) setRow(r.key, r.kind === 'page' ? 'failed' : 'dropped', 'Signal was disconnected.', r.stamps)
   }
 
+  /** What the last check found wrong. Other problems stay on the page. */
+  let found: string | undefined
+  /** Says what has to be set up before a phone can be connected. Nothing waits for it, and nothing needs Signal. */
+  const check = async (): Promise<void> => {
+    if (state.status !== 'off') return
+    const own = run
+    const result: Pick<SignalState, 'missing' | 'problem'> = await cli.accounts().then(
+      (accounts) => (accounts.length === 0 ? { missing: 'number' } : {}),
+      (error: unknown) => (error instanceof SignalError && error.missing ? { missing: error.missing } : { problem: error instanceof Error ? error.message : String(error) }),
+    )
+    // The user has connected or cancelled something in the meantime.
+    if (own !== run || state.status !== 'off') return
+    const { missing: _, problem, ...rest } = withoutCount(state)
+    const earlier = problem !== undefined && problem !== found ? { problem } : {}
+    found = result.problem
+    show({ ...rest, ...earlier, ...result })
+  }
+
   const service = {
+    check,
     state: (): SignalState => state,
     items: (): Item[] => store.signalMessages().flatMap((r) => itemOf(r) ?? []),
     subscribe(fn: (event: TowerEvent) => void): () => void {
@@ -377,6 +396,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     start(): void {
       if (settings.changed && settings.phone) show({ status: 'changed', problem: CHANGED })
       else if (settings.account && settings.phone) void resume(settings.account)
+      else void check()
     },
     async stop(): Promise<void> {
       isEnded = true

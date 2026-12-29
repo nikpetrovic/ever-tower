@@ -19,7 +19,7 @@ describe('Signal CLI', () => {
     expect(await cli.accounts()).toEqual(['+10000000000'])
     writeFileSync(join(dir, 'no-list'), '')
     await expect(cli.accounts()).rejects.toThrow('signal-cli listAccounts')
-    await expect(createSignalCli(join(dir, 'missing')).accounts()).rejects.toThrow('brew install signal-cli')
+    await expect(createSignalCli(join(dir, 'missing')).accounts()).rejects.toMatchObject({ missing: 'program', message: expect.stringContaining('not installed') })
   })
   it('sends, receives and stops without calling that an accident', async () => {
     const on = events()

@@ -3,6 +3,7 @@ import type { ChildProcess } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import type { SignalState } from '../shared/types.ts'
 
 const LIST_TIMEOUT_MS = 30_000
 const CALL_TIMEOUT_MS = 60_000
@@ -24,9 +25,11 @@ const note = z.object({ method: z.literal('receive'), params: z.unknown() })
 /** Signal CLI didn't do what it was asked for. When it is `unknown`, it may have done it all the same. */
 export class SignalError extends Error {
   readonly unknown: boolean
-  constructor(message: string, unknown = false) {
+  readonly missing: SignalState['missing']
+  constructor(message: string, unknown = false, missing?: SignalState['missing']) {
     super(message)
     this.unknown = unknown
+    this.missing = missing
   }
 }
 
@@ -72,7 +75,8 @@ export function createSignalCli(program = 'signal-cli'): SignalCli {
   return {
     async accounts() {
       const { stdout } = await promisify(execFile)(program, ['-o', 'json', 'listAccounts'], { timeout: LIST_TIMEOUT_MS }).catch((error: NodeJS.ErrnoException) => {
-        throw new SignalError(error.code === 'ENOENT' ? 'Signal CLI is not installed. Run “brew install signal-cli” first.' : 'Signal CLI couldn’t list its accounts. Run “signal-cli listAccounts” in a terminal to see why.')
+        if (error.code === 'ENOENT') throw new SignalError('Signal CLI is not installed. The installation guide says how to install it.', false, 'program')
+        throw new SignalError('Signal CLI couldn’t list its accounts. Run “signal-cli listAccounts” in a terminal to see why.')
       })
       return z.array(z.object({ number: z.string().nullish() })).parse(JSON.parse(stdout)).flatMap((a) => a.number ?? [])
     },

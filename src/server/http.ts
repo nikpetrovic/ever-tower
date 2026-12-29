@@ -386,6 +386,10 @@ function addSignal(app: FastifyInstance, signal: SignalService): void {
     await signal.connect(account)
     return reply.code(204).send()
   })
+  app.post('/api/signal/check', async (_request, reply) => {
+    await signal.check()
+    return reply.code(204).send()
+  })
   app.delete('/api/signal', async (_request, reply) => {
     await signal.disconnect()
     return reply.code(204).send()

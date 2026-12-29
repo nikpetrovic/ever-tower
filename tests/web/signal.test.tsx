@@ -34,7 +34,28 @@ describe('connecting', () => {
     const dialog = within(screen.getByRole('dialog', { name: 'Signal' }))
     expect(dialog.getByText(/Everything else stays on this Mac/)).toBeTruthy()
     await userEvent.click(dialog.getByRole('button', { name: 'Connect Signal' }))
-    expect(calls).toEqual([{ method: 'POST', url: '/api/signal', body: {} }])
+    expect(calls.at(-1)).toEqual({ method: 'POST', url: '/api/signal', body: {} })
+  })
+  it.each([['program', 'Not installed', /isn’t installed/], ['number', 'No number yet', /has no phone number/]] as const)('says when there is no %s, and offers no code', async (missing, note, text) => {
+    show({ signal: { status: 'off', missing, undelivered: 0 } })
+    await click(`Connect Signal ${note}`)
+    const dialog = within(screen.getByRole('dialog', { name: 'Signal' }))
+    expect(dialog.getByText(text)).toBeTruthy()
+    expect(dialog.getByRole('link', { name: /installation guide/i }).getAttribute('href')).toBe('/guide/index.html#signal')
+    expect(dialog.queryByRole('button', { name: 'Connect Signal' })).toBeNull()
+    calls.length = 0
+    await userEvent.click(dialog.getByRole('button', { name: 'Check again' }))
+    expect(calls).toEqual([{ method: 'POST', url: '/api/signal/check', body: undefined }])
+  })
+  it('looks again when the window opens, but not while connected', async () => {
+    show({ signal: { status: 'off', undelivered: 0 } })
+    await click('Connect Signal')
+    expect(calls).toEqual([{ method: 'POST', url: '/api/signal/check', body: undefined }])
+    cleanup()
+    calls.length = 0
+    show()
+    await click('Signal: connected')
+    expect(calls).toEqual([])
   })
   it('shows the number and the code', async () => {
     show({ signal: { status: 'pairing', account: '+1000', code: '123456', until: '2026-01-02T10:00:00.000Z', undelivered: 0 } })
@@ -49,7 +70,7 @@ describe('connecting', () => {
     await click('Connect Signal')
     expect(screen.getByText(/no longer valid/)).toBeTruthy()
     await click('+2')
-    expect(calls[0]!.body).toEqual({ account: '+2' })
+    expect(calls.at(-1)!.body).toEqual({ account: '+2' })
   })
 })
 

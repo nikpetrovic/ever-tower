@@ -237,6 +237,8 @@ export interface SignalState {
   code?: string
   until?: string
   problem?: string
+  /** What has to be set up before a phone can be connected: Signal CLI itself, or a number for it. */
+  missing?: 'program' | 'number'
   /** Messages that didn't reach the phone. */
   undelivered: number
 }
