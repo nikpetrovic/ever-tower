@@ -372,6 +372,21 @@ describe('with agents', () => {
     await flush()
     expect(send.mock.calls.map(([m]) => m.text)).toEqual(['Delete the branch', 'No, wait'])
   })
+  it.each<[string, () => Promise<unknown>]>([
+    ['disconnected', () => signal.disconnect()],
+    ['connected again', async () => { await signal.connect(); await from('123456') }],
+    ['stopped by a new safety number', async () => on.onMessage({ envelope: { sourceUuid: PHONE }, exception: { type: 'UntrustedIdentityException' } })],
+  ])('passes on nothing that still waited when Signal was %s', async (_, happens) => {
+    let done = () => {}
+    send.mockImplementationOnce(() => new Promise((ok) => { done = () => ok() }))
+    await from('One')
+    await from('Merge it')
+    await happens()
+    done()
+    await flush()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(signal.items()).toMatchObject([{ text: expect.stringMatching(/^Merge it[\s\S]*Not passed on/) }])
+  })
   it('says after a restart what it no longer passed on', async () => {
     send.mockImplementation(() => new Promise(() => {}))
     await from('One')

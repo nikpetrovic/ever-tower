@@ -56,7 +56,10 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   const emit = (event: TowerEvent) => listeners.forEach((fn) => fn(event))
   const iso = (time = now()) => new Date(time).toISOString()
 
+  /** Counts the connections with a phone. What came through an earlier one no longer counts as the user's word. */
+  let connection = 0
   const change = (next: Partial<Settings>) => {
+    if (next.phone !== undefined || next.changed) connection++
     settings = { ...settings, ...next }
     store.setSignalSettings(JSON.stringify(settings))
   }
@@ -195,6 +198,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   const passOn = async (chat: Conversation, text: string, sentAt: number, quoted: number | undefined): Promise<void> => {
     const key = `phone:${sentAt}`
     const { phone } = settings
+    const own = connection
     const refuse = (reason: string) => { setRow(key, 'received', `Not passed on. ${reason}`); tell(`Your message wasn’t passed on. ${reason}`, phone) }
     const members = store.people().filter((p) => chat.members.includes(p.id) && !p.former && !p.candidate)
     const isNamed = text.trimStart().startsWith('@')
@@ -211,8 +215,8 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     if (to.length === 0) return refuse('The agent you replied to is no longer in this conversation.')
     const before = to.map((p) => lastTo.get(p.id))
     let finish = () => {}
-    const own = new Promise<void>((done) => { finish = done })
-    to.forEach((p) => lastTo.set(p.id, own))
+    const turn = new Promise<void>((done) => { finish = done })
+    to.forEach((p) => lastTo.set(p.id, turn))
     await Promise.all(before)
     try {
       await deliver(to)
@@ -221,6 +225,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     }
 
     async function deliver(to: Person[]): Promise<void> {
+      if (own !== connection) return refuse('Signal was disconnected before its turn.')
       if (open()?.id !== chat.id) return refuse('Signal has left the conversation.')
       const receivers = to.map(receiverFor)
       const reached = receivers.filter((r) => typeof r !== 'string')
