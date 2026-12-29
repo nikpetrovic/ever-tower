@@ -1084,7 +1084,10 @@ test('connects the phone, and passes messages between it and the agents', async 
   await stopTower()
   await startTower()
   await page.goto(`http://localhost:${port}`)
+  // The window checks once by itself when it opens.
+  const checked = page.waitForResponse(/\/api\/signal\/check$/)
   await page.getByRole('button', { name: 'Connect Signal No number yet' }).click()
+  await checked
   const dialog = page.getByRole('dialog', { name: 'Signal' })
   await expect(dialog.getByRole('link', { name: 'installation guide' })).toBeVisible()
   await shot('signal-0-missing')
