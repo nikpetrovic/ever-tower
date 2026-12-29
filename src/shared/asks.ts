@@ -20,6 +20,10 @@ const LIST_MARK = /^\s*(?:\d+[.)]|[-*•])\s+/
 const QUESTION = /\?(?=$|[\s"'”’)\]*])/
 const REQUEST = /\bwaiting (?:for|on) you(?:r\b|\b)|\b(?:open|waiting) for you\b|\bplease (?:confirm|check|decide|choose|tell|answer|let)\b|\bneeds? your\b|\blet me know\b|\btell me (?:whether|which|what)\b/i
 const NOTHING = /\b(?:nothing|none|no longer|not|isn['’]t|aren['’]t|don['’]t|doesn['’]t)\b/i
+/** Asks only for the case that something goes wrong, so nothing waits for the user now. "If this looks good, let me know" does ask. */
+const ONLY_IF = /^\W*(?:if|in case)\b[^,]*\b(?:again|wrong|fails?|breaks?|broken|missing|problems?|errors?)\b[^,]*,/i
+/** Tells how agents work in general. */
+const IN_GENERAL = /\bagents (?:\w+ )?need your\b/i
 const withoutCode = (text: string) => text.replace(/`[^`]*`/g, ' ')
 
 const lastPart = (text: string) => text.replace(/```[\s\S]*?(?:```|$)/g, '').trim().split(/\n\s*\n/).slice(-LAST_BLOCKS).join('\n')
@@ -27,7 +31,7 @@ const lastPart = (text: string) => text.replace(/```[\s\S]*?(?:```|$)/g, '').tri
 function questionsIn(text: string): string[] {
   return text.split('\n').flatMap((line) => sentencesOf(line.replace(LIST_MARK, ''))).map((s) => s.trim()).filter((s) => {
     const words = withoutCode(s)
-    return QUESTION.test(words) || (REQUEST.test(words) && !NOTHING.test(words))
+    return QUESTION.test(words) || (REQUEST.test(words) && ![NOTHING, ONLY_IF, IN_GENERAL].some((r) => r.test(words)))
   })
 }
 
