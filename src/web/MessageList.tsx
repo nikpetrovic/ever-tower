@@ -91,9 +91,12 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
   }
 
   const rowOf = (id: string) => box.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)
+  /** The empty room below the messages, for the label that says who is working. */
+  const roomAtEnd = () => parseFloat(getComputedStyle(box.current!).paddingBottom) || 0
   const alignBottom = (id: string) => {
     const row = rowOf(id)
-    if (row) box.current!.scrollTop = Math.max(0, row.offsetTop + row.offsetHeight - box.current!.clientHeight)
+    if (!row) return
+    box.current!.scrollTop = Math.max(0, row.offsetTop + row.offsetHeight + roomAtEnd() - box.current!.clientHeight)
   }
   const countBelow = () => {
     const { clientHeight, scrollHeight } = box.current!
@@ -107,7 +110,7 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     inView.current = waitsFor ? items.filter((i) => visible.has(i.id) && waitsFor(i)).map((i) => i.id) : []
     holding.current = inView.current.filter((id) => mostly.has(id))
     unread.current = new Set([...unread.current].filter((id) => !mostly.has(id)))
-    setBelow(edge >= scrollHeight - NEAR_BOTTOM_PX ? null : rows.filter((r) => r.offsetTop >= edge).length)
+    setBelow(edge >= scrollHeight - roomAtEnd() - NEAR_BOTTOM_PX ? null : rows.filter((r) => r.offsetTop >= edge).length)
   }
   /** Where to go when the messages have changed: a message, the end, or nowhere. */
   const nextPlace = (added: string[], isFirst: boolean): Stop | null => {
@@ -143,7 +146,7 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
 
   const isAtEnd = () => {
     const { scrollTop, clientHeight, scrollHeight } = box.current!
-    return scrollTop + clientHeight >= scrollHeight - NEAR_BOTTOM_PX
+    return scrollTop + clientHeight >= scrollHeight - roomAtEnd() - NEAR_BOTTOM_PX
   }
   const remember = (key: string) => {
     const last = items.at(-1)
@@ -269,8 +272,9 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     const { scrollTop } = box.current!
     const movedUp = scrollTop < lastTop.current
     lastTop.current = scrollTop
-    if (movedUp) toEnd.current = false
-    else if (isAtEnd()) toEnd.current = true
+    // The list also moves up when it gets more room at its end. Then it is still there.
+    if (isAtEnd()) toEnd.current = true
+    else if (movedUp) toEnd.current = false
     if (waitsFor) countBelow()
     if (placeKey) remember(placeKey)
     if (isAtEnd()) {

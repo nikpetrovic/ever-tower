@@ -122,8 +122,14 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const showsPanel = hasPanel && toYou === 'open' && profileId === null
   const chatItems = useMemo(() => (chat ? selectItems(allItems, chat, filters) : []), [allItems, chat, filters])
   const toYouItems = useMemo(() => forYou.filter((i) => !i.outgoing), [forYou])
-  const onScreen = useMemo(() => (chat ? chatItems.filter((i) => !i.outgoing) : showsPanel ? toYouItems : []), [chat, chatItems, showsPanel, toYouItems])
+  const windows = useMemo(() => conversations.filter((c) => !candidates.some((p) => c.members.includes(p.id))), [conversations, candidates])
   const inChats = useMemo(() => allForYou.filter((i) => !i.outgoing), [allForYou])
+  const onScreen = useMemo(() => {
+    if (chat) return chatItems.filter((i) => !i.outgoing)
+    // Only what the windows show, so without the kinds that are turned off.
+    const inWindows = view === 'Windows' ? windows.filter(isChat).flatMap((c) => selectItems(items, c, filters)) : []
+    return [...(showsPanel ? toYouItems : []), ...inWindows.filter((i) => !i.outgoing)]
+  }, [chat, chatItems, showsPanel, toYouItems, view, windows, items, filters])
   const countUnread = useUnread(inChats, onScreen)
   const unread = Object.fromEntries(state.conversations.flatMap((c) => (c.id === EVERYTHING ? [[c.id, countUnread(toYouItems)]] : isChat(c) ? [[c.id, countUnread(inChats.filter((i) => i.chat === c.id))]] : [])))
 
@@ -190,7 +196,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           {chat && <ChatView key={chat.id} conversation={chat} members={[...people, ...candidates].filter(isMember)} items={chatItems} feed={allItems} draft={draft} onDraft={setDraft} typed={typed[chat.id]} onTyped={(t) => setTyped((all) => ({ ...all, [chat.id]: t }))} onDecided={reload} />}
           {view === 'List' && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
           {view === 'List' && <AtWork people={people.filter(isMember)} />}
-          {inWindows && <WindowsView conversations={conversations.filter((c) => !candidates.some((p) => c.members.includes(p.id)))} people={people} items={items} filters={filters} filterKey={filterKey} repos={repos} />}
+          {inWindows && <WindowsView conversations={windows} people={people} items={items} filters={filters} filterKey={filterKey} repos={repos} />}
           {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} conversationName={conversation.name} items={shown} people={people.filter(isMember)} missing={people.filter((p) => !isMember(p))} onShowEveryone={showEveryoneInLanes} repos={repos} />}
         </main>
         {dialog && <ConversationDialog people={people} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Item, PersonState } from '../../src/shared/types.ts'
@@ -150,5 +150,38 @@ describe('the number of new messages', () => {
     await open('Liaisons')
     view.rerender(tower([old, ...mine('Hi', 3)]))
     expect([badge('Everything'), badge('Nora and Sam')]).toEqual([null, null])
+  })
+  it('is cleared here when you read the message in another tab, and keeps what both have read', async () => {
+    const view = show(old)
+    await open('Liaisons')
+    view.rerender(tower([old, inChat, elsewhere]))
+    expect(badge('Everything')).toBe('2')
+    const mine = JSON.parse(localStorage.getItem('read')!)
+    const theirs = JSON.stringify({ ...mine, ids: { ...mine.ids, [inChat.id]: inChat.at } })
+    localStorage.setItem('read', theirs)
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'read', newValue: theirs })) })
+    expect([badge('Everything'), badge('Nora and Sam')]).toEqual(['1', null])
+    // Read elsewhere, but this tab hasn't heard of it yet: writing must not undo it.
+    const more = closing('news-worker', 'More.', { at: time(7) })
+    localStorage.setItem('read', JSON.stringify({ ...mine, ids: { ...mine.ids, [inChat.id]: inChat.at, [more.id]: more.at } }))
+    await open(/^Everything/)
+    expect(Object.keys(JSON.parse(localStorage.getItem('read')!).ids)).toEqual(expect.arrayContaining([inChat.id, elsewhere.id, more.id]))
+  })
+  it('is cleared when the conversation is shown in a window', async () => {
+    const view = show(old)
+    await userEvent.click(screen.getByRole('button', { name: /^To you/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Windows' }))
+    view.rerender(tower([old, inChat, elsewhere]))
+    await userEvent.click(screen.getByRole('button', { name: 'List' }))
+    expect([badge('Everything'), badge('Nora and Sam')]).toEqual(['1', null])
+  })
+  it('stays when the window leaves the message out', async () => {
+    const view = show(old)
+    await userEvent.click(screen.getByRole('button', { name: /^To you/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Closing replies' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Windows' }))
+    view.rerender(tower([old, inChat]))
+    await userEvent.click(screen.getByRole('button', { name: 'List' }))
+    expect(badge('Nora and Sam')).toBe('1')
   })
 })
