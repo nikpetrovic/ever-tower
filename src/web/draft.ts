@@ -8,6 +8,8 @@ export interface Draft {
   urgent: boolean
   /** In a chat: the members who get it, when a message is sent again to those who didn't. */
   only?: string[]
+  /** `only` comes from a suggested reply, and ends with it. */
+  onlyAsker?: true
   /** Chosen session per person, for people who have several. */
   sessions: Readonly<Record<string, string>>
   /** The sent message that is being rewritten, and what was in the text box before. */
@@ -31,16 +33,30 @@ export const hasContent = (draft: Draft): boolean => ownText(draft).trim() !== '
 /** Whether there is anything to cancel. */
 export const isStarted = (draft: Draft): boolean => draft.text !== '' || draft.answers !== null || draft.only !== undefined || draft.edits !== undefined
 
+/** A suggested reply is only for the one who asked. What comes after it is for everyone in the chat again. */
+const withoutAsker = ({ onlyAsker, ...draft }: Draft): Draft => (onlyAsker ? { ...draft, only: undefined } : draft)
+
+export function withText(draft: Draft, text: string): Draft {
+  const next = { ...draft, text }
+  return hasContent(next) ? next : withoutAsker(next)
+}
+
 /** The answer goes to the session that asked, when it is known. */
 export function withAnswer(draft: Draft, item: Item, session?: string): Draft {
   if (item.from.type !== 'person') return draft
   const quote = quoteOf(item)
   const { personId } = item.from
   const sessions = session ? { ...draft.sessions, [personId]: session } : draft.sessions
-  return { ...draft, text: quote + ownText(draft), answers: { itemId: item.id, personId, quote }, sessions }
+  return { ...withoutAsker(draft), text: quote + ownText(draft), answers: { itemId: item.id, personId, quote }, sessions }
 }
 
-export const withoutAnswer = (draft: Draft): Draft => ({ ...draft, text: ownText(draft), answers: null })
+/** Puts a suggested reply into the text box, as an answer to the message it is for. */
+export function withSuggestion(draft: Draft, item: Item, text: string, { session, tag, only }: { session: string | undefined; tag: string | null; /** In a chat with several members: the one who asks. */ only: string | null }): Draft {
+  const answer = withAnswer({ ...draft, text: tag ? `@${tag} ${text}` : text, answers: null }, item, session)
+  return only ? { ...answer, only: [only], onlyAsker: true } : answer
+}
+
+export const withoutAnswer = (draft: Draft): Draft => ({ ...withoutAsker(draft), text: ownText(draft), answers: null })
 
 /** Gives a message that wasn't sent back, in front of what is being written now. */
 export function withOldMessage(draft: Draft, { text, outgoing, to }: Item): Draft {

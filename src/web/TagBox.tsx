@@ -6,12 +6,12 @@ import type { TypedTag } from '../shared/tags.ts'
 import type { Person } from '../shared/types.ts'
 import { Face } from './people.tsx'
 
-interface Props { box: RefObject<HTMLTextAreaElement | null>; text: string; people: Person[]; onChange: (text: string) => void; onEnter: () => void; placeholder: string; /** Whether "@all" is offered. */ offersAll: boolean }
+interface Props { box: RefObject<HTMLTextAreaElement | null>; text: string; people: Person[]; onChange: (text: string) => void; onEnter: () => void; placeholder: string; /** Whether "@all" is offered. */ offersAll: boolean; /** Keys for a suggested reply, while there is one. */ suggestion?: { use: () => void; hide: () => void } | undefined }
 
 interface Offer { name: string; about: string; /** Missing for everyone. */ person?: Person }
 
 /** A text box that offers people after an "@". Enter chooses a person or sends; Shift+Enter starts a new line. */
-export function TagBox({ box, text, people, onChange, onEnter, placeholder, offersAll }: Props) {
+export function TagBox({ box, text, people, onChange, onEnter, placeholder, offersAll, suggestion }: Props) {
   const listId = useId()
   const [tag, setTag] = useState<TypedTag | null>(null)
   const [active, setActive] = useState(0)
@@ -49,6 +49,11 @@ export function TagBox({ box, text, people, onChange, onEnter, placeholder, offe
     const isComposing = e.nativeEvent.isComposing || e.keyCode === 229
     if (isComposing || (e.key === 'Enter' && e.shiftKey)) return
     if (matches.length === 0) {
+      const isPlain = !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+      if (suggestion && isPlain && (e.key === 'Tab' || e.key === 'Escape')) {
+        e.preventDefault()
+        return e.key === 'Tab' ? suggestion.use() : suggestion.hide()
+      }
       if (e.key !== 'Enter') return
       e.preventDefault()
       // A key held down after choosing a person must not send.

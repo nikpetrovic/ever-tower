@@ -24,7 +24,7 @@ const options = () => [...panel().queryByRole('listbox', { name: 'People' })?.qu
 const fetched = vi.fn<typeof fetch>()
 const body = (n = 0) => JSON.parse(String(fetched.mock.calls[n]![1]!.body))
 
-beforeEach(() => { localStorage.clear(); fetched.mockReset().mockImplementation(async () => new Response(null, { status: 202 })); vi.stubGlobal('fetch', fetched) })
+beforeEach(() => { localStorage.clear(); localStorage.setItem('suggestions', 'off'); fetched.mockReset().mockImplementation(async () => new Response(null, { status: 202 })); vi.stubGlobal('fetch', fetched) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('tagging', () => {

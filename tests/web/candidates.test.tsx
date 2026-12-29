@@ -23,7 +23,7 @@ const bodies = (method: string) => fetched.mock.calls.filter(([, r]) => r?.metho
 const openChat = async () => userEvent.click(within(screen.getByRole('region', { name: 'Candidates' })).getByRole('button', { name: /Clara R News/ }))
 
 beforeEach(() => {
-  localStorage.clear()
+  localStorage.clear(); localStorage.setItem('suggestions', 'off')
   fetched.mockReset().mockImplementation(async (url, r) => (url.startsWith('/api/candidates/roles') ? Response.json(roles) : url === '/api/candidates' ? Response.json(clara, { status: 201 }) : url.endsWith('/employ') ? Response.json({}) : new Response(null, { status: r?.method === 'POST' ? 202 : 204 })))
   vi.stubGlobal('fetch', fetched)
 })

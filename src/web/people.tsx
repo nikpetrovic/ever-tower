@@ -3,7 +3,7 @@ import { STATUS_TEXT } from '../shared/profile.ts'
 import type { Item, Party, Person, PersonState, Status } from '../shared/types.ts'
 import { useStatusChanges } from './useStatusChanges.ts'
 
-export interface Directory { /** Whom the user can write to. */ people: Person[]; /** Also those who are former, whose messages stay. */ everyone: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void }
+export interface Directory { /** Whom the user can write to. */ people: Person[]; /** Also those who are former, whose messages stay. */ everyone: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void; /** Whether replies are suggested. */ suggests?: boolean }
 export const DirectoryContext = createContext<Directory>({ people: [], everyone: [], states: [], yourPhoto: null, openPerson: () => {} })
 
 export function useParty(party: Party | null): { person: Person | undefined; name: string } {

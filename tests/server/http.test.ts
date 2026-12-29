@@ -11,11 +11,13 @@ import type { Courier } from '../../src/server/courier.ts'
 import { buildServer } from '../../src/server/http.ts'
 import { createOutbox } from '../../src/server/outbox.ts'
 import { openStore } from '../../src/server/store.ts'
+import type { Suggester } from '../../src/server/suggest.ts'
 import type { TowerEvent, TowerState } from '../../src/shared/types.ts'
 import { testConfig } from '../config.ts'
 import * as fx from '../fixtures.ts'
 
 let courier: ReturnType<typeof vi.fn<Courier>>
+let suggester: ReturnType<typeof vi.fn<Suggester>>
 let root: string, config: Config, app: ReturnType<typeof buildServer>, collector: ReturnType<typeof createCollector>
 const host = 'localhost:4317'
 const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, payload?: object | Buffer, headers = {}) =>
@@ -33,7 +35,8 @@ beforeEach(() => {
   collector = createCollector({ config, store, listAgents: async () => JSON.stringify([{ sessionId: 'nl', name: 'ever-news-liaison', pid: 1, status: 'idle' }]) })
   courier = vi.fn(async () => ({ ok: true, msgId: 'm1', exact: true }))
   const outbox = createOutbox({ store, courier, states: collector.states, onChange: collector.outgoingChanged })
-  app = buildServer({ config, store, collector, outbox })
+  suggester = vi.fn<Suggester>(async () => 'Use blue.')
+  app = buildServer({ config, store, collector, outbox, suggester })
 })
 afterEach(() => app.close())
 
@@ -61,6 +64,25 @@ describe('server', () => {
     expect((await call('DELETE', '/api/items/c%2F1/aside')).statusCode).toBe(204)
     expect((await state()).items).toMatchObject([{ forYou: 'open' }])
     expect((await call('PUT', '/api/items/unknown/aside')).statusCode).toBe(404)
+  })
+  it('suggests a reply only for a question that is open and can be answered here', async () => {
+    const dir = join(root, '.claude/projects', join(root, 'ever-news').replace(/[^a-zA-Z0-9]/g, '-'))
+    mkdirSync(dir)
+    const nw = { sessionId: 'nw', cwd: join(root, 'ever-news') }
+    writeFileSync(join(dir, 'nw.jsonl'), `${fx.closing('Which colour?', { ...nw, id: 'c1' })}\n`)
+    writeFileSync(join(dir, 'nx.jsonl'), `${fx.closing('Shall I merge it?', { ...nw, sessionId: 'nx', id: 'c2' })}\n`)
+    collector.tick()
+    await collector.refreshStates()
+    expect((await state()).items.map((i) => i.forYou)).toEqual(['open', 'open'])
+    expect((await call('POST', '/api/items/c1/suggestion')).json()).toEqual({ text: 'Use blue.' })
+    expect(suggester).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), 'claude')
+    // Only the console can approve this one.
+    expect((await call('POST', '/api/items/c2/suggestion')).json()).toEqual({ text: null })
+    expect((await call('PUT', '/api/items/c1/aside')).statusCode).toBe(204)
+    expect((await call('POST', '/api/items/c1/suggestion')).json()).toEqual({ text: null })
+    expect(suggester).toHaveBeenCalledTimes(1)
+    expect((await call('POST', '/api/items/unknown/suggestion')).statusCode).toBe(404)
+    expect((await call('POST', '/api/items/c1/suggestion', undefined, { origin: 'https://evil.example' })).statusCode).toBe(403)
   })
   describe('messages', () => {
     const id = '3f1c2a52-6b0e-4a5e-9f43-0d8c5a1b7e11'

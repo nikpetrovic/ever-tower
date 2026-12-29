@@ -16,7 +16,7 @@ const yes = () => panel().getByRole('button', { name: 'Yes' })
 let fetched: ReturnType<typeof vi.fn<(url: string, request: RequestInit) => Promise<Response>>>
 const sent = (n = 0) => JSON.parse(String(fetched.mock.calls[n]![1].body))
 beforeEach(() => {
-  localStorage.clear()
+  localStorage.clear(); localStorage.setItem('suggestions', 'off')
   fetched = vi.fn(async () => Response.json({}))
   vi.stubGlobal('fetch', fetched)
 })

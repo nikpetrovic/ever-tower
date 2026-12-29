@@ -35,7 +35,7 @@ function questionsIn(text: string): string[] {
 export const asksOf = (text: string): string[] => questionsIn(lastPart(text))
 
 /** The part of a message that can ask something: the end of a closing reply, or a whole note. */
-const askingPart = (item: Item): string => (item.kind === 'closing' ? lastPart(item.text) : item.text)
+export const askingPart = (item: Item): string => (item.kind === 'closing' ? lastPart(item.text) : item.text)
 
 /** What a message asks the user, word for word. */
 export const asksIn = (item: Item): string[] => questionsIn(askingPart(item))
