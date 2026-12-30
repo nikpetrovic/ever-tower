@@ -89,3 +89,13 @@ export function phoneCommand<T extends { name: string }>(text: string, people: T
   if (unclear.length > 0) return { type: 'unclear', names: unclear }
   return { type: 'talk', to: [...new Set(found.flatMap((f) => f.person ?? []))] }
 }
+
+/** Agents begin the part of an answer that goes to the phone with this. */
+export const FOR_PHONE = 'FOR MY PHONE:'
+const SUMMARY = new RegExp(`^[*_# ]*${FOR_PHONE}[*_]*`, 'gm')
+
+/** The part of an agent's answer that it wrote for the phone. Examples in code don't count. */
+export function summaryIn(text: string): string | null {
+  const last = [...text.replace(/```[\s\S]*?```/g, (code) => ' '.repeat(code.length)).matchAll(SUMMARY)].at(-1)
+  return (last && text.slice(last.index + last[0].length).trim()) || null
+}

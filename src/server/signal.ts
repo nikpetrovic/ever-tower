@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { isChat } from '../shared/chat.ts'
 import { withoutSecrets } from '../shared/mask.ts'
-import { addressedAt, hasSignal, inParts, isFromPhone, isOnlySignal, phoneCommand, phoneMessageId, SIGNAL, SIGNAL_NAME, signalItemId } from '../shared/signal.ts'
+import { addressedAt, hasSignal, inParts, isFromPhone, isOnlySignal, phoneCommand, phoneMessageId, SIGNAL, SIGNAL_NAME, signalItemId, summaryIn } from '../shared/signal.ts'
 import type { PhoneCommand } from '../shared/signal.ts'
 import type { Conversation, Item, Person, PersonState, SignalState, TowerEvent } from '../shared/types.ts'
 import { HOLD } from './outbox.ts'
@@ -21,6 +21,8 @@ const QUICK_ANSWER_MS = 60_000
 const LONGEST_TEXT = 10_000
 const FIRST_RETRY_MS = 5000
 const LONGEST_RETRY_MS = 5 * 60_000
+/** Rows about an answer that the phone doesn't get as a whole. */
+const ANSWERED = 'answered:'
 const LONG_TEXT = 'text/x-signal-plain'
 const CHOOSE = 'Write “Talk to” and a name here, or choose Signal in a new conversation in EverTower.'
 const list = new Intl.ListFormat('en')
@@ -192,12 +194,15 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     const announced = among.filter((i) => i.at > since && announce(i, chat, nameOf))
     if (added.length + announced.length > 0) void pump()
   }
-  /** An answer in the session itself stays there, so the phone only hears that there is one. */
-  const announce = ({ id, from, to, at, typedAt, tool }: Item, { members }: Conversation, nameOf: (id: string) => string): boolean => {
+  /** An answer in the session itself stays there. The phone gets the part that the agent wrote for it, or hears that there is an answer. */
+  const announce = ({ id, from, to, at, text, typedAt, tool }: Item, { id: chat, members }: Conversation, nameOf: (id: string) => string): boolean => {
     if (typedAt === undefined || from.type !== 'person' || to?.type !== 'you' || !members.includes(from.personId)) return false
     const time = Date.parse(at)
-    if (time - Date.parse(typedAt) < QUICK_ANSWER_MS || now() - time > TOO_LATE_MS) return false
-    return add({ key: `answered:${id}`, kind: 'notice', chat: '', text: `EverTower: ${nameOf(from.personId)} has answered you in the session. Read it in ${tool ? '' : 'the Claude app or in '}EverTower.`, state: 'waiting' })
+    const summary = summaryIn(text)
+    if ((!summary && time - Date.parse(typedAt) < QUICK_ANSWER_MS) || now() - time > TOO_LATE_MS) return false
+    const name = nameOf(from.personId)
+    const note = `EverTower: ${name} has answered you in the session. Read it in ${tool ? '' : 'the Claude app or in '}EverTower.`
+    return add({ key: `${ANSWERED}${id}`, kind: 'copy', chat, item: id, text: summary ? `${name}: ${plainText(summary)}` : note, state: 'waiting' })
   }
 
   /** The session of a member that gets a message: where the work is, or the one that is woken. */
@@ -252,7 +257,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
       const problems = receivers.filter((r) => typeof r === 'string')
       if (reached.length === 0) return refuse(problems.join(' '))
       const id = phoneMessageId(sentAt)
-      const isAnswer = item?.forYou === 'open' && reached.some((r) => r.personId === asker)
+      const isAnswer = item?.forYou === 'open' && !about?.key.startsWith(ANSWERED) && reached.some((r) => r.personId === asker)
       try {
         const sending = send({ id, to: reached, text, urgent: false, answers: isAnswer ? item.id : null, chat: chat.id })
         setRow(key, 'passed')

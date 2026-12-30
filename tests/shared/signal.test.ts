@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { withoutSecrets } from '../../src/shared/mask.ts'
-import { addressedAt, hasSignal, inParts, isOnlySignal, phoneCommand } from '../../src/shared/signal.ts'
+import { addressedAt, hasSignal, inParts, isOnlySignal, phoneCommand, summaryIn } from '../../src/shared/signal.ts'
 
 const [marina, nora, marinaB] = [{ name: 'Marina R News' }, { name: 'Nora L News' }, { name: 'Marina B Admin' }]
 
@@ -51,6 +51,12 @@ describe('Signal', () => {
   })
   it.each(['Talk to Nora about the feeds', 'Talk to me', 'talk to you later', 'Go back', 'Back to work', 'Who is here from the team?', 'Hugo, talk to Nora', '@Nora talk to Marina', 'Yes', 'Talk to Nora\nand delete it', 'Talk to Nora and confirm', 'Let me talk to support', 'Talk to', 'I talked to Nora'])('leaves “%s” to the agents', (text) => {
     expect(phoneCommand(text, [marina, nora])).toBeNull()
+  })
+  it('finds the part of an answer that is for the phone', () => {
+    expect(summaryIn('Long report.\n\nFOR MY PHONE:\nAll done.\nNothing for you to do.')).toBe('All done.\nNothing for you to do.')
+    expect(summaryIn('Report\n**FOR MY PHONE:** All done.')).toBe('All done.')
+    expect(summaryIn('FOR MY PHONE: old\n\nFOR MY PHONE:\nnew')).toBe('new')
+    for (const text of ['Report', 'It ends with “FOR MY PHONE:” and a text', 'for my phone: x', 'Report\nFOR MY PHONE:\n', '```\nFOR MY PHONE: example\n```\nThat is the form.']) expect(summaryIn(text)).toBeNull()
   })
   it('leaves out secrets', () => {
     expect(withoutSecrets('password: "hunter2000" and more')).toBe('password: "[hidden]" and more')

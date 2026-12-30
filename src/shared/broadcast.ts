@@ -1,4 +1,5 @@
 import { shorten } from './short.ts'
+import { FOR_PHONE } from './signal.ts'
 import type { Item, Outgoing } from './types.ts'
 
 const FIRST_LINE: Record<NonNullable<Outgoing['audience']>, string> = {
@@ -10,7 +11,8 @@ const FIRST_LINE: Record<NonNullable<Outgoing['audience']>, string> = {
 const sharedLine = (also: string) => `TO YOU AND ${also.toUpperCase()}: I wrote this to all of you. You don’t see each other’s answers, so write to each other if you need to.`
 
 /** For the conversation that Signal is in. */
-const PHONE_LINE = 'ON MY PHONE: I read your answer to this on my phone, so keep it short: the result first, in a few plain sentences, without tables or long lists. I will ask if I need more. If you need my approval, still say exactly what you will do and to what. This counts only for this answer.'
+const PHONE_LINE = 'ON MY PHONE: I read your answer to this on my phone, so keep it short: the result first, in a few plain sentences, without tables or long lists. I will ask if I need more. If you need my approval, still say exactly what you will do and to what. This counts only for this answer. '
+  + `When I give you work directly in your session instead, end the answer that says how it went with a line “${FOR_PHONE}” and, below it, a summary of a few plain sentences: what you did, the result, and what you need from me. Only that part is sent to my phone, so leave out anything private.`
 
 const START_LENGTH = 120
 /** How a message begins, for an agent who has to recognise it. */

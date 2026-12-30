@@ -487,6 +487,15 @@ describe('with agents', () => {
       expect(sent).toHaveLength(1)
       expect(signal.items()).toEqual([])
     })
+    it('comes with the summary that the agent wrote for the phone, and nothing else', async () => {
+      await arrives(typed('a', { text: 'Private details.\n\nFOR MY PHONE:\n**Done.** password: "hunter2000"' }, 0.1))
+      expect(texts()).toEqual([`${nameOf('news-worker')}: Done. password: "[hidden]"`])
+    })
+    it('can be replied to, but that doesn’t answer a question in the session', async () => {
+      await arrives(typed('a', { forYou: 'open', text: 'Shall I delete it?\n\nFOR MY PHONE:\nI have a question.' }))
+      await from('Which one?', { quote: { id: stamp } })
+      expect(send.mock.lastCall![0]).toMatchObject({ to: [{ personId: 'news-worker' }], text: 'Which one?', answers: null, chat: 'c1' })
+    })
     it('names the Claude app only for Claude Code', async () => {
       await arrives(typed('a', { tool: 'pi' }))
       expect(texts()[0]).toMatch(/in the session\. Read it in EverTower\.$/)

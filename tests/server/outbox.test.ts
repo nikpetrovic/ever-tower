@@ -51,6 +51,7 @@ describe('outbox', () => {
     await outbox.send(message({ id: 'c' }))
     await outbox.send(message({ id: 'd', chat: 'chat-1', urgent: true }))
     expect(courier.mock.calls.map(([, text]) => text.includes('ON MY PHONE'))).toEqual([true, false, false, true])
+    expect(courier.mock.calls[0]![1]).toContain('“FOR MY PHONE:”')
     // Kept, because the agent's copy is recognised by its exact text.
     expect(rows().map((r) => sentText(r))).toEqual(courier.mock.calls.map(([, text]) => text))
   })
