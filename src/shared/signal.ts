@@ -90,6 +90,43 @@ export function phoneCommand<T extends { name: string }>(text: string, people: T
   return { type: 'talk', to: [...new Set(found.flatMap((f) => f.person ?? []))] }
 }
 
+const GREETING = /^(?:(?:hey|hi|hello|hallo|ok|okay|good (?:morning|afternoon|evening))[\s,]+)/i
+const JOINED = /^\s*(?:&|\band\b)\s*/i
+
+export type Greeted<T> = { to: T[] } | { unclear: string }
+
+/** Whom a message speaks to directly: “Hey Max”, “Hi Max, how is it going?” or “Max, how is it going?”. Names later in the text are only mentioned. */
+export function greetedAt<T extends { name: string }>(text: string, people: T[]): Greeted<T> | null {
+  const greeting = GREETING.exec(text.trimStart())?.[0] ?? ''
+  const start = text.trimStart().slice(greeting.length)
+  if (greeting === '' && start.startsWith('@')) return null
+  const nameAt = (rest: string): { name: string; fitting: T[]; rest: string } | null => {
+    const words = rest.replace(/^@/, '')
+    const starts = (name: string) => words.toLowerCase().startsWith(name.toLowerCase()) && /^(?:$|\s|[,:;.!?]+(?:\s|$))/.test(words.slice(name.length))
+    const whole = people.filter((p) => starts(p.name)).toSorted((a, b) => b.name.length - a.name.length)[0]
+    const fitting = whole ? [whole] : people.filter((p) => starts(p.name.split(' ')[0]!))
+    if (fitting.length === 0) return null
+    const name = words.slice(0, (whole ? whole.name : fitting[0]!.name.split(' ')[0]!).length)
+    return { name, fitting, rest: words.slice(name.length) }
+  }
+  const isEnd = (rest: string) => /^\s*(?:$|[,:;.!?])/.test(rest)
+  const first = nameAt(start)
+  if (!first) return null
+  const found = [first]
+  for (let last = first; JOINED.test(last.rest);) {
+    const next = nameAt(last.rest.replace(JOINED, ''))
+    if (!next) break
+    found.push(next)
+    last = next
+  }
+  // “Hey Max and Nora said yes” speaks to Max.
+  const spoken = found.length > 1 && isEnd(found.at(-1)!.rest) ? found : [first]
+  // Without a greeting, “Max is wrong” is about Max.
+  if (greeting === '' && !isEnd(spoken.at(-1)!.rest)) return null
+  const unclear = spoken.find((s) => s.fitting.length > 1)
+  return unclear ? { unclear: unclear.name } : { to: [...new Set(spoken.map((s) => s.fitting[0]!))] }
+}
+
 /** Agents begin the part of an answer that goes to the phone with this. */
 export const FOR_PHONE = 'FOR MY PHONE:'
 const SUMMARY = new RegExp(`^[*_# ]*${FOR_PHONE}[*_]*`, 'gm')
