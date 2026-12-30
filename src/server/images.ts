@@ -4,4 +4,3 @@ export const IMAGES = {
   'image/jpeg': { extension: 'jpg', matches: (b: Buffer) => b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) },
   'image/webp': { extension: 'webp', matches: (b: Buffer) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
 }
-export const extensionOf = (body: Buffer): string | null => Object.values(IMAGES).find((i) => i.matches(body))?.extension ?? null
