@@ -1,6 +1,7 @@
 import type { RoleAccess } from './roles.ts'
 import type { ChangedLine } from './diff.ts'
 import type { OtherTool, Tool } from './tools.ts'
+import type { Task } from './tasks.ts'
 import type { Step, Workflow } from './workflows.ts'
 /** "waiting" needs the user in its console. "standby" has stopped until someone writes to it, as a liaison does between messages. */
 export type Status = 'working' | 'waiting' | 'standby' | 'idle' | 'offline'
@@ -26,6 +27,8 @@ export interface Person {
   assignment?: Assignment & { /** Last change */ at: string }
   /** Not employed yet: the user is still getting to know them. */
   candidate?: true
+  /** Only for a coordinator: the projects they talk about. */
+  covers?: string[]
   /** Only for a candidate: whose work they take over when they are employed. */
   succeeds?: string
 }
@@ -295,7 +298,11 @@ export interface StepState extends Step {
 export interface HelperRole { name: string; obstacle: Obstacle | null; /** Its instructions as they are now, and what stands for them. */ print: string | null; text: string | null }
 export interface WorkflowState extends Omit<Workflow, 'steps'> { steps: StepState[] }
 
+export interface QueueState { tasks: Task[]; /** Why the next task of a project has to wait. */ holdUps: Record<string, string> }
+
 export interface TowerState {
+  /** Missing in tests that don't need it. */
+  queue?: QueueState
   /** Missing in tests that don't need them. */
   workflows?: WorkflowState[]
   /** Missing in tests that don't need it. */
@@ -324,6 +331,7 @@ export interface TowerState {
 
 export type TowerEvent =
   | { type: 'items'; items: Item[]; removed: string[] }
+  | { type: 'queue'; queue: QueueState }
   | { type: 'states'; states: PersonState[] }
   | { type: 'running'; running: RunningAgent[] }
   | { type: 'warnings'; warnings: string[] }

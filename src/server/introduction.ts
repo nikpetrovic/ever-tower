@@ -10,13 +10,13 @@ const assignmentOf = ({ assignment }: Person): string | undefined => {
 }
 
 /** For the conversation before someone is employed. */
-const candidateIntroduction = ({ name, role, repo, character, succeeds }: Person, people: Person[], place: string | undefined): string => {
+const candidateIntroduction = ({ name, role, repo, character, succeeds, covers }: Person, people: Person[], place: string | undefined): string => {
   const before = people.find((p) => p.id === succeeds)
   return [
     before && `You may take over from ${before.name}, who can’t come back. You are someone else, and don’t know what they did or said.${before.assignment?.text ? ` Their assignment was:\n${before.assignment.text}\n(End of their assignment)` : ''}`,
     place,
     'About this conversation. EverTower adds this now and then:',
-    `You are ${name}, a candidate for the role of ${role} in ${repo}.${character ? ` Your character: ${character}` : ''}`,
+    `You are ${name}, a candidate for the role of ${role} ${covers ? `for ${covers.join(', ')}` : `in ${repo}`}.${character ? ` Your character: ${character}` : ''}`,
     'We are getting to know each other before you are employed. Find out what I need: the goal, the limits, what isn’t part of it, and the result I expect. Ask a few short questions at a time, and say so when something in my idea won’t work.',
     'You may read the project to ask better questions. Don’t start the work itself yet, and don’t write to other agents. For now you can only read files; you get the other tools of your role when I employ you.',
     'When I ask you to write down what we agreed, use the form I give you, in plain words and without anything we haven’t settled.',
@@ -24,7 +24,7 @@ const candidateIntroduction = ({ name, role, repo, character, succeeds }: Person
 }
 
 /** For someone whose session doesn't run in their project, such as an auditor from earlier. */
-const placeOf = ({ repo }: Person, folder: string | undefined) => folder && `Your project, ${repo}, is in the folder ${folder}. Work only for it, and look only there, apart from the instructions of your role.`
+const placeOf = ({ repo, covers }: Person, folder: string | undefined) => folder && (covers ? `Your projects, and their folders:\n${folder}\nRead only there.` : `Your project, ${repo}, is in the folder ${folder}. Work only for it, and look only there, apart from the instructions of your role.`)
 
 /** What EverTower tells an agent about itself and the others, below a message from the user. */
 export function introductionFor(person: Person, people: Person[], /** Of their project, when their session runs elsewhere. */ folder?: string, /** Where the reports about their project belong. */ reports?: string, /** How work is done in their project, when they lead it. */ workflow?: string): string {
@@ -32,7 +32,7 @@ export function introductionFor(person: Person, people: Person[], /** Of their p
   const others = people.filter((p) => p.id !== person.id && !p.former && !p.candidate).map((p) => `${p.name} (${p.role} in ${p.repo}${p.assignment?.topic ? `, ${p.assignment.topic}` : ''})`)
   return [
     'About you and the team. EverTower adds this now and then, so that you know who is who:',
-    `You are ${person.name}, ${person.role} in ${person.repo}.${person.character ? ` Your character: ${person.character}` : ''}`,
+    `You are ${person.name}, ${person.role} ${person.covers ? `for ${person.covers.join(', ')}` : `in ${person.repo}`}.${person.character ? ` Your character: ${person.character}` : ''}`,
     placeOf(person, folder),
     reports && isAuditor(person.role) && `The folder for your reports is ${reports}. It is outside the project, and the only place where you write.`,
     assignmentOf(person),

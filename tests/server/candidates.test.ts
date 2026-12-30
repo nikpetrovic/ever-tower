@@ -482,3 +482,33 @@ describe('a successor', () => {
     expect((await meet({ succeeds: old })).statusCode).toBe(201)
   })
 })
+
+describe('a coordinator', () => {
+  const CORA = { role: 'coordinator', name: 'Cora', photo: '/faces/emma.jpg', project: '' }
+  beforeEach(() => writeFileSync(join(root, '.claude/agents/tower-coordinator.md'), fx.agentFile('tower-coordinator', 'tools: Read, Grep, Glob\n')))
+  it('works outside all projects, reads the chosen ones, and keeps that when employed', async () => {
+    const response = await meet({ ...CORA, covers: ['ever-news', 'ever-admin'] })
+    expect(response.statusCode, response.body).toBe(201)
+    const cora = response.json<Person>()
+    await look()
+    const home = join(root, 'data/coordinator')
+    const folders = ['--add-dir', news(), join(root, 'ever-admin')]
+    expect(start.mock.calls[0]).toEqual([expect.arrayContaining(folders), home])
+    const s = await state()
+    expect(s.people.find((p) => p.id === cora.id)).toMatchObject({ covers: ['ever-news', 'ever-admin'] })
+    expect(s.projects).not.toContain('coordination')
+    append(sessionOf(cora.id), fx.agentSetting('tower-coordinator', sessionOf(cora.id)), fx.closing('Agreed.', { sessionId: sessionOf(cora.id), cwd: home, id: 'c1' }))
+    await look()
+    const employed = await employ(cora.id)
+    expect(employed.statusCode, employed.body).toBe(200)
+    expect(start.mock.calls.at(-1)).toEqual([expect.arrayContaining(['--resume', ...folders]), home])
+    await vi.waitFor(() => expect(courier).toHaveBeenCalled())
+    expect(courier.mock.calls.at(-1)![1]).toContain(`ever-news: ${news()}`)
+    expect(courier.mock.calls.at(-1)![1]).toContain('the tasks as they are now')
+  })
+  it('needs at least one project that exists', async () => {
+    expect((await meet(CORA)).statusCode).toBe(400)
+    expect((await meet({ ...CORA, covers: ['nowhere'] })).statusCode).toBe(404)
+    expect(start).not.toHaveBeenCalled()
+  })
+})

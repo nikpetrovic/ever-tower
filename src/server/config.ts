@@ -115,6 +115,10 @@ export function piPersonFor(config: Config, sessionId: string, cwd: string | nul
   return (people.find((p) => p.sessions?.includes(sessionId)) ?? people.find((p) => !p.sessions && p.path === cwd))?.person ?? null
 }
 
+/** Where the coordinator's sessions run: outside all projects, so that it takes no project's side. */
+export const COORDINATION = 'coordination'
+export const coordinationDir = ({ dataDir }: Pick<Config, 'dataDir'>): string => join(resolve(dataDir), 'coordinator')
+
 const WORKTREES = `.claude${sep}worktrees${sep}`
 
 /** The innermost project counts. */
@@ -130,4 +134,4 @@ export function projectOf(config: Config, sessionId: string, cwd: string | null)
 }
 /** Every project that can have a workflow. */
 export const projectsOf = (config: Config): string[] =>
-  [...new Set([...config.repos.map((r) => r.name), ...config.people.filter((p) => isCurrent(p) && !p.candidate && p.role === 'worker').map((p) => p.repo)])]
+  [...new Set([...config.repos.filter((r) => r.path !== coordinationDir(config)).map((r) => r.name), ...config.people.filter((p) => isCurrent(p) && !p.candidate && p.role === 'worker').map((p) => p.repo)])]

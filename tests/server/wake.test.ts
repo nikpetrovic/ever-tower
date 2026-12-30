@@ -21,6 +21,11 @@ describe('waking', () => {
     expect(await wake({ sessionId: SLEEPER, cwd })).toEqual({ ok: true, name: 'Fix login' })
     expect(run.mock.calls).toEqual([[['respawn', 'ab12cd34'], cwd]])
   })
+  it('names the other folders again, because Claude Code forgets them', async () => {
+    const { run, wake } = setup([[], [open]])
+    await wake({ sessionId: SLEEPER, cwd, addDirs: ['/x/shop', '/x/news'] })
+    expect(run.mock.calls).toEqual([[['--add-dir', '/x/shop', '/x/news', '--bg', '--resume', SLEEPER], cwd]])
+  })
   it('continues a session that was closed in a terminal in the background', async () => {
     const { run, wake } = setup([[], [{ ...open, name: 'New name' }]])
     expect(await wake({ sessionId: SLEEPER, cwd })).toEqual({ ok: true, name: 'New name' })

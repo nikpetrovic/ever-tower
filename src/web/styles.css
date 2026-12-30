@@ -633,7 +633,21 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .profile-helpers li { display: flex; align-items: center; gap: 10px; }
 .profile-helpers .option-icon { flex: none; width: 28px; height: 28px; }
 .profile-helpers li span::first-letter { text-transform: uppercase; }
-.flow-projects .entry[aria-pressed="true"] { background: var(--chosen); font-weight: 600; }
+.flow-projects .entry[aria-pressed="true"] { background: var(--chosen); }
 .flow-editor .actions { position: sticky; bottom: -28px; margin-inline: -24px; padding: 12px 24px; border-top: 1px solid var(--line); background: #fff; }
 .flow-fields details pre { max-height: 260px; margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: #fff; overflow: auto; white-space: pre-wrap; font-size: 13px; }
 .flow-fields .obstacle .button { margin-top: 8px; background: #fff; }
+.task-group { margin-top: 22px; }
+.task-group > ul { display: grid; gap: 12px; margin: 10px 0 0; padding: 0; list-style: none; }
+.task { padding: 12px 16px; border: 1px solid var(--strong-line); border-radius: 10px; background: #fff; }
+.task.needsYou { border-color: #e07b00; background: #fdf3e3; }
+.task summary { cursor: pointer; }
+.task h4 { margin: 12px 0 2px; font-size: 14px; }
+.task-text { margin: 0; max-width: 80ch; white-space: pre-wrap; }
+.task .flow-row { margin-top: 12px; }
+.task-editor { display: grid; gap: 6px; }
+.task-editor .actions { margin-top: 16px; }
+.covers { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+.task .primary { padding: 7px 14px; border-radius: 6px; background: var(--ink); color: #fff; font-weight: 600; }
+.task .primary:disabled { opacity: .4; cursor: default; }
+.task-editor input { width: 100%; padding: 8px 10px; border: 1px solid var(--strong-line); border-radius: 6px; font: inherit; }

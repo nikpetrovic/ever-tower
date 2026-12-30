@@ -1,0 +1,81 @@
+import { randomUUID } from 'node:crypto'
+import type { FastifyInstance, FastifyReply } from 'fastify'
+import { z } from 'zod'
+import type { Task } from '../shared/tasks.ts'
+import { projectsOf } from './config.ts'
+import type { Queue } from './queue.ts'
+import type { Store } from './store.ts'
+
+const text = z.string().trim().max(10_000, 'The text is too long')
+const content = z.object({
+  repo: z.string(),
+  title: z.string().trim().min(1, 'Please enter a title').max(120, 'The title is too long'),
+  goal: text.min(1, 'Please say what should be reached'),
+  notIncluded: text, doneWhen: text,
+  workflow: z.string().nullable(),
+})
+/** What the page showed, so that nobody approves something else. */
+const action = z.object({ do: z.enum(['queue', 'draft', 'next', 'done', 'again']), seen: content.omit({ workflow: true }).optional() })
+const CHANGED = 'This task has changed in the meantime. Look at it again.'
+const refuse = (reply: FastifyReply, status: number, message: string) => reply.code(status).send({ message })
+
+/** The user's own buttons. Agents have no way in here: they only write drafts in their replies. */
+export function addQueue(app: FastifyInstance, { store, queue, changed }: { store: Store; queue: Queue; changed: () => void }): void {
+  const find = (id: string) => store.tasks().find((t) => t.id === id)
+  const problemWith = ({ repo, workflow }: Pick<Task, 'repo' | 'workflow'>): string | null => {
+    if (!projectsOf(store.config()).includes(repo)) return `EverTower knows no project called “${repo}”. Choose one.`
+    return workflow !== null && !store.workflows().some((w) => w.repo === repo && w.name === workflow) ? 'This workflow no longer exists in the project' : null
+  }
+  const finish = (reply: FastifyReply, isSaved: boolean) => {
+    if (!isSaved) return refuse(reply, 409, CHANGED)
+    changed()
+    queue.look()
+    return reply.code(204).send()
+  }
+
+  app.post('/api/tasks', (request, reply) => {
+    const next = content.parse(request.body)
+    const problem = problemWith(next)
+    if (problem) return refuse(reply, 400, problem)
+    const task: Task = { ...next, id: randomUUID(), status: 'draft', position: queue.lastPlace(next.repo) + 1, at: new Date().toISOString(), author: null, startedAt: null, endedAt: null, report: null }
+    store.addTask(task)
+    changed()
+    return reply.code(201).send(task)
+  })
+  app.put<{ Params: { id: string } }>('/api/tasks/:id', (request, reply) => {
+    const task = find(request.params.id)
+    if (!task) return refuse(reply, 404, 'This task no longer exists')
+    if (task.status !== 'draft' && task.status !== 'waiting') return refuse(reply, 409, 'The worker already has this task. Write to the worker instead.')
+    const next = content.parse(request.body)
+    const problem = problemWith(next)
+    if (problem) return refuse(reply, 400, problem)
+    return finish(reply, store.updateTask({ ...task, ...next, ...(next.repo !== task.repo && { position: queue.lastPlace(next.repo) + 1 }) }, task.status))
+  })
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/actions', (request, reply) => {
+    const task = find(request.params.id)
+    if (!task) return refuse(reply, 404, 'This task no longer exists')
+    const { do: what, seen } = action.parse(request.body)
+    const last = queue.lastPlace(task.repo) + 1
+    if (what === 'queue' && task.status === 'draft') {
+      const problem = problemWith(task)
+      if (problem) return refuse(reply, 400, problem)
+      if (!seen || (['repo', 'title', 'goal', 'notIncluded', 'doneWhen'] as const).some((k) => seen[k] !== task[k])) return refuse(reply, 409, CHANGED)
+      return finish(reply, store.updateTask({ ...task, status: 'waiting', position: last }, 'draft'))
+    }
+    if (what === 'draft' && task.status === 'waiting') return finish(reply, store.updateTask({ ...task, status: 'draft' }, 'waiting'))
+    if (what === 'next' && task.status === 'waiting') {
+      const first = Math.min(...store.tasks().filter((t) => t.repo === task.repo && t.status === 'waiting').map((t) => t.position))
+      return finish(reply, store.updateTask({ ...task, position: first - 1 }, 'waiting'))
+    }
+    // The worker may have forgotten to say so, or the task has become pointless.
+    if (what === 'done' && (task.status === 'working' || task.status === 'needsYou')) return finish(reply, store.updateTask({ ...task, status: 'done', endedAt: new Date().toISOString() }, task.status))
+    if (what === 'again' && (task.status === 'needsYou' || task.status === 'done')) return finish(reply, store.updateTask({ ...task, status: 'draft', position: last, startedAt: null, endedAt: null, report: null }, task.status))
+    return refuse(reply, 409, CHANGED)
+  })
+  app.delete<{ Params: { id: string } }>('/api/tasks/:id', (request, reply) => {
+    const task = find(request.params.id)
+    if (task && !store.deleteTask(task.id)) return refuse(reply, 409, 'The worker has this task at the moment. Mark it as done first.')
+    changed()
+    return reply.code(204).send()
+  })
+}

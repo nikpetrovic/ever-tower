@@ -764,7 +764,7 @@ test('defines a role once and keeps it', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Delete editor' }).click()
   await expect(dialog).toContainText('No role matches')
   await dialog.getByRole('searchbox').fill('')
-  await expect(dialog.locator('.role-card')).toHaveCount(11)
+  await expect(dialog.locator('.role-card')).toHaveCount(12)
   if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await page.screenshot({ path: join(process.env.SHOTS, 'roles-narrow.png') }) }
 })
 
@@ -787,6 +787,31 @@ test('sets up a workflow for one project, and keeps it', async ({ page }) => {
   if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await page.screenshot({ path: join(process.env.SHOTS, 'flow-narrow.png') }) }
   await dialog.getByRole('button', { name: 'Delete' }).click()
   await expect(dialog).toContainText('has no workflow')
+})
+
+test('writes a task, and gives it to a worker only after a click', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: 'Tasks' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Tasks' })
+  await dialog.getByRole('navigation').getByRole('button', { name: 'ever-news' }).click()
+  await dialog.getByRole('button', { name: 'New task' }).click()
+  await dialog.getByLabel('Title').fill('Export all orders')
+  await dialog.getByLabel('What should be reached').fill('A button downloads all orders as one CSV file.')
+  await shot('task-edit')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByRole('region', { name: 'Drafts' })).toContainText('Export all orders')
+  await shot('task-draft')
+  await dialog.getByRole('button', { name: 'Put into the queue' }).click()
+  const queue = dialog.getByRole('region', { name: 'In the queue' })
+  await expect(queue).toContainText('Waiting:')
+  await shot('task-queue')
+  await page.reload()
+  await page.getByRole('button', { name: 'Tasks' }).click()
+  await expect(queue).toContainText('Export all orders')
+  if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await shot('task-narrow') }
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog).toContainText('No tasks yet')
 })
 
 test('writes to everyone at once, as one message', async ({ page }) => {

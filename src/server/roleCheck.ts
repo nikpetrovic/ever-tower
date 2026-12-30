@@ -190,5 +190,5 @@ export const freshCommand = (tool: Tool, path: string, agent?: string, /** Anoth
   inFolder(path, tool === 'pi' ? tool : tool === 'copilot' ? [tool, ...(agent ? ['--agent', agentArgument(agent)] : [])].join(' ') : ['claude', ...(addDir ? ['--add-dir', quote(addDir)] : []), ...(agent ? ['--agent', agentArgument(agent)] : [])].join(' '))
 
 /** Continues a session with everything it remembers. */
-export const restartCommand = (tool: Tool, sessionId: string, path: string): string | null =>
-  (SESSION_ID.test(sessionId) ? inFolder(path, resumeCommand(tool, sessionId)) : null)
+export const restartCommand = (tool: Tool, sessionId: string, path: string, /** Claude Code forgets them when a session is resumed. */ addDirs: string[] = []): string | null =>
+  (SESSION_ID.test(sessionId) ? inFolder(path, `${resumeCommand(tool, sessionId)}${tool === 'claude' && addDirs.length > 0 ? ` --add-dir ${addDirs.map(quote).join(' ')}` : ''}`) : null)

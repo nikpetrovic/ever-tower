@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import type { PersonState } from '../shared/types.ts'
 import type { Courier, SendOutcome } from './courier.ts'
 import { introductionFor } from './introduction.ts'
+import { tasksFor } from './queue.ts'
 import type { Workflows } from './workflows.ts'
 import { holdText, removalText, resumeText, sentText, startOf } from '../shared/broadcast.ts'
 import { hasSignal } from '../shared/signal.ts'
@@ -74,14 +75,14 @@ export function createOutbox({ store, workflows, reportsDir, courier, pi, copilo
     const people = store.people()
     const person = people.find((p) => p.id === personId)
     if (urgent || !person) return undefined
-    const text = introductionFor(person, people, folderOutside(person.id), reportsDir && join(reportsDir, person.repo), workflows?.textFor(person))
+    const text = introductionFor(person, people, person.covers ? person.covers.map((c) => `${c}: ${store.config().repos.find((r) => r.name === c)?.path ?? 'its folder is unknown'}`).join('\n') : folderOutside(person.id), reportsDir && join(reportsDir, person.repo), workflows?.textFor(person))
     const known = store.introduction(sleeper ?? sessionKey(personId, session))
     return known?.text === text && Date.parse(at) - Date.parse(known.at) < REPEAT_AFTER_MS ? undefined : text
   }
   /** Which helpers are due, for the one who leads the workflow. */
   const dueFor = ({ personId }: Receiver, urgent: boolean): string | undefined => {
     const person = urgent ? undefined : store.people().find((p) => p.id === personId)
-    return person && workflows?.dueFor(person)
+    return person && (tasksFor(store, person) ?? workflows?.dueFor(person))
   }
   /** Only when the conversation still exists and nobody else gets the message. */
   const chatFor = ({ chat, to, audience }: NewMessage): Conversation | undefined => {

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { parseAgents } from './status.ts'
 
 export type Woken = { ok: true; /** The session's name now. */ name: string } | { ok: false; reason: string }
-export interface Sleeper { sessionId: string; cwd: string; /** Set for a candidate: only a listed session keeps the limits it was started with. */ onlyListed?: boolean }
+export interface Sleeper { sessionId: string; cwd: string; /** Set for a candidate: only a listed session keeps the limits it was started with. */ onlyListed?: boolean; /** Other folders they may read. Claude Code forgets them when a session is resumed. */ addDirs?: string[] }
 /** Runs Claude Code with these arguments in this folder. Gives the reason when it failed. */
 export type RunClaude = (args: string[], cwd: string) => Promise<string | null>
 /** The same, and also gives what it printed. */
@@ -24,7 +24,7 @@ export function createWaker({ run, listAgents, everyMs = LOOK_EVERY_MS, limitMs 
   const underWay = new Map<string, Promise<Woken>>()
   const find = async (sessionId: string) => parseAgents(await listAgents()).find((a) => a.sessionId === sessionId)
 
-  const wake = async ({ sessionId, cwd, onlyListed }: Sleeper): Promise<Woken> => {
+  const wake = async ({ sessionId, cwd, onlyListed, addDirs = [] }: Sleeper): Promise<Woken> => {
     if (!SESSION_ID.test(sessionId)) return failed('its session is unknown.')
     const before = await find(sessionId)
     if (before && before.status !== 'offline') return { ok: true, name: before.name }
@@ -32,7 +32,7 @@ export function createWaker({ run, listAgents, everyMs = LOOK_EVERY_MS, limitMs 
     if (!existsSync(cwd)) return failed('its folder no longer exists.')
     if (onlyListed && !before?.attachId) return failed('Claude Code no longer lists this session, so its limits would be lost. Choose “Don’t employ”, and meet someone new.')
     // A listed session keeps the settings it was started with, such as its agent.
-    const problem = await run(before?.attachId ? ['respawn', before.attachId] : ['--bg', '--resume', sessionId], cwd)
+    const problem = await run(before?.attachId ? ['respawn', before.attachId] : [...(addDirs.length > 0 ? ['--add-dir', ...addDirs] : []), '--bg', '--resume', sessionId], cwd)
     if (problem) return failed(problem)
     const end = Date.now() + limitMs
     while (Date.now() < end) {

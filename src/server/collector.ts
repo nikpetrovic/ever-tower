@@ -253,9 +253,11 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     return last ? { sessionId: last.sessionId, path: last.cwd }
       : openSessionsOf(p).filter((s) => (s.agent.tool ?? 'claude') === tool).map((s) => ({ sessionId: s.agent.sessionId, path: s.agent.path }))[0] ?? null
   }
+  /** The projects a coordinator reads. */
+  const foldersFor = (personId: string): string[] => store.covers(personId).flatMap((name) => store.config().repos.find((r) => r.name === name)?.path ?? [])
   const restartOf = (p: Person, tool: Tool): string | undefined => {
     const last = lastPlaceOf(p, tool)
-    return (last && roles.restart(tool, last.sessionId, last.path)) ?? undefined
+    return (last && roles.restart(tool, last.sessionId, last.path, foldersFor(p.id))) ?? undefined
   }
   /** The command for a tool someone doesn't work in now. Their role may have changed since, or its file may be gone. */
   const elsewhereIn = (p: Member, tool: Tool): Elsewhere[] => {
@@ -553,6 +555,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     /** Whether any open session of a tool answers. */
     isReached: (tool: OtherTool): boolean => (tool === 'pi' ? open.inPi : open.inCopilot).length > 0,
     /** Where a closed session has to be continued. */
+    foldersOf: (sessionId: string): string[] => { const id = joiner.personForSession(sessionId); return id === null ? [] : foldersFor(id) },
     folderOf: (sessionId: string): string | null => store.config().people.map((p) => joiner.lastSession(p.id, 'claude')).find((s) => s?.sessionId === sessionId)?.cwd ?? null,
     /** Nobody is running before the first look. */
     states: () => (states.length > 0 ? states : currentPeople().map((p): PersonState => ({ personId: p.id, status: 'offline', sessions: [] }))),

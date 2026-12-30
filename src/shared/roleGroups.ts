@@ -1,11 +1,11 @@
 import { DEFAULT_ROLES } from './roles.ts'
 import type { Role } from './types.ts'
 
-export type RoleIcon = 'helmet' | 'talk' | 'magnifier' | 'pen' | 'clipboard' | 'shield' | 'gauge' | 'code' | 'flask' | 'person' | 'palette' | 'compass' | 'database' | 'chart' | 'briefcase' | 'play'
+export type RoleIcon = 'helmet' | 'talk' | 'magnifier' | 'pen' | 'clipboard' | 'shield' | 'gauge' | 'code' | 'flask' | 'person' | 'palette' | 'compass' | 'database' | 'chart' | 'briefcase' | 'play' | 'list'
 
 /** The first match counts, so what is more special comes first. */
 const ICONS: [RegExp, RoleIcon][] = [
-  [/\btester\b/, 'play'], [/secur|privacy/, 'shield'], [/perform|speed|optimi[sz]/, 'gauge'], [/accessib|user|support/, 'person'], [/test|quality assurance|\bqa\b/, 'flask'],
+  [/coordinat/, 'list'], [/\btester\b/, 'play'], [/secur|privacy/, 'shield'], [/perform|speed|optimi[sz]/, 'gauge'], [/accessib|user|support/, 'person'], [/test|quality assurance|\bqa\b/, 'flask'],
   [/code/, 'code'], [/liaison|contact|communicat/, 'talk'], [/research|investigat|analy|scout/, 'magnifier'], [/writ|edit|author|document|translat/, 'pen'],
   [/design|artist|illustrat/, 'palette'], [/architect|plan/, 'compass'], [/data/, 'database'], [/market|financ|stock|sales/, 'chart'],
   [/review|audit|check/, 'clipboard'], [/develop|program|engineer/, 'code'], [/worker|build/, 'helmet'],
@@ -18,7 +18,7 @@ export type RoleGroup = (typeof ROLE_GROUPS)[number]
 export function groupOf({ id, name }: Pick<Role, 'id' | 'name'>): RoleGroup {
   if (!DEFAULT_ROLES.some((r) => r.id === id)) return 'Your own roles'
   if (/auditor|reviewer|tester/.test(name.toLowerCase())) return 'Review and check'
-  return /worker|liaison/.test(name.toLowerCase()) ? 'Build and coordinate' : 'Research and write'
+  return /worker|liaison|coordinator/.test(name.toLowerCase()) ? 'Build and coordinate' : 'Research and write'
 }
 
 /** Every word has to be somewhere in the name, the description or the names of the people. */
