@@ -1,5 +1,5 @@
 import type { Tool } from '../shared/tools.ts'
-import type { Assignment, Conversation, NewRole, Obstacle, Outgoing, Person, Role, SessionChoices, TowerState } from '../shared/types.ts'
+import type { Assignment, Conversation, FolderList, NewRole, Obstacle, Outgoing, Person, Role, SessionChoices, TowerState } from '../shared/types.ts'
 
 /** The server's answer when something can't be done, with what to do instead when it knows. */
 export class Refusal extends Error {
@@ -31,6 +31,9 @@ export async function loadSuggestion(itemId: string): Promise<string | null> {
   const { text } = await (await check(await fetch(`/api/items/${encodeURIComponent(itemId)}/suggestion`, { method: 'POST' }))).json() as { text: string | null }
   return text
 }
+
+export const loadFolders = async (tool: Tool, dir: string): Promise<FolderList> =>
+  (await check(await fetch(`/api/folders?${new URLSearchParams({ tool, dir })}`))).json() as Promise<FolderList>
 
 /** Whether EverTower starts again by itself. */
 export const chooseFolder = async (tool: Tool, dir: string): Promise<{ restarts: boolean }> =>

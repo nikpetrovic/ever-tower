@@ -42,16 +42,45 @@ it('says for every tool where it looks and what is missing', () => {
   expect(row('GitHub Copilot').textContent).toContain('restart Copilot')
   expect(screen.getByRole('button', { name: /Agents on this computer.*pi and GitHub Copilot: setup needed/ })).toBeTruthy()
 })
-it('lets the user choose another folder', async () => {
-  const answers = [new Response(JSON.stringify({ message: 'There is no folder /x' }), { status: 400 }), new Response(JSON.stringify({ restarts: true }))]
-  const fetcher = vi.fn(async (..._: unknown[]) => answers.shift()!)
+it('lets the user click through folders to another one', async () => {
+  const lists: Record<string, object> = {
+    '/h': { dir: '/h', problem: 'Not the folder of pi', folders: [{ name: 'mine', fits: true }, { name: 'work', fits: false }] },
+    '/h/mine': { dir: '/h/mine', problem: null, folders: [] },
+  }
+  const fetcher = vi.fn(async (url: string, _?: RequestInit) => new Response(JSON.stringify(url.startsWith('/api/folders') ? lists[new URLSearchParams(url.split('?')[1]).get('dir')!] : { restarts: true })))
   vi.stubGlobal('fetch', fetcher)
   show({ places: [{ tool: 'pi', dir: '/h/.pi', state: 'missing' }] })
   fireEvent.click(screen.getByRole('button', { name: 'Change the folder of pi' }))
-  fireEvent.change(screen.getByRole('textbox', { name: 'Folder of pi' }), { target: { value: '/x' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Use this folder' }))
-  expect((await screen.findByRole('alert')).textContent).toBe('There is no folder /x')
-  fireEvent.click(screen.getByRole('button', { name: 'Use this folder' }))
+  const use = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Use this folder' })
+  expect(await screen.findByText('Not the folder of pi')).toBeTruthy()
+  expect(use().disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: /mine.*pi is here/ }))
+  await screen.findByText('No folders in here')
+  fireEvent.click(screen.getByRole('button', { name: 'h' }))
+  fireEvent.click(await screen.findByRole('button', { name: /mine.*pi is here/ }))
+  await screen.findByText('No folders in here')
+  fireEvent.click(use())
   expect(await screen.findByText(/EverTower restarts and looks there/)).toBeTruthy()
-  expect(fetcher.mock.lastCall).toEqual(['/api/places', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ tool: 'pi', dir: '/x' }) })])
+  expect(fetcher.mock.lastCall).toEqual(['/api/places', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ tool: 'pi', dir: '/h/mine' }) })])
+})
+it('shows the folder that was clicked last, also when its answer comes first', async () => {
+  const waiting: Record<string, (r: Response) => void> = {}
+  const list = (dir: string, names: string[]) => new Response(JSON.stringify({ dir, problem: null, folders: names.map((name) => ({ name, fits: false })) }))
+  vi.stubGlobal('fetch', vi.fn((url: string) => new Promise<Response>((done) => { waiting[new URLSearchParams(url.split('?')[1]).get('dir')!] = done })))
+  show({ places: [{ tool: 'pi', dir: '/h/.pi', state: 'missing' }] })
+  fireEvent.click(screen.getByRole('button', { name: 'Change the folder of pi' }))
+  waiting['/h']!(list('/h', ['slow', 'fast']))
+  fireEvent.click(await screen.findByRole('button', { name: /slow/ }))
+  fireEvent.click(screen.getByRole('button', { name: /fast/ }))
+  waiting['/h/fast']!(list('/h/fast', ['right']))
+  await screen.findByText('right')
+  waiting['/h/slow']!(list('/h/slow', ['wrong']))
+  await new Promise((r) => setTimeout(r, 20))
+  expect(screen.queryByText('wrong')).toBeNull()
+})
+it('says when a folder can’t be opened', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'EverTower isn’t allowed to open /h' }), { status: 400 })))
+  show({ places: [{ tool: 'pi', dir: '/h/.pi', state: 'missing' }] })
+  fireEvent.click(screen.getByRole('button', { name: 'Change the folder of pi' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('isn’t allowed')
 })

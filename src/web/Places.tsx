@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Place } from '../shared/types.ts'
 import { chooseFolder } from './api.ts'
+import { FolderChoice } from './FolderChoice.tsx'
 import { Modal } from './Modal.tsx'
 
 const SETUP = 'npm run setup'
@@ -27,17 +28,19 @@ function Finding({ place: { tool, state, unreached } }: { place: Place }) {
   )
 }
 
+const above = (dir: string) => dir.replace(/\/[^/]+\/?$/, '') || '/'
+
 function PlaceRow({ place }: { place: Place }) {
   const { tool, dir } = place
-  const [typed, setTyped] = useState<string | null>(null)
+  const [isChoosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ text: string; isError: boolean } | null>(null)
-  const save = async () => {
+  const save = async (chosen: string) => {
     setBusy(true)
     setSaid(null)
     try {
-      const { restarts } = await chooseFolder(tool, typed!)
-      setTyped(null)
+      const { restarts } = await chooseFolder(tool, chosen)
+      setChoosing(false)
       setSaid({ text: restarts ? 'Saved. EverTower restarts and looks there.' : 'Saved. Restart EverTower, so that it looks there.', isError: false })
     } catch (e) {
       setSaid({ text: e instanceof Error ? e.message : String(e), isError: true })
@@ -49,15 +52,9 @@ function PlaceRow({ place }: { place: Place }) {
     <li aria-label={TOOL_NAMES[tool]}>
       <h3>{TOOL_NAMES[tool]}</h3>
       <Finding place={place} />
-      {typed === null
-        ? <p className="where">Looks in <code>{dir}</code> <button type="button" className="quiet" aria-label={`Change the folder of ${TOOL_NAMES[tool]}`} onClick={() => setTyped(dir)}>Change folder</button></p>
-        : (
-          <form className="where" onSubmit={(e) => { e.preventDefault(); void save() }}>
-            <input type="text" aria-label={`Folder of ${TOOL_NAMES[tool]}`} value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus spellCheck={false} />
-            <button type="submit" className="new-agents" disabled={busy || typed.trim() === ''}>Use this folder</button>
-            <button type="button" className="quiet" onClick={() => { setTyped(null); setSaid(null) }}>Cancel</button>
-          </form>
-        )}
+      {!isChoosing
+        ? <p className="where">Looks in <code>{dir}</code> <button type="button" className="quiet" aria-label={`Change the folder of ${TOOL_NAMES[tool]}`} onClick={() => { setSaid(null); setChoosing(true) }}>Change folder</button></p>
+        : <FolderChoice tool={tool} from={above(dir)} busy={busy} onChoose={(d) => void save(d)} onCancel={() => { setChoosing(false); setSaid(null) }} />}
       {said && <p className={said.isError ? 'error' : 'role'} role={said.isError ? 'alert' : 'status'}>{said.text}</p>}
     </li>
   )

@@ -255,6 +255,14 @@ export interface Place {
   unreached?: true
 }
 
+/** What is in a folder, for choosing one. */
+export interface FolderList {
+  dir: string
+  /** Why this folder can't be used for the tool. */
+  problem: string | null
+  folders: { name: string; /** The tool keeps its files there. */ fits: boolean }[]
+}
+
 export interface TowerState {
   /** Missing in tests that don't need it. */
   places?: Place[]
