@@ -8,7 +8,7 @@ It only reads your agents' files and runs only on this computer (`127.0.0.1`). I
 
 The [installation guide](src/web/public/guide/index.html) has every step, also for GitHub Copilot and pi, for updates, and for when something goes wrong. Open the file in a browser, or click **Installation guide** in EverTower's menu.
 
-In short: it needs Node 24 or newer and Claude Code.
+In short: it needs Node 24 or newer and Claude Code. The first start is empty and lists the agents that are running on this computer, so that you can connect them.
 
 ```bash
 npm install
@@ -96,7 +96,7 @@ A message from EverTower arrives in pi as if you had typed it there, so an appro
 
 Start an agent there and add it on the page ("New agents"). A project can have one or more people with any role.
 
-To have it in the settings file instead, edit `ever-tower.config.json` and restart. Add the repo to `repos` (a path relative to this folder, and the name of its liaison agent, if it has one), and at least one person to `people` (with a photo in `src/web/public/faces/`, then run `npm run build`). Default conversations are created only once, so add new ones on the page. When a project has several people, give all but one an `agent`: the name their sessions are started with (`claude --agent <name>`).
+To have it in a settings file instead, create `ever-tower.config.json` and restart. The file is optional, only needs what differs from the defaults, and git ignores it; the installation guide has a complete example. Add the repo to `repos` (a path relative to this folder, and the name of its liaison agent, if it has one), and at least one person to `people` (with a photo in `src/web/public/faces/`, then run `npm run build`). Default conversations are created only once, so add new ones on the page. When a project has several people, give all but one an `agent`: the name their sessions are started with (`claude --agent <name>`).
 
 ## Your data
 

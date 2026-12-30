@@ -33,6 +33,7 @@ import { useNewAgents } from './useNewAgents.ts'
 import { useStored } from './useStored.ts'
 import { useTower } from './useTower.ts'
 import { useUnread } from './useUnread.ts'
+import { Welcome } from './Welcome.tsx'
 import { WindowsView } from './WindowsView.tsx'
 
 const VIEWS = ['List', 'Windows', 'Lanes']
@@ -78,7 +79,9 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   /** Someone who needs a successor, or nobody in particular. */
   const [isMeeting, setMeeting] = useState<{ succeeds?: Person } | false>(false)
   const closeMeeting = useCallback(() => setMeeting(false), [])
-  const conversations = useMemo(() => state.conversations.filter((c) => !c.closed), [state.conversations])
+  /** Without groups of people who aren't here. */
+  const inUse = useMemo(() => state.conversations.filter((c) => c.members === 'all' || isChat(c) || everyone.some((p) => c.members.includes(p.id))), [state.conversations, everyone])
+  const conversations = useMemo(() => inUse.filter((c) => !c.closed), [inUse])
   const [showsRoles, setShowsRoles] = useState(false)
   const [showsSignal, setShowsSignal] = useState(false)
   const closeSignal = useCallback(() => setShowsSignal(false), [])
@@ -125,7 +128,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const closeProfile = useCallback(() => setProfileId(null), [])
   // The windows show several conversations at once, so they have the panel too.
   const hasPanel = conversation.id === EVERYTHING || view === 'Windows'
-  const showsPanel = hasPanel && toYou === 'open' && profileId === null
+  const showsPanel = hasPanel && everyone.length > 0 && toYou === 'open' && profileId === null
   const chatItems = useMemo(() => (chat ? selectItems(allItems, chat, filters) : []), [allItems, chat, filters])
   const toYouItems = useMemo(() => forYou.filter((i) => !i.outgoing), [forYou])
   const windows = useMemo(() => conversations.filter((c) => !candidates.some((p) => c.members.includes(p.id))), [conversations, candidates])
@@ -172,38 +175,40 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     setCurrentId(metChat)
     setMetId(null)
   }, [metChat, setCurrentId])
-  const inWindows = view === 'Windows'
+  const isNew = everyone.length === 0 && !chat
+  const inWindows = view === 'Windows' && !isNew
   const profile = everyone.find((p) => p.id === profileId)
   const newConversation = () => setDialog({ editing: null })
 
   return (
     <DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={state.conversations} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} />}
+        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}
-            <h1>{inWindows ? 'Your windows' : conversation.name}</h1>
+            <h1>{isNew ? 'Welcome to EverTower' : inWindows ? 'Your windows' : conversation.name}</h1>
             {inWindows && <button type="button" className="quiet" onClick={newConversation}>+ New conversation</button>}
             {!inWindows && conversation.members !== 'all' && !candidates.some(isMember) && <button type="button" className="quiet" aria-label="Edit conversation" onClick={() => setDialog({ editing: conversation })}>Edit</button>}
             {chat && <div className="chat-members">{hasSignal(chat) && <SignalFace size={34} />}{[...people, ...candidates].filter(isMember).map((p) => <PersonButton key={p.id} person={p} size={34} />)}</div>}
-            {!chat && <div className="chips">
+            {!chat && !isNew && <div className="chips">
               {onlyFrom && <button type="button" aria-pressed="true" onClick={() => setOnlyFrom(null)}>Only from {everyone.find((p) => p.id === onlyFrom)?.name} ×</button>}
               {KINDS.map(({ kind, label }) => <button key={kind} type="button" aria-pressed={kinds.has(kind)} onClick={() => toggleKind(kind)}>{label}</button>)}
             </div>}
-            {!chat && <div className="views" role="group" aria-label="View">
+            {!chat && !isNew && <div className="views" role="group" aria-label="View">
               {VIEWS.map((v) => <button key={v} type="button" aria-pressed={v === view} onClick={() => setView(v)}>{v}</button>)}
             </div>}
-            {unseen.length > 0 && <button type="button" className="new-agents" onClick={() => openAgent(unseen[0]!)}>{unseen.length} new agent{unseen.length > 1 && 's'}</button>}
-            {hasPanel && <button type="button" className={openCount > 0 ? 'to-you-button waiting' : 'to-you-button'} aria-pressed={toYou === 'open'} onClick={() => setToYou(toYou === 'open' ? 'closed' : 'open')}>To you ({openCount})</button>}
+            {unseen.length > 0 && !isNew && <button type="button" className="new-agents" onClick={() => openAgent(unseen[0]!)}>{unseen.length} new agent{unseen.length > 1 && 's'}</button>}
+            {hasPanel && !isNew && <button type="button" className={openCount > 0 ? 'to-you-button waiting' : 'to-you-button'} aria-pressed={toYou === 'open'} onClick={() => setToYou(toYou === 'open' ? 'closed' : 'open')}>To you ({openCount})</button>}
           </header>
           {!connected && <p className="notice" role="status">Reconnecting… New messages will appear when ever-tower is back.</p>}
           {warnings.map((w) => <p key={w} className="notice" role="status">{w}</p>)}
           {chat && <ChatView key={chat.id} conversation={chat} members={[...people, ...candidates].filter(isMember)} items={chatItems} feed={allItems} draft={draft} onDraft={setDraft} typed={typed[chat.id]} onTyped={(t) => setTyped((all) => ({ ...all, [chat.id]: t }))} onDecided={reload} />}
-          {view === 'List' && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
-          {view === 'List' && <AtWork people={people.filter(isMember)} />}
+          {isNew && <Welcome running={running} onConnect={openAgent} />}
+          {view === 'List' && !isNew && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
+          {view === 'List' && !isNew && <AtWork people={people.filter(isMember)} />}
           {inWindows && <WindowsView conversations={windows} people={people} items={items} filters={filters} filterKey={filterKey} repos={repos} />}
-          {view === 'Lanes' && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} conversationName={conversation.name} items={shown} people={people.filter(isMember)} missing={people.filter((p) => !isMember(p))} onShowEveryone={showEveryoneInLanes} repos={repos} />}
+          {view === 'Lanes' && !isNew && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} conversationName={conversation.name} items={shown} people={people.filter(isMember)} missing={people.filter((p) => !isMember(p))} onShowEveryone={showEveryoneInLanes} repos={repos} />}
         </main>
         {dialog && <ConversationDialog people={people} canChooseSignal={canJoin(state.signal)} signalIn={conversations.find(hasSignal)?.name ?? null} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
         {isMeeting && <CandidateDialog projects={state.projects} people={everyone} usedPhotos={state.usedPhotos} succeeds={isMeeting.succeeds} onClose={closeMeeting} onMet={async ({ id }) => { await reload(); setMetId(id) }} />}

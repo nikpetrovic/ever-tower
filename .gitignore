@@ -4,6 +4,8 @@ dist/
 !.env.example
 *.log
 .DS_Store
+# everyone's own projects and people
+/ever-tower.config.json
 # never commit captured agent data
 data/
 captures/

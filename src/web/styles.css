@@ -439,3 +439,14 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .steps li { margin-bottom: 8px; }
 .steps .number { white-space: nowrap; user-select: all; }
 .steps .code { display: block; margin-top: 4px; font-size: 32px; letter-spacing: 6px; user-select: all; }
+
+/* The first start */
+.welcome { max-width: 640px; padding: 28px 24px; overflow: auto; line-height: 1.5; }
+.welcome h2 { margin: 24px 0 8px; font-size: 16px; }
+.welcome ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--strong-line); border-radius: 8px; }
+.welcome li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+.welcome li + li { border-top: 1px solid var(--strong-line); }
+.welcome li > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.welcome small { display: block; color: var(--soft); }
+.welcome .hint { margin-top: 20px; color: var(--soft); }
+.sidebar section > .hint { margin: 0; padding: 4px 10px; color: var(--soft); }

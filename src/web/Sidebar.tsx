@@ -81,15 +81,17 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
   const readyMade = (c: Conversation) => (
     <button key={c.id} type="button" className="entry" aria-current={c.id === current || undefined} onClick={() => onChoose(c.id)}>{c.name}<Badge count={unread[c.id]} /></button>
   )
+  const groups = conversations.filter((c) => c.members !== 'all' && !isChat(c))
   return (
     <aside className="sidebar">
       <Logo />
       <nav aria-label="Conversations">
         {conversations.filter((c) => c.members === 'all').map(readyMade)}
         <Chats chats={conversations.filter((c) => isChat(c) && !candidates.some((p) => isWith(p)(c)))} {...{ unread, people, current, onChoose, onNew, onClosed }} />
-        <Part title="Teams and groups">{conversations.filter((c) => c.members !== 'all' && !isChat(c)).map(readyMade)}</Part>
+        {groups.length > 0 && <Part title="Teams and groups">{groups.map(readyMade)}</Part>}
       </nav>
       <Part title="People">
+        {people.length === 0 && <p className="hint">Nobody yet</p>}
         {people.map((p) => (
           <button key={p.id} type="button" className="entry" onClick={() => onPerson(p.id)}>
             <Face person={p} size={34} />
