@@ -9,7 +9,7 @@ import type { Config } from '../../src/server/config.ts'
 import { buildServer } from '../../src/server/http.ts'
 import { createOutbox } from '../../src/server/outbox.ts'
 import { piSessionsDir } from '../../src/server/pi.ts'
-import { addOnOf, createPlaces, folderProblem, saveFolder, toFolder, toolsIn, useFolders } from '../../src/server/places.ts'
+import { addOnOf, createPlaces, folderProblem, listFolders, saveFolder, toFolder, toolsIn, useFolders } from '../../src/server/places.ts'
 import { openStore } from '../../src/server/store.ts'
 
 let root: string
@@ -102,6 +102,22 @@ describe('choosing a folder', () => {
     symlinkSync(dir, join(root, 'link'))
     expect(toFolder(join(root, 'link'))).toBe(realpathSync(dir))
   })
+  it('lists folders only, those of the tool first and hidden ones last', () => {
+    for (const dir of ['b', '.hidden', 'a', 'other/agent/sessions/--x--', '.codex/sessions/2026']) mkdirSync(join(root, dir), { recursive: true })
+    writeFileSync(join(root, 'secret.txt'), '')
+    const { dir, folders, problem } = listFolders('pi', join(root, 'gone/deeper'))
+    expect(dir).toBe(root)
+    expect(folders.map((f) => f.name)).toEqual(['other', 'a', 'b', '.codex', '.hidden'])
+    expect(folders.filter((f) => f.fits)).toHaveLength(1)
+    expect(problem).toMatch(/doesn’t look like the folder of pi/)
+    expect(listFolders('pi', join(root, 'other')).problem).toBeNull()
+    for (const dir of ['c1/projects/-x-shop', 'c2/projects/shop', 'c3/session-state']) mkdirSync(join(root, dir), { recursive: true })
+    const marked = (tool: 'claude' | 'copilot') => listFolders(tool, root).folders.filter((f) => f.fits).map((f) => f.name)
+    expect([marked('claude'), marked('copilot')]).toEqual([['c1'], ['c3']])
+    chmodSync(join(root, 'a'), 0)
+    expect(() => listFolders('pi', join(root, 'a'))).toThrow(/EACCES/)
+    chmodSync(join(root, 'a'), 0o700)
+  })
   it('changes only that in the settings file', () => {
     const file = join(root, 'settings.json')
     saveFolder(file, 'claude', '/c')
@@ -127,6 +143,8 @@ describe('choosing a folder', () => {
     const app = buildServer({ config, store, collector, outbox, settings: { file, restart } })
     const put = (dir: string) => app.inject({ method: 'PUT', url: '/api/places', headers: { host: 'localhost:1' }, payload: { tool: 'copilot', dir } })
     expect((await put(join(root, 'x'))).statusCode).toBe(400)
+    expect((await app.inject({ url: `/api/folders?tool=pi&dir=${root}`, headers: { host: 'localhost:1' } })).json()).toMatchObject({ dir: realpathSync(root) })
+    expect((await app.inject({ url: `/api/folders?tool=pi&dir=${root}`, headers: { host: 'evil.example' } })).statusCode).toBe(403)
     expect(restart).not.toHaveBeenCalled()
     mkdirSync(join(root, 'cop/session-state'), { recursive: true })
     expect((await put(join(root, 'cop'))).json()).toEqual({ restarts: true })

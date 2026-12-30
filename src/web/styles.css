@@ -456,4 +456,13 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .places p { margin: 0; }
 .places pre { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: var(--chosen); user-select: all; }
 .places .where { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--soft); overflow-wrap: anywhere; }
-.places input { flex: 1; min-width: 220px; padding: 5px 8px; border: 1px solid var(--strong-line); border-radius: 6px; font: inherit; }
+.folder-choice { margin-top: 8px; border: 1px solid var(--strong-line); border-radius: 8px; padding: 10px; }
+.folder-choice nav { display: flex; flex-wrap: wrap; gap: 2px 0; }
+.folder-choice nav button + button::before { content: "/"; display: inline-block; margin: 0 6px; color: var(--soft); }
+.folder-choice nav [aria-current] { font-weight: 600; }
+.folder-choice ul { max-height: 260px; margin: 8px 0; padding: 0; overflow: auto; list-style: none; border: 1px solid var(--strong-line); border-radius: 6px; }
+.places .folder-choice li { padding: 0; border: 0; }
+.places .folder-choice li.role { padding: 8px 10px; }
+.folder-choice .entry:hover { background: var(--chosen); }
+.folder-choice .fits { font-weight: 600; }
+.folder-choice .fits small { margin-left: auto; font-weight: 400; }

@@ -18,7 +18,7 @@ import { addCandidates } from './candidates.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
 import type { SignalService } from './signal.ts'
-import { folderProblem, saveFolder, toFolder } from './places.ts'
+import { folderProblem, listFolders, saveFolder, toFolder } from './places.ts'
 import type { Places } from './places.ts'
 import type { Suggester } from './suggest.ts'
 import { fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
@@ -411,6 +411,14 @@ const newFolder = z.object({ tool: z.enum(TOOLS), dir: z.string().trim().min(1, 
 
 /** The user chooses where a tool keeps its files. */
 function addPlaces(app: FastifyInstance, { file, restart }: NonNullable<Deps['settings']>): void {
+  app.get('/api/folders', (request, reply) => {
+    const { tool, dir } = newFolder.parse(request.query)
+    try {
+      return reply.header('cache-control', 'no-store').send(listFolders(tool, toFolder(dir)))
+    } catch {
+      return refuse(reply, 400, `EverTower isn’t allowed to open ${dir}`)
+    }
+  })
   app.put('/api/places', (request, reply) => {
     const { tool, dir } = newFolder.parse(request.body)
     const folder = toFolder(dir)

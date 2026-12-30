@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { OtherTool, Tool } from '../shared/tools.ts'
-import type { Place, TowerEvent } from '../shared/types.ts'
+import type { FolderList, Place, TowerEvent } from '../shared/types.ts'
 import { defaults } from './config.ts'
 import type { Config } from './config.ts'
 import { piAgentDir } from './pi.ts'
@@ -129,6 +129,38 @@ export const toFolder = (typed: string): string => {
   const path = typed.trim()
   const folder = path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(2)) : resolve('/', path)
   return existsSync(folder) ? realpathSync(folder) : folder
+}
+
+/** macOS asks the user before a program may look into these. */
+const PROTECTED = new Set(['Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures'].map((name) => join(homedir(), name)))
+
+/** Whether a tool has kept sessions in a folder. More certain than what `folderProblem` asks for. */
+function hasSessionsOf(tool: Tool, dir: string): boolean {
+  if (PROTECTED.has(dir)) return false
+  try {
+    if (tool === 'pi') return readdirSync(join(piAgentDir(dir), 'sessions')).some((name) => name.startsWith('--'))
+    // Named after the path of a project. Other programs have a folder called "projects" too.
+    if (tool === 'claude') return readdirSync(join(dir, 'projects')).some((name) => name.startsWith('-'))
+    return isFolder(join(dir, 'session-state'))
+  } catch {
+    return false
+  }
+}
+const isFolderIn = (dir: string, name: string): boolean => {
+  try {
+    return isFolder(join(dir, name))
+  } catch {
+    return false
+  }
+}
+
+/** The folders in a folder, or in the nearest one above it that exists. Those of the tool come first, hidden ones last. */
+export function listFolders(tool: Tool, asked: string): FolderList {
+  const dir = isFolder(asked) || dirname(asked) === asked ? asked : null
+  if (dir === null) return listFolders(tool, dirname(asked))
+  const folders = readdirSync(dir).filter((name) => isFolderIn(dir, name)).map((name) => ({ name, fits: hasSessionsOf(tool, join(dir, name)) }))
+  const rank = ({ name, fits }: (typeof folders)[number]) => (fits ? 0 : name.startsWith('.') ? 2 : 1)
+  return { dir, problem: folderProblem(tool, dir), folders: folders.toSorted((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)) }
 }
 
 /** Puts a folder into the settings file, and leaves everything else there as it is. */
