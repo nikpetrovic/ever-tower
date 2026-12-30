@@ -466,3 +466,4 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .folder-choice .entry:hover { background: var(--chosen); }
 .folder-choice .fits { font-weight: 600; }
 .folder-choice .fits small { margin-left: auto; font-weight: 400; }
+.name-ideas { display: flex; flex-wrap: wrap; gap: 4px 14px; }

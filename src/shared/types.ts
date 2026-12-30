@@ -270,6 +270,8 @@ export interface TowerState {
   signal?: SignalState
   /** Also those who are former, for the sake of their messages. */
   people: Person[]
+  /** Gives this installation its own names and order of photos. Missing in most tests. */
+  seed?: string
   /** Photos that someone has or had. Nobody else gets them. */
   usedPhotos: string[]
   states: PersonState[]
