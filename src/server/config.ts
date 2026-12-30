@@ -34,6 +34,8 @@ export interface Config {
   people: Member[]
   pi?: PiConfig
   copilot?: CopilotConfig
+  /** The user's own roles. Without it, the roles that come with EverTower aren't offered either. */
+  rolesDir?: string
   /** Sessions that were given to someone, in any tool. This comes before every other rule. Null when that person was removed: then it is nobody's. */
   owners?: Record<string, string | null>
 }
@@ -47,6 +49,7 @@ const schema = z.object({
   people: z.array(z.object({ id: text, repo: text, role: text, name: text, photo: text, character: text.optional(), agent: text.optional() })).default([]),
   pi: z.object({ dir: text, linkDir: text, people: z.array(z.object({ path: text, person: text })) }).optional(),
   copilot: z.object({ dir: text, linkDir: text }).optional(),
+  rolesDir: text.optional(),
 })
 
 function checkPeople(file: string, repos: RepoConfig[], people: Member[], inPi: string[]): void {
@@ -68,6 +71,7 @@ export const defaults = (env: NodeJS.ProcessEnv = process.env): Partial<z.input<
   port: 4317, claudeDir: env.CLAUDE_CONFIG_DIR || '~/.claude', dataDir: 'data',
   pi: { dir: env.PI_CODING_AGENT_DIR || '~/.pi', linkDir: '~/.ever-tower/pi', people: [] },
   copilot: { dir: env.COPILOT_HOME || '~/.copilot', linkDir: '~/.ever-tower/copilot' },
+  rolesDir: '~/.ever-tower/roles',
 })
 
 /** The user's own settings. Not part of the repo. */
@@ -82,7 +86,7 @@ export function loadConfig(file: string, defaults?: Partial<z.input<typeof schem
   const parsed = schema.safeParse(isObject ? { ...defaults, ...written } : written)
   if (!parsed.success) throw new Error(`${file}: ${z.prettifyError(parsed.error)}`)
   const toPath = (p: string) => (p === '~' || p.startsWith('~/') ? resolve(homedir(), p.slice(2)) : resolve(dirname(file), p))
-  const { repos, people, port, claudeDir, dataDir, pi, copilot } = parsed.data
+  const { repos, people, port, claudeDir, dataDir, pi, copilot, rolesDir } = parsed.data
   const inPi = pi?.people.map((p) => p.person) ?? []
   checkPeople(file, repos, people, inPi)
   return {
@@ -93,6 +97,7 @@ export function loadConfig(file: string, defaults?: Partial<z.input<typeof schem
     people: people.map((p) => (inPi.includes(p.id) ? { ...p, tool: 'pi' as const } : p)),
     ...(pi && { pi: { dir: toPath(pi.dir), linkDir: toPath(pi.linkDir), people: pi.people.map((p) => ({ ...p, path: toPath(p.path) })) } }),
     ...(copilot && { copilot: { dir: toPath(copilot.dir), linkDir: toPath(copilot.linkDir) } }),
+    ...(rolesDir && { rolesDir: toPath(rolesDir) }),
   }
 }
 

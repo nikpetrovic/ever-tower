@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
-import { agentNameOf, isSameRole } from '../shared/roles.ts'
+import { agentNameOf, includedNameOf, isSameRole } from '../shared/roles.ts'
 import { resumeCommand } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
 import type { Obstacle, Way } from '../shared/types.ts'
@@ -19,6 +19,7 @@ export interface SessionFacts {
   pi?: { /** False for an older add-on. */ takesRoles: boolean; tools: string[]; role: { name: string; print: string } | null }
 }
 
+const TOWER = resolve(import.meta.dirname, '../..')
 const ADD_ON = resolve(import.meta.dirname, '../../pi/ever-tower.ts')
 /** Goes into a command, so it must not look like anything else. */
 const SESSION_ID = /^[\w-]+$/
@@ -39,7 +40,7 @@ const isWorker = (role: string) => isSameRole(role, 'worker')
 
 /** Which agents have this role. A liaison usually has a name of its own in every project. */
 function agentsFor(role: string, { project, liaisonAgent }: Pick<SessionFacts, 'project' | 'liaisonAgent'>): string[] {
-  return isSameRole(role, 'liaison') ? [...(liaisonAgent ? [liaisonAgent] : []), `${project}-liaison`, 'liaison'] : [agentNameOf(role)]
+  return [...(isSameRole(role, 'liaison') ? [...(liaisonAgent ? [liaisonAgent] : []), `${project}-liaison`, 'liaison'] : [agentNameOf(role)]), includedNameOf(role)]
 }
 
 export const fileFor = (role: string, session: SessionFacts, files: AgentFile[]) =>
@@ -51,9 +52,14 @@ function noInstructions(role: string, session: SessionFacts): Obstacle {
   const [name] = agentsFor(role, session)
   return {
     reason: `The role “${role}” has no instructions yet, so the agent would not behave any differently.`,
-    ways: [{ title: 'Give the role instructions', steps: [{ text: `Create the file ~/.claude/agents/${name}.md, with “name: ${name}” and what the agent should do.` }] }],
+    ways: [{ title: 'Give the role instructions', steps: [{ text: `Open Roles in the menu, choose “${role}” and click “Write instructions”. Or create the file ~/.claude/agents/${name}.md, with “name: ${name}” and what the agent should do.` }] }],
   }
 }
+
+const notLinked = (role: string): Obstacle => ({
+  reason: `Claude Code doesn’t find the instructions of the role “${role}” yet.`,
+  ways: [{ title: 'Run the setup', steps: [{ text: 'Run this in a terminal. It only adds what is missing. This window then continues by itself.', command: inFolder(TOWER, 'npm run setup') }] }],
+})
 
 /** In Claude Code too: it skips a setting it doesn't know, and the agent then has every tool. */
 const unclearLimits = (role: string, { path, unclear }: AgentFile): Obstacle => ({
@@ -71,6 +77,7 @@ function checkClaude(role: string, session: SessionFacts, files: AgentFile[]): O
   const file = fileFor(role, session, files)
   if (!file) return noInstructions(role, session)
   if (file.unclear) return unclearLimits(role, file)
+  if (file.unlinked) return notLinked(role)
   if (startedWith !== null && isSameName(file.name, startedWith)) return null
   const restart: Way = {
     title: 'Restart it, and keep its history',

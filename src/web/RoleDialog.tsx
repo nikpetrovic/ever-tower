@@ -1,22 +1,26 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { agentNameOf, isAuditor, isFixed, isSameRole } from '../shared/roles.ts'
-import type { Person, Role } from '../shared/types.ts'
-import { createRole, send } from './api.ts'
+import { agentNameOf, isAuditor, isFixed, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
+import type { RoleAccess } from '../shared/roles.ts'
+import type { Person, Role, RoleInput } from '../shared/types.ts'
+import { chooseFolder, createRole, send } from './api.ts'
+import { FolderChoice } from './FolderChoice.tsx'
 import { groupOf, matches, ROLE_GROUPS } from '../shared/roleGroups.ts'
 import type { RoleGroup } from '../shared/roleGroups.ts'
 import { Modal } from './Modal.tsx'
 import { Face } from './people.tsx'
 import { RoleIcon } from './RoleIcon.tsx'
 
-interface FormProps { role: Role | null; onSave: (role: Omit<Role, 'id'>) => void; onCancel: () => void }
+interface FormProps { role: Role | null; /** Instructions can be written here, because there are none yet. */ canWrite: boolean; onSave: (role: RoleInput) => void; onCancel: () => void }
 
-function RoleForm({ role, onSave, onCancel }: FormProps) {
+function RoleForm({ role, canWrite, onSave, onCancel }: FormProps) {
   const [name, setName] = useState(role?.name ?? '')
   const [description, setDescription] = useState(role?.description ?? '')
+  const [instructions, setInstructions] = useState('')
+  const [access, setAccess] = useState<RoleAccess>('web')
   const save = (e: FormEvent) => {
     e.preventDefault()
-    onSave({ name: name.trim(), description: description.trim() })
+    onSave({ name: name.trim(), description: description.trim(), ...(instructions.trim() && { instructions: instructions.trim(), access }) })
   }
   return (
     <form className="role-form" onSubmit={save}>
@@ -24,6 +28,17 @@ function RoleForm({ role, onSave, onCancel }: FormProps) {
       <input id="role-name" type="text" value={name} maxLength={40} disabled={role !== null && isFixed(role)} onChange={(e) => setName(e.target.value)} />
       <label htmlFor="role-description">Description</label>
       <textarea id="role-description" rows={3} value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} />
+      {canWrite && (
+        <>
+          <label htmlFor="role-instructions">Instructions</label>
+          <textarea id="role-instructions" rows={8} value={instructions} maxLength={20000} placeholder="What the agent should do, how, and what it must never do" onChange={(e) => setInstructions(e.target.value)} />
+          <label htmlFor="role-access">May</label>
+          <select id="role-access" value={access} onChange={(e) => setAccess(e.target.value as RoleAccess)}>
+            {Object.entries(ROLE_ACCESS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+          <p className="role hint">Without instructions, nobody can get this role yet.</p>
+        </>
+      )}
       <div className="actions">
         <button type="button" onClick={onCancel}>Cancel</button>
         <button type="submit" className="primary" disabled={name.trim() === ''}>Save</button>
@@ -32,12 +47,39 @@ function RoleForm({ role, onSave, onCancel }: FormProps) {
   )
 }
 
+/** Where own roles are saved, and how to have them somewhere else. */
+function OwnFolder({ dir }: { dir: string }) {
+  const [isChoosing, setChoosing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<{ text: string; isError: boolean } | null>(null)
+  const save = async (chosen: string) => {
+    setBusy(true)
+    try {
+      const { restarts } = await chooseFolder('roles', chosen)
+      setChoosing(false)
+      setSaid({ text: `Saved. ${restarts ? 'EverTower restarts.' : 'Restart EverTower.'} Then run “npm run setup” once, so that Claude Code finds your roles there. Files in the old folder stay where they are.`, isError: false })
+    } catch (e) {
+      setSaid({ text: e instanceof Error ? e.message : String(e), isError: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <footer>
+      {isChoosing
+        ? <FolderChoice tool="roles" from={dir} busy={busy} onChoose={(d) => void save(d)} onCancel={() => { setChoosing(false); setSaid(null) }} />
+        : <p>Your own roles are saved in <code>{dir}</code> <button type="button" className="quiet" onClick={() => { setSaid(null); setChoosing(true) }}>Change folder</button></p>}
+      {said && <p className={said.isError ? 'error' : 'role'} role={said.isError ? 'alert' : 'status'}>{said.text}</p>}
+    </footer>
+  )
+}
+
 const TINTS: Record<RoleGroup, string> = { 'Build and coordinate': 'tint-build', 'Research and write': 'tint-write', 'Review and check': 'tint-check', 'Your own roles': 'tint-own' }
 
-interface DetailsProps { role: Role; people: Person[]; onEdit: () => void; onDelete: () => void }
+interface DetailsProps { role: Role; people: Person[]; canWrite: boolean; onEdit: () => void; onDelete: () => void }
 
-function Details({ role, people, onEdit, onDelete }: DetailsProps) {
-  const { name, description, file } = role
+function Details({ role, people, canWrite, onEdit, onDelete }: DetailsProps) {
+  const { name, description, file, needsSetup, source } = role
   return (
     <>
       <div className="role-head"><span className="role-badge"><RoleIcon role={name} size={40} /></span><h2>{name}</h2></div>
@@ -45,9 +87,13 @@ function Details({ role, people, onEdit, onDelete }: DetailsProps) {
       <h3>Who has it</h3>
       {people.length > 0 ? <ul className="role-people">{people.map((p) => <li key={p.id}><Face person={p} size={30} /> {p.name}</li>)}</ul> : <p className="role">Nobody yet</p>}
       <h3>Instructions</h3>
-      {file === null && <p className="error">No instructions yet, so nobody can get this role. Create ~/.claude/agents/{agentNameOf(name)}.md</p>}
+      {file === null && <p className="error">No instructions yet, so nobody can get this role. {canWrite ? 'Write some here, or create' : 'Create'} ~/.claude/agents/{agentNameOf(name)}.md</p>}
+      {file === null && canWrite && <button type="button" className="new-agents" onClick={onEdit}>Write instructions</button>}
       {file && <p className="role"><code>{file}</code></p>}
-      {file && isAuditor(name) && <p className="role">Comes with EverTower and runs from its folder.</p>}
+      {source === 'included' && <p className="role">Comes with EverTower.</p>}
+      {source === 'own' && <p className="role">Your own role. Edit the file to change the instructions. It stays when you delete the role here.</p>}
+      {needsSetup && <><p className="error">Claude Code doesn’t find it yet. Run this once in the <code>ever-tower</code> folder:</p><pre><code>npm run setup</code></pre></>}
+      {file && isAuditor(name) && !source && <p className="role">Comes with EverTower and runs from its folder.</p>}
       {file === undefined && <p className="role">A standard agent. It needs no instructions.</p>}
       <div className="role-actions">
         <button type="button" className="quiet" aria-label={`Edit ${name}`} onClick={onEdit}>Edit</button>
@@ -59,23 +105,23 @@ function Details({ role, people, onEdit, onDelete }: DetailsProps) {
 
 interface CardProps { role: Role; people: Person[]; isChosen: boolean; onChoose: () => void }
 
-const Card = ({ role: { name, description, file }, people, isChosen, onChoose }: CardProps) => (
+const Card = ({ role: { name, description, file, needsSetup }, people, isChosen, onChoose }: CardProps) => (
   <li>
     <button type="button" className="role-card" aria-pressed={isChosen} aria-label={name} onClick={onChoose}>
       <span className="role-badge"><RoleIcon role={name} size={28} /></span>
       <span className="role-text"><b>{name}</b><small>{description || 'No description yet.'}</small></span>
       <span className="role-foot">
-        {file === null ? <span className="role-missing">Needs instructions</span> : <span className="role-ready">Ready</span>}
+        {file === null ? <span className="role-missing">Needs instructions</span> : needsSetup ? <span className="role-missing">Needs setup</span> : <span className="role-ready">Ready</span>}
         <span className="role-faces">{people.slice(0, 3).map((p) => <img key={p.id} src={p.photo} alt="" width={22} height={22} />)}{people.length > 3 && `+${people.length - 3}`}</span>
       </span>
     </button>
   </li>
 )
 
-interface Props { roles: Role[]; people: Person[]; onClose: () => void; onSaved: () => Promise<void> }
+interface Props { roles: Role[]; people: Person[]; /** Missing when own roles have no folder. */ rolesDir?: string | undefined; onClose: () => void; onSaved: () => Promise<void> }
 
 /** All roles as cards, in groups. The chosen one is beside them. */
-export function RoleDialog({ roles, people, onClose, onSaved }: Props) {
+export function RoleDialog({ roles, people, rolesDir, onClose, onSaved }: Props) {
   const [search, setSearch] = useState('')
   const [chosenId, setChosenId] = useState<string | null>(null)
   /** The role in the form: its id, "new" or none. */
@@ -97,9 +143,9 @@ export function RoleDialog({ roles, people, onClose, onSaved }: Props) {
     }
   }
   const form = editing === 'new'
-    ? <><h2>New role</h2><RoleForm key="new" role={null} onCancel={() => edit(null)} onSave={(role) => void run(() => createRole(role))} /></>
+    ? <><h2>New role</h2><RoleForm key="new" role={null} canWrite={rolesDir !== undefined} onCancel={() => edit(null)} onSave={(role) => void run(() => createRole(role))} /></>
     : chosen && editing === chosen.id
-      ? <><h2>Edit {chosen.name}</h2><RoleForm key={chosen.id} role={chosen} onCancel={() => edit(null)} onSave={(next) => void run(() => send('PATCH', `/api/roles/${chosen.id}`, next))} /></>
+      ? <><h2>Edit {chosen.name}</h2><RoleForm key={chosen.id} role={chosen} canWrite={rolesDir !== undefined && chosen.file === null} onCancel={() => edit(null)} onSave={(next) => void run(() => send('PATCH', `/api/roles/${chosen.id}`, next))} /></>
       : null
   return (
     <Modal label="Roles" className="dialog role-window" onClose={onClose}>
@@ -120,10 +166,11 @@ export function RoleDialog({ roles, people, onClose, onSaved }: Props) {
           {groups.length === 0 && <p className="role">No role matches “{search}”.</p>}
         </div>
         <section className={`role-details ${chosen && editing !== 'new' ? TINTS[groupOf(chosen)] : 'tint-own'}`} aria-label="Chosen role">
-          {form ?? (chosen && <Details role={chosen} people={having(chosen)} onEdit={() => edit(chosen.id)} onDelete={() => void run(() => send('DELETE', `/api/roles/${chosen.id}`))} />)}
+          {form ?? (chosen && <Details role={chosen} canWrite={rolesDir !== undefined} people={having(chosen)} onEdit={() => edit(chosen.id)} onDelete={() => void run(() => send('DELETE', `/api/roles/${chosen.id}`))} />)}
           {error && <p className="error" role="alert">{error}</p>}
         </section>
       </div>
+      {rolesDir !== undefined && <OwnFolder dir={rolesDir} />}
     </Modal>
   )
 }

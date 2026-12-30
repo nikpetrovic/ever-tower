@@ -4,7 +4,8 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
 import { TOOL_NAMES } from '../shared/tools.ts'
-import type { OtherTool, Tool } from '../shared/tools.ts'
+import { roleFilesIn } from './roleFolders.ts'
+import type { FolderKind, OtherTool, Tool } from '../shared/tools.ts'
 import type { FolderList, Place, TowerEvent } from '../shared/types.ts'
 import { defaults } from './config.ts'
 import type { Config } from './config.ts'
@@ -117,10 +118,12 @@ function isSafe(dir: string, uid: number): boolean {
 }
 
 /** Why a folder can't be used for a tool, in words for the user, or null. */
-export function folderProblem(tool: Tool, dir: string, uid = process.getuid?.()): string | null {
+export function folderProblem(tool: FolderKind, dir: string, uid = process.getuid?.()): string | null {
   if (!isFolder(dir)) return `There is no folder ${dir}`
   const own = tool === 'pi' ? piAgentDir(dir) : dir
-  if (uid !== undefined && isFolder(own) && ![dir, own].every((path) => isSafe(path, uid))) return `EverTower can’t use ${dir}, because other accounts on this computer could change something in it, and agents would then run it as you.`
+  const isOpen = () => tool === 'roles' && !roleFilesIn(dir).every((path) => isPrivate(path, uid!))
+  if (uid !== undefined && isFolder(own) && (![dir, own].every((path) => isSafe(path, uid)) || isOpen())) return `EverTower can’t use ${dir}, because other accounts on this computer could change something in it, and agents would then run it as you.`
+  if (tool === 'roles') return null
   return isUsedBy(tool, dir) ? null : `This doesn’t look like the folder of ${TOOL_NAMES[tool]}. It should contain ${SIGNS[tool].slice(0, 2).map((s) => `“${s}”`).join(' or ')}.`
 }
 
@@ -135,8 +138,8 @@ export const toFolder = (typed: string): string => {
 const PROTECTED = new Set(['Desktop', 'Documents', 'Downloads', 'Library', 'Movies', 'Music', 'Pictures'].map((name) => join(homedir(), name)))
 
 /** Whether a tool has kept sessions in a folder. More certain than what `folderProblem` asks for. */
-function hasSessionsOf(tool: Tool, dir: string): boolean {
-  if (PROTECTED.has(dir)) return false
+function hasSessionsOf(tool: FolderKind, dir: string): boolean {
+  if (tool === 'roles' || PROTECTED.has(dir)) return false
   try {
     if (tool === 'pi') return readdirSync(join(piAgentDir(dir), 'sessions')).some((name) => name.startsWith('--'))
     // Named after the path of a project. Other programs have a folder called "projects" too.
@@ -155,7 +158,7 @@ const isFolderIn = (dir: string, name: string): boolean => {
 }
 
 /** The folders in a folder, or in the nearest one above it that exists. Those of the tool come first, hidden ones last. */
-export function listFolders(tool: Tool, asked: string): FolderList {
+export function listFolders(tool: FolderKind, asked: string): FolderList {
   const dir = isFolder(asked) || dirname(asked) === asked ? asked : null
   if (dir === null) return listFolders(tool, dirname(asked))
   const folders = readdirSync(dir).filter((name) => isFolderIn(dir, name)).map((name) => ({ name, fits: hasSessionsOf(tool, join(dir, name)) }))
@@ -164,9 +167,9 @@ export function listFolders(tool: Tool, asked: string): FolderList {
 }
 
 /** Puts a folder into the settings file, and leaves everything else there as it is. */
-export function saveFolder(file: string, tool: Tool, dir: string): void {
+export function saveFolder(file: string, tool: FolderKind, dir: string): void {
   const before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Record<string, object> : {}
-  const next = tool === 'claude' ? { ...before, claudeDir: dir } : { ...before, [tool]: { ...defaults()[tool], ...before[tool], dir } }
+  const next = tool === 'roles' ? { ...before, rolesDir: dir } : tool === 'claude' ? { ...before, claudeDir: dir } : { ...before, [tool]: { ...defaults()[tool], ...before[tool], dir } }
   // A half-written file would keep EverTower from starting.
   writeFileSync(`${file}.new`, `${JSON.stringify(next, null, 2)}\n`)
   renameSync(`${file}.new`, file)

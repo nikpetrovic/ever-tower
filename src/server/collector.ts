@@ -12,6 +12,7 @@ import { HELPER_NAME } from './courier.ts'
 import { createJoiner } from './join.ts'
 import { parsePiLines, piFolderName, piSessionsDir, sessionIdOf } from './pi.ts'
 import type { AddOnSession, PiRole, PiSession } from './piLink.ts'
+import { roleFolders } from './roleFolders.ts'
 import { createRolesInUse } from './rolesInUse.ts'
 import type { LastPlace, NewStart, OpenSession } from './rolesInUse.ts'
 import { memberFor, removedBefore } from './roster.ts'
@@ -38,7 +39,7 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 
 export function createCollector({ config, store, towerDir, listAgents, listPi = async () => [], listCopilot = async () => [], setPiRole = async () => false }: Deps) {
   const joiner = createJoiner(store)
-  const roles = createRolesInUse({ store, claudeDir: config.claudeDir, ...(towerDir && { towerDir }) })
+  const roles = createRolesInUse({ store, claudeDir: config.claudeDir, ...(config.rolesDir && { folders: roleFolders(config.claudeDir, config.rolesDir) }), ...(towerDir && { towerDir }) })
   const hasHistory = createHistory(config)
   const listeners = new Set<(e: TowerEvent) => void>()
   const projectsDir = join(config.claudeDir, 'projects')
@@ -477,6 +478,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     },
     rolesWithFiles: () => {
       roles.forget()
+      roles.adopt()
       return roles.withFiles(store.roles())
     },
     async refreshStates(): Promise<void> {
