@@ -49,7 +49,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
   - In a message you can say "run all checks", "only the tester", "no checks this time" or the name of another workflow. **Run now** in the window asks the worker for one helper or all of them.
   - EverTower tells the worker with each message which steps are due, and sees in the session's files which helpers really ran. "Once a day" means with the first task of a day: without work, nothing runs.
   - Each helper uses tokens of the worker's tool. A role with `Bash`, such as the tester, is kept from changing files only by its instructions.
-  - In pi this needs the current add-on (`npm run setup`, then `/reload`). When the instructions of a helper change, save the workflow again so that pi gets the new ones.
+  - In pi this needs the current add-on (`npm run setup`, then `/reload`). When the instructions of a helper change, pi gets the new ones only after you accept them: open the workflow and click **Edit**.
 - **Your own roles:** write them under Roles, with **+ New role**, or put a Markdown file into your folder. It is `~/.ever-tower/roles` until you choose another one there. After changing the folder, run `npm run setup` once more.
 - **Role file changed:** in pi, an agent keeps the version of its role that you approved, also when someone changes the file. The profile shows what changed, and **Use the new version** applies it. After you give an agent in pi another role, you approve its instructions the same way. In Claude Code a changed file counts from the next start of the session.
 - **Limits:** write them as `tools: Read, Grep`. When EverTower can't tell for sure what a role may do, nobody gets it, and the page names the line to correct.

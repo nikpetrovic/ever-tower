@@ -21,9 +21,10 @@ const NOON = '2026-12-30T12:00:00'
 const at = (time: string) => new Date(`2026-12-30T${time}:00`).toISOString()
 const step = (role: string, when: When = { every: 1 }, o: Partial<Step> = {}): Step => ({ id: randomUUID(), role, task: `Do ${role}.`, when, then: 'worker', ...o })
 const flow = (steps: Step[], o: Partial<Workflow> = {}): Workflow => ({ id: randomUUID(), repo: 'ever-news', name: 'Software', isDefault: true, steps, ...o })
-const helper = (agent: string): Helper => ({ agent, obstacle: null, path: `/agents/${agent}.md`, tools: ['Read'], print: `print of ${agent}` })
+const helper = (agent: string): Helper => ({ agent, obstacle: null, path: `/agents/${agent}.md`, tools: ['Read'], print: `print of ${agent}${edited}`, text: 'Do it.' })
+let edited = ''
 let store: Store, broken: string[], app: ReturnType<typeof buildServer>
-const helperFor = (_repo: string, role: string): Helper => (broken.includes(role) ? { agent: null, obstacle: { reason: 'Needs the setup.', ways: [] }, path: null, tools: null, print: null } : helper(`tower-${role}`))
+const helperFor = (_repo: string, role: string): Helper => (broken.includes(role) ? { agent: null, obstacle: { reason: 'Needs the setup.', ways: [] }, path: null, tools: null, print: null, text: null } : helper(`tower-${role}`))
 const workflows = () => createWorkflows({ store, helperFor, now: () => new Date(NOON) })
 const save = (w: Workflow, when = at('00:00')) => { store.saveWorkflow(w, when); return w }
 const sam = () => store.people().find((p) => p.id === 'news-worker')!
@@ -34,6 +35,7 @@ const task = (from: string, to: string, session = 's1') => { store.addChange({ s
 beforeEach(() => {
   store = openStore(':memory:', testConfig)
   broken = []
+  edited = ''
   store.addSession('s1', { cwd: cwd() })
   app = buildServer({ config: { ...testConfig, dataDir: mkdtempSync(join(tmpdir(), 'flow-')) }, store, collector: { helperFor, states: () => [], running: () => [], rolesWithFiles: () => store.roles(), items: () => [], warnings: () => [], subscribe: () => () => {} }, outbox: {}, workflows: workflows() } as never)
 })
@@ -162,7 +164,6 @@ describe('changing workflows', () => {
     expect((await put(a)).statusCode).toBe(204)
     expect(store.workflows()).toMatchObject([{ name: 'Software', isDefault: true }])
     await put(b)
-    expect(store.workflows()[1]!.steps[1]!.print).toBe('print of tower-tester')
     expect(store.workflows().map((w) => w.isDefault)).toEqual([false, true])
     expect((await call('GET', '/api/state')).json()).toMatchObject({ workflows: [{ id: a.id }, { id: b.id, steps: [{}, { role: 'tester', isDue: true }] }] })
     await call('DELETE', `/api/workflows/${b.id}`)
@@ -189,6 +190,18 @@ describe('changing workflows', () => {
     await put(w)
     broken = ['tester']
     expect((await put({ ...w, name: 'New name' })).statusCode).toBe(204)
+  })
+  it('accepts only instructions that the page has shown, and keeps the earlier ones otherwise', async () => {
+    const w = flow([step('worker'), step('tester', { every: 1 }, { print: 'print of tower-tester' })])
+    const print = () => store.workflows()[0]!.steps[1]!.print
+    await put(w)
+    edited = ' 2'
+    expect((await put({ ...w, name: 'New name' })).statusCode).toBe(204)
+    expect(print()).toBe('print of tower-tester')
+    const withPrint = (p: string) => ({ ...w, steps: [w.steps[0]!, { ...w.steps[1]!, print: p }] })
+    expect((await put(withPrint('made up'))).json()).toMatchObject({ message: expect.stringMatching(/just changed/) })
+    expect((await put(withPrint('print of tower-tester 2'))).statusCode).toBe(204)
+    expect(print()).toBe('print of tower-tester 2')
   })
   it('says which roles can be helpers in a project', async () => {
     broken = ['writer']

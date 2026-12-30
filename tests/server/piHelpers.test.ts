@@ -48,6 +48,7 @@ it('stops offering a helper whose instructions have changed, until the workflow 
   await c.refreshStates()
   expect(setPiHelpers).toHaveBeenLastCalledWith('p1', [])
   expect(c.helperFor('ever-news', 'tester', 'old').obstacle?.reason).toMatch(/have changed since/)
+  expect(c.helperFor('ever-news', 'tester').text).toMatch(/^Tools: Read, Bash\n\n\s*Do something else/)
   save()
   await c.refreshStates()
   expect(setPiHelpers).toHaveBeenLastCalledWith('p1', [expect.objectContaining({ text: expect.stringContaining('something else') })])

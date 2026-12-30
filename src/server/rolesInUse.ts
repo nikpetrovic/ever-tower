@@ -34,7 +34,7 @@ const helperProblemInPi = (role: string, session: PiSession | undefined): Obstac
     : !session.helpers ? { reason: 'The EverTower add-on in the worker’s pi session is too old to start helpers.', ways: [{ title: 'Update the add-on', steps: [{ text: 'Run this in a terminal.', command: inFolder(TOWER, 'npm run setup') }, { text: 'Type /reload in the pi session. This continues by itself.' }] }] }
       : null
 /** pi gets the instructions from EverTower, so a changed file only counts once the user has seen it. */
-const changedSince = (role: string): Obstacle => ({ reason: `The instructions of the ${role} have changed since you saved this workflow.`, ways: [{ title: 'Use the new ones', steps: [{ text: `Read them in Roles. Then open this workflow, click “Edit” and “Save”.` }] }] })
+const changedSince = (role: string): Obstacle => ({ reason: `The instructions of the ${role} have changed since you saved this workflow.`, ways: [{ title: 'Use the new ones', steps: [{ text: `Read them in Roles. Then open this workflow, click “Edit”, look at the new instructions and accept them.` }] }] })
 const PENDING: Obstacle = { reason: 'The role isn’t applied in this session yet. EverTower tries again every few seconds.', ways: [{ title: 'If this stays', steps: [{ text: 'Type /reload in the pi session.' }] }] }
 
 const NOT_APPROVED: Obstacle = { reason: 'You haven’t approved the instructions of this role yet.', ways: [{ title: 'Approve them', steps: [{ text: 'Read them in the profile, then click “Use this version”.' }] }] }
@@ -288,7 +288,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     helperFor(role: string, tool: Tool, path: string, inPi?: PiSession, print?: string): Helper {
       const session: OpenSession = { startedWith: null, agent: { sessionId: '?', name: role, project: basename(path), path, status: 'offline', ...(tool !== 'claude' && { tool }) }, ...(inPi && { pi: inPi }) }
       const file = currentFile(role, session)
-      const found = { agent: file?.name ?? null, path: file?.path ?? null, tools: file?.tools ?? null }
+      const found = { agent: file?.name ?? null, path: file?.path ?? null, tools: file?.tools ?? null, text: file && `Tools: ${file.tools?.join(', ') ?? 'all'}\n\n${file.instructions}` }
       const given = file && piRoleFor(role, factsOf(session), [file])
       if (tool === 'pi') {
         const obstacle = helperProblemInPi(role, inPi) ?? check(role, session) ?? (print !== undefined && print !== given?.print ? changedSince(role) : null)

@@ -635,3 +635,5 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .profile-helpers li span::first-letter { text-transform: uppercase; }
 .flow-projects .entry[aria-pressed="true"] { background: var(--chosen); font-weight: 600; }
 .flow-editor .actions { position: sticky; bottom: -28px; margin-inline: -24px; padding: 12px 24px; border-top: 1px solid var(--line); background: #fff; }
+.flow-fields details pre { max-height: 260px; margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: #fff; overflow: auto; white-space: pre-wrap; font-size: 13px; }
+.flow-fields .obstacle .button { margin-top: 8px; background: #fff; }
