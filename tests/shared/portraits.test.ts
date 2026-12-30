@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { MEN, WOMEN } from '../../src/shared/names.ts'
-import { isManIn, namesFor, PORTRAITS, portraitsFor, suggestName } from '../../src/shared/portraits.ts'
+import { isManIn, isUploaded, namesFor, PORTRAITS, portraitsFor, suggestName } from '../../src/shared/portraits.ts'
 import { testConfig } from '../config.ts'
 
 it('offers men for technical roles, women for liaisons, and both for others', () => {
@@ -51,5 +51,21 @@ describe('on every installation', () => {
     const taken = { ...testConfig.people[0]!, name: `${first!.firstName} W News` }
     expect(portraitsFor('researcher', [taken], [], null, 'one').map((p) => p.firstName)).not.toContain(first!.firstName)
     expect(namesFor('/photos/x.jpg', false, [], 'one').every((n) => WOMEN.includes(n))).toBe(true)
+  })
+})
+
+describe('photos created here', () => {
+  const photo = (kind: string, n: number) => `/photos/${kind}-00000000-0000-4000-8000-00000000000${n}.png`
+  const created = [photo('woman', 1), photo('man', 2), photo('man', 3)]
+  it('come first, with names of their own, and the included ones stay behind them', () => {
+    const all = portraitsFor('researcher', [], [], null, 'here', created)
+    expect(all.slice(0, 3).map((p) => [p.photo, p.isMan])).toEqual([[created[0], false], [created[1], true], [created[2], true]])
+    expect(all.slice(3)).toEqual(portraitsFor('researcher', [], [], null, 'here'))
+    expect(new Set(all.map((p) => p.firstName)).size).toBe(all.length)
+  })
+  it('follow the same rules', () => {
+    expect(portraitsFor('worker', [], [created[1]!], null, 'here', created)[0]!.photo).toBe(created[2])
+    expect(portraitsFor('liaison', [], [], null, 'here', created).filter((p) => created.includes(p.photo)).map((p) => p.photo)).toEqual([created[0]])
+    expect([isManIn(created[0]!), isManIn(created[1]!), isUploaded(created[0]!), isManIn('/photos/man-x.png'), isUploaded('/photos/00000000-0000-4000-8000-000000000001.png')]).toEqual([false, true, false, null, true])
   })
 })

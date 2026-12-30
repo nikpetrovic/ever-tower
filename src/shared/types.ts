@@ -273,7 +273,12 @@ export interface FolderList {
   folders: { name: string; /** The tool keeps its files there. */ fits: boolean }[]
 }
 
+/** Photos of invented people that were created here. */
+export interface PortraitState { /** Nobody has had these. Newest first. */ photos: string[]; canCreate: boolean; making: { done: number; total: number } | null; /** Why the last time failed. */ problem: string | null }
+
 export interface TowerState {
+  /** Missing in tests that don't need it. */
+  portraits?: PortraitState
   /** Missing in tests that don't need it. */
   places?: Place[]
   /** Missing when EverTower runs without Signal. */

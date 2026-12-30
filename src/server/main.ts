@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { createCollector } from './collector.ts'
@@ -11,6 +12,7 @@ import { createPiLink } from './piLink.ts'
 import { createPlaces, RESTART_CODE, useFolders } from './places.ts'
 import { checkPort, HOST, startProblem } from './port.ts'
 import { openStore } from './store.ts'
+import { createPortraitMaker } from './portraitMaker.ts'
 import { createSignal } from './signal.ts'
 import { createSignalCli } from './signalCli.ts'
 import { createPiModels, createSuggester, runQuietly } from './suggest.ts'
@@ -40,7 +42,10 @@ async function main(): Promise<void> {
   const places = createPlaces({ config, claude: collector.claude, isReached: collector.isReached })
   /** Only `npm start` and `npm run dev` start the server again. */
   const restart = process.env.EVER_TOWER_RESTARTS ? () => void stop(RESTART_CODE) : null
-  const app = buildServer({ config, store, collector, outbox, employer, suggester, signal, places, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
+  const photosDir = join(config.dataDir, 'photos')
+  mkdirSync(photosDir, { recursive: true, mode: 0o700 })
+  const portraits = config.copilot && createPortraitMaker({ photosDir, isUsed: (photo) => store.photoOwner(photo) !== null })
+  const app = buildServer({ ...(portraits && { portraits }), config, store, collector, outbox, employer, suggester, signal, places, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   places.start()

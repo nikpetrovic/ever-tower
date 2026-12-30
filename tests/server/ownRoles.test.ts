@@ -207,6 +207,18 @@ describe('own roles', () => {
       put(join(own(), 'gone.md'), 'gone')
       expect(inUse().check('gone', session('gone'))!.reason).toMatch(/doesn’t find/)
     })
+    it('also when a project’s differs only in upper and lower case, or something in the project can’t be seen', () => {
+      const project = join(root, 'project')
+      const there = { ...session('pilot'), agent: { ...session('pilot').agent, path: project } }
+      put(join(project, '.claude/agents/p.md'), 'pilot')
+      expect(inUse().check('pilot', there)).toBeNull()
+      put(join(project, '.claude/agents/p.md'), 'Pilot')
+      expect(inUse().check('pilot', there)!.ways[0]!.steps[0]!.text).toMatch(/only in upper and lower case/)
+      rmSync(join(project, '.claude/agents/p.md'))
+      expect(inUse().check('pilot', there)).toBeNull()
+      for (let i = 0; i < 1001; i++) mkdirSync(join(project, `.claude/agents/d${i}`))
+      expect(inUse().check('pilot', there)!.ways[0]!.steps[0]!.text).toMatch(/too many folders/)
+    })
     it('but the same file found in two ways is one', () => {
       symlinkSync(join(agents(), 'pilot.md'), join(agents(), 'again.md'))
       expect(why('pilot')).toBeNull()
