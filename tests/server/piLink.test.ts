@@ -9,6 +9,7 @@ import { createPiLink } from '../../src/server/piLink.ts'
 
 let dir: string, idle: boolean, sessionId: string, handlers: Record<string, (event: object, ctx: unknown) => unknown>
 let entries: object[], active: string[]
+let helperTool: { description: string; execute: (id: string, params: object, signal: AbortSignal | undefined, onUpdate: unknown, ctx: unknown) => Promise<{ content: { text: string }[]; details: object }> }
 const ALL = ['read', 'bash', 'web_search', 'codemode']
 const sendUserMessage = vi.fn()
 const ctx = { cwd: '/x', hasUI: false, isIdle: () => idle, ui: { notify: vi.fn() }, sessionManager: { getSessionId: () => sessionId, getSessionName: () => 'Fix logo', getEntries: () => entries } }
@@ -25,7 +26,7 @@ const load = () => {
   addOn({
     on: (name: string, fn: (event: object, ctx: unknown) => unknown) => { handlers[name] = fn }, sendUserMessage,
     appendEntry: (customType: string, data: object) => { entries.push({ type: 'custom', customType, data }) },
-    getAllTools: () => ALL.map((name) => ({ name })), getActiveTools: () => active, setActiveTools: (names: string[]) => { active = names },
+    getAllTools: () => ALL.map((name) => ({ name })), getActiveTools: () => active, setActiveTools: (names: string[]) => { active = names }, registerTool: (tool: typeof helperTool) => { helperTool = tool },
   } as never)
   handlers.session_start!({}, ctx)
 }
@@ -62,7 +63,7 @@ describe('connection to pi', () => {
   })
   it('lists open sessions with their status', async () => {
     const link = createPiLink(dir)
-    expect(await link.list()).toEqual([{ sessionId: 'p1', cwd: '/x', name: 'Fix logo', busy: false, takesRoles: true, tools: ALL, role: null }])
+    expect(await link.list()).toEqual([{ sessionId: 'p1', cwd: '/x', name: 'Fix logo', busy: false, takesRoles: true, tools: ALL, role: null, helpers: [] }])
     idle = false
     expect(await link.list()).toMatchObject([{ busy: true }])
   })
@@ -173,5 +174,53 @@ describe('a role in pi', () => {
     expect(await link.setRole('p2', researcher)).toBe(false)
     expect(await link.setRole('p1', { ...researcher, text: 5 as never })).toBe(false)
     expect(entries).toEqual([])
+  })
+})
+
+describe('helpers in pi', () => {
+  const tester = { name: 'tower-tester', print: 't1', text: 'You test.', tools: ['read'] }
+  const run = (name = 'tower-tester', signal?: AbortSignal) => helperTool.execute('c1', { name, task: '@all of it' }, signal, undefined, { ...ctx, cwd: dir, model: { provider: 'openai', id: 'gpt' } })
+  let script: string
+  const [, , ...rest] = process.argv
+  const before = process.argv[1]!
+  /** Stands in for pi itself: prints what it was started with, like pi does in this mode. */
+  const pretend = (message: object, code = 0) => {
+    script = join(dir, 'pi.mjs')
+    writeFileSync(script, `const m = ${JSON.stringify(message)}; const said = JSON.stringify({ args: process.argv.slice(2), helper: process.env.EVER_TOWER_HELPER });
+      console.log('{"type":"agent_start"}'); console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop', content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: said }], ...m } })); process.exitCode = ${code}`)
+    process.argv[1] = script
+  }
+  afterEach(() => { process.argv = [process.argv[0]!, before, ...rest] })
+
+  it('offers the tool only while there are helpers, and says which ones', async () => {
+    const link = createPiLink(dir)
+    expect(await link.setHelpers('p1', [tester])).toBe(true)
+    expect([active, helperTool.description]).toEqual([['read', 'bash', 'run_helper'], expect.stringContaining('tower-tester')])
+    expect(await link.list()).toMatchObject([{ helpers: ['t1'] }])
+    await link.setHelpers('p1', [])
+    expect(active).toEqual(['read', 'bash'])
+    expect(await link.setHelpers('p2', [tester])).toBe(false)
+    expect(await link.setHelpers('p1', [{ ...tester, text: 5 as never }])).toBe(false)
+  })
+  it('starts one with its own instructions, only its tools and the same model, and returns its report', async () => {
+    pretend({})
+    await createPiLink(dir).setHelpers('p1', [tester])
+    const { content, details } = await run()
+    expect(details).toEqual({ agent: 'tower-tester' })
+    expect(JSON.parse(content[0]!.text)).toEqual({ helper: '1', args: ['--mode', 'json', '-p', '--no-session', '--model', 'openai/gpt', '--tools', 'read', '--append-system-prompt', 'You test.', '--', 'Your task: @all of it'] })
+  })
+  it('fails when it can’t finish, isn’t in the workflow or is stopped', async () => {
+    pretend({ stopReason: 'error', content: [], errorMessage: 'No credit' })
+    await createPiLink(dir).setHelpers('p1', [tester])
+    await expect(run()).rejects.toThrow('No credit')
+    await expect(run('other')).rejects.toThrow('no helper “other”')
+    await expect(run('tower-tester', AbortSignal.abort())).rejects.toThrow('stopped')
+  })
+  it('does nothing in the session of a helper', () => {
+    process.env.EVER_TOWER_HELPER = '1'
+    const on = vi.fn()
+    addOn({ on } as never)
+    delete process.env.EVER_TOWER_HELPER
+    expect(on).not.toHaveBeenCalled()
   })
 })

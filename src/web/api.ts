@@ -1,5 +1,5 @@
 import type { FolderKind } from '../shared/tools.ts'
-import type { RoleInput, Assignment, Conversation, FolderList, NewRole, Obstacle, Outgoing, Person, Role, SessionChoices, TowerState } from '../shared/types.ts'
+import type { RoleInput, Assignment, Conversation, FolderList, HelperRole, NewRole, Obstacle, Outgoing, Person, Role, SessionChoices, TowerState } from '../shared/types.ts'
 
 /** The server's answer when something can't be done, with what to do instead when it knows. */
 export class Refusal extends Error {
@@ -87,3 +87,6 @@ export async function sendMessage(message: OutgoingMessage): Promise<void> {
   })
   await check(response)
 }
+
+export const loadHelperRoles = async (project: string): Promise<HelperRole[]> =>
+  (await check(await fetch(`/api/workflows/helpers?project=${encodeURIComponent(project)}`))).json() as Promise<HelperRole[]>

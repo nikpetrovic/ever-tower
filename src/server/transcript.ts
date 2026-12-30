@@ -2,6 +2,10 @@
 export type RawEvent =
   | { type: 'session'; sessionId: string; cwd?: string; agent?: string; name?: string }
   | { type: 'subagent'; sessionId: string; ids: string[] }
+  /** The agent has started another one, with the instructions of `agent`. */
+  | { type: 'helper'; sessionId: string; id: string; at: string; agent: string }
+  /** The agent has changed a file. */
+  | { type: 'change'; sessionId: string; at: string }
   | { type: 'sent'; sessionId: string; toolUseId: string; at: string; to: string; text: string; summary: string | null }
   | { type: 'sentResult'; sessionId: string; toolUseId: string; ok: boolean; msgId: string | null }
   | { type: 'received'; sessionId: string; recordId: string; at: string; msgId: string | null; fromAddress: string; fromName: string | null; text: string }
@@ -29,6 +33,7 @@ const problem = (text: string): ParseResult => ({ events: [], problem: text })
 const one = (event: RawEvent): ParseResult => ({ events: [event], problem: null })
 
 const NAME_FIELDS: Record<string, string> = { 'agent-name': 'agentName', 'custom-title': 'customTitle', 'ai-title': 'aiTitle' }
+const CHANGING = ['Edit', 'Write', 'NotebookEdit']
 const WRITE_COMMAND = />\s*["']?[^\s"'|;&]*inbox\.md|\bsed\s+-i|\btee\b|\b(python3?|perl|node)\b/
 
 function writesInbox(name: string, input: Json, cwd: string): boolean {
@@ -48,12 +53,15 @@ function parseToolUse(block: Json, c: Context): ParseResult {
     const text = typeof input.message === 'string' ? input.message : JSON.stringify(input.message)
     return one({ type: 'sent', sessionId: c.sessionId, toolUseId, at: c.at, to, text, summary: str(input.summary) })
   }
-  if (name === 'Agent' && str(input.name)) return one({ type: 'subagent', sessionId: c.sessionId, ids: [String(input.name)] })
+  if (name === 'Agent') {
+    const [id, agent] = [str(block.id), str(input.subagent_type)]
+    return { events: [...(str(input.name) ? [{ type: 'subagent' as const, sessionId: c.sessionId, ids: [String(input.name)] }] : []), ...(id && agent ? [{ type: 'helper' as const, sessionId: c.sessionId, id, at: c.at, agent }] : [])], problem: null }
+  }
   if (writesInbox(name, input, c.cwd)) {
     const written = Object.values(input).filter((v) => typeof v === 'string').join('\n')
     return one({ type: 'inboxTouch', sessionId: c.sessionId, at: c.at, written })
   }
-  return nothing
+  return CHANGING.includes(name) ? one({ type: 'change', sessionId: c.sessionId, at: c.at }) : nothing
 }
 
 function parseToolResult(block: Json, result: unknown, c: Context): ParseResult {

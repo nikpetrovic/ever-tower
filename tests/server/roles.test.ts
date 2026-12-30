@@ -48,11 +48,11 @@ beforeEach(async () => {
 describe('roles', () => {
   it('are there from the start with a description, also those from the settings file', async () => {
     const all = await roles()
-    expect(all.map((r) => r.name)).toEqual(['worker', 'liaison', 'researcher', 'writer', 'reviewer', ...AUDITORS])
+    expect(all.map((r) => r.name)).toEqual(['worker', 'liaison', 'researcher', 'writer', 'reviewer', 'tester', ...AUDITORS])
     expect(all.every((r) => r.description.length > 20)).toBe(true)
-    config = { ...config, people: [...config.people, { ...config.people[0]!, id: 'x', role: 'tester', agent: 'tester' }] }
+    config = { ...config, people: [...config.people, { ...config.people[0]!, id: 'x', role: 'pilot', agent: 'pilot' }] }
     await start()
-    expect((await roles()).at(-1)).toMatchObject({ name: 'tester', description: '' })
+    expect((await roles()).at(-1)).toMatchObject({ name: 'pilot', description: '' })
   })
   it('can be added, changed and deleted, and stay after a restart', async () => {
     const created = await call('POST', '/api/roles', { name: ' Editor ', description: 'Corrects texts.' })
@@ -62,17 +62,17 @@ describe('roles', () => {
     await start()
     expect((await roles()).at(-1)).toEqual({ id, name: 'editor', description: 'Corrects all texts.', file: null })
     expect((await call('DELETE', `/api/roles/${id}`)).statusCode).toBe(204)
-    expect(await roles()).toHaveLength(10)
+    expect(await roles()).toHaveLength(11)
   })
   it('that are new in EverTower join an older list, without changing what the user did', async () => {
     // A list from before the auditors: one role edited, one deleted, one of the user's own.
     const db = new DatabaseSync(join(config.dataDir, 'tower.db'))
-    db.exec(`DROP TABLE offered_roles; DELETE FROM roles WHERE name LIKE '%auditor' OR id = 'writer';
+    db.exec(`DROP TABLE offered_roles; DELETE FROM roles WHERE name LIKE '%auditor' OR id IN ('writer', 'tester');
       UPDATE roles SET description = 'Mine.' WHERE id = 'worker'; INSERT INTO roles VALUES ('own', 'Security Auditor', 'My own.')`)
     db.close()
     await start()
     const all = await roles()
-    expect(all.map((r) => r.name)).toEqual(['worker', 'liaison', 'researcher', 'reviewer', 'Security Auditor', ...AUDITORS.slice(1)])
+    expect(all.map((r) => r.name)).toEqual(['worker', 'liaison', 'researcher', 'reviewer', 'Security Auditor', 'tester', ...AUDITORS.slice(1)])
     expect([all[0]!.description, all[4]!.description]).toEqual(['Mine.', 'My own.'])
   })
   it('that were deleted stay deleted', async () => {

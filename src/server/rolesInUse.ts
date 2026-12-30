@@ -11,12 +11,13 @@ import type { AgentFile } from './agentFiles.ts'
 import { repoForPath } from './config.ts'
 import type { Member } from './config.ts'
 import type { ActiveRole, PiRole, PiSession } from './piLink.ts'
-import { checkRole, fileFor, freshCommand, isSameName, piRoleFor, problemInCopilot, restartCommand } from './roleCheck.ts'
+import { checkRole, fileFor, freshCommand, inFolder, isSameName, piRoleFor, problemInCopilot, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
 import { folderProblem } from './places.ts'
 import { foldersSeen, isLinked, roleTree, takenBy } from './roleFolders.ts'
 import type { RoleFolder, RoleFolders } from './roleFolders.ts'
 import type { Store } from './store.ts'
+import type { Helper } from './workflows.ts'
 
 interface Deps { store: Store; claudeDir: string; /** EverTower's own folder. */ towerDir?: string; /** Roles outside of Claude Code's own folders. */ folders?: RoleFolders; /** The same roles, where Copilot finds them. */ copilot?: { dir: string; folders?: RoleFolders } }
 /** What is needed to start someone new. */
@@ -27,6 +28,13 @@ const TOWER = resolve(import.meta.dirname, '../..')
 export interface LastPlace { sessionId: string; path: string }
 export interface OpenSession { agent: RunningAgent; startedWith: string | null | undefined; pi?: PiSession; /** An open session in Copilot. */ copilot?: { active: ActiveRole | null | undefined } }
 
+/** Why nobody in this pi session could start any helper. */
+const helperProblemInPi = (role: string, session: PiSession | undefined): Obstacle | null =>
+  !session ? { reason: `The worker’s pi session isn’t open, so EverTower can’t tell whether a ${role} would work there.`, ways: [{ title: 'Open it', steps: [{ text: 'Start the worker’s session. This continues by itself.' }] }] }
+    : !session.helpers ? { reason: 'The EverTower add-on in the worker’s pi session is too old to start helpers.', ways: [{ title: 'Update the add-on', steps: [{ text: 'Run this in a terminal.', command: inFolder(TOWER, 'npm run setup') }, { text: 'Type /reload in the pi session. This continues by itself.' }] }] }
+      : null
+/** pi gets the instructions from EverTower, so a changed file only counts once the user has seen it. */
+const changedSince = (role: string): Obstacle => ({ reason: `The instructions of the ${role} have changed since you saved this workflow.`, ways: [{ title: 'Use the new ones', steps: [{ text: `Read them in Roles. Then open this workflow, click “Edit” and “Save”.` }] }] })
 const PENDING: Obstacle = { reason: 'The role isn’t applied in this session yet. EverTower tries again every few seconds.', ways: [{ title: 'If this stays', steps: [{ text: 'Type /reload in the pi session.' }] }] }
 
 const NOT_APPROVED: Obstacle = { reason: 'You haven’t approved the instructions of this role yet.', ways: [{ title: 'Approve them', steps: [{ text: 'Read them in the profile, then click “Use this version”.' }] }] }
@@ -276,6 +284,20 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     },
     /** Whether someone new could get exactly what this lost person has. The settings file may name another agent for them, with other limits. */
     canMeetSuccessor: (person: Member): boolean => !person.tool && isSameRole(roleOf(person), person.role) && pathOf(person) !== '' && store.roles().some((r) => r.name === person.role),
+    /** Whether someone in this tool and folder could start a helper with this role. `inPi` is their open session there. */
+    helperFor(role: string, tool: Tool, path: string, inPi?: PiSession, print?: string): Helper {
+      const session: OpenSession = { startedWith: null, agent: { sessionId: '?', name: role, project: basename(path), path, status: 'offline', ...(tool !== 'claude' && { tool }) }, ...(inPi && { pi: inPi }) }
+      const file = currentFile(role, session)
+      const found = { agent: file?.name ?? null, path: file?.path ?? null, tools: file?.tools ?? null }
+      const given = file && piRoleFor(role, factsOf(session), [file])
+      if (tool === 'pi') {
+        const obstacle = helperProblemInPi(role, inPi) ?? check(role, session) ?? (print !== undefined && print !== given?.print ? changedSince(role) : null)
+        return { ...found, print: given?.print ?? null, obstacle, ...(file && given && !obstacle && { inPi: { ...given, name: file.name } }) }
+      }
+      // As if it were started already: only what is wrong with the role itself counts.
+      const started: OpenSession = { ...session, startedWith: file?.name ?? null, ...(file && tool === 'copilot' && { copilot: { active: { name: file.name, path: file.path, tools: file.tools } } }) }
+      return { ...found, print: given?.print ?? null, obstacle: check(role, started) }
+    },
     /** In the project, unless someone already runs in another folder and works for the project from there. */
     forNew: (project: string, folder = project): NewStart[] => store.roles().map(({ name, description }) => {
       const session: OpenSession = { startedWith: null, agent: { sessionId: '?', name, project: basename(folder), path: folder, status: 'offline' } }

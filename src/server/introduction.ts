@@ -27,7 +27,7 @@ const candidateIntroduction = ({ name, role, repo, character, succeeds }: Person
 const placeOf = ({ repo }: Person, folder: string | undefined) => folder && `Your project, ${repo}, is in the folder ${folder}. Work only for it, and look only there, apart from the instructions of your role.`
 
 /** What EverTower tells an agent about itself and the others, below a message from the user. */
-export function introductionFor(person: Person, people: Person[], /** Of their project, when their session runs elsewhere. */ folder?: string, /** Where the reports about their project belong. */ reports?: string): string {
+export function introductionFor(person: Person, people: Person[], /** Of their project, when their session runs elsewhere. */ folder?: string, /** Where the reports about their project belong. */ reports?: string, /** How work is done in their project, when they lead it. */ workflow?: string): string {
   if (person.candidate) return candidateIntroduction(person, people, placeOf(person, folder))
   const others = people.filter((p) => p.id !== person.id && !p.former && !p.candidate).map((p) => `${p.name} (${p.role} in ${p.repo}${p.assignment?.topic ? `, ${p.assignment.topic}` : ''})`)
   return [
@@ -36,6 +36,7 @@ export function introductionFor(person: Person, people: Person[], /** Of their p
     placeOf(person, folder),
     reports && isAuditor(person.role) && `The folder for your reports is ${reports}. It is outside the project, and the only place where you write.`,
     assignmentOf(person),
+    workflow,
     person.tookOver && `You have taken over from ${person.tookOver.name}, whose session is lost. You are someone else: you don’t know what they did or said, so never claim to remember it. Look it up in the project, or ask me.`,
     others.length > 0 && `Your colleagues: ${others.join(', ')}. First names mean these people.`,
     person.role === 'liaison' && 'I talk about work with the workers. Never contact me on your own: only answer me when I write to you, in that reply. What needs me goes to your worker in one short summary, under “Needs the working agent” in the inbox, and your worker asks me.',

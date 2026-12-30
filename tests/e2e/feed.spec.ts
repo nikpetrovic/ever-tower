@@ -764,8 +764,29 @@ test('defines a role once and keeps it', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Delete editor' }).click()
   await expect(dialog).toContainText('No role matches')
   await dialog.getByRole('searchbox').fill('')
-  await expect(dialog.locator('.role-card')).toHaveCount(10)
+  await expect(dialog.locator('.role-card')).toHaveCount(11)
   if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await page.screenshot({ path: join(process.env.SHOTS, 'roles-narrow.png') }) }
+})
+
+test('sets up a workflow for one project, and keeps it', async ({ page }) => {
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: 'Workflows' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Workflows' })
+  await expect(dialog).toContainText('has no workflow')
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'flow-empty.png') })
+  await dialog.getByRole('button', { name: 'Software' }).click()
+  await expect(dialog.getByLabel('Step 4', { exact: true })).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'flow-edit.png') })
+  while (await dialog.getByRole('button', { name: 'Remove step 2' }).count()) await dialog.getByRole('button', { name: 'Remove step 2' }).click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Software' })).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'flow-view.png') })
+  await page.reload()
+  await page.getByRole('button', { name: 'Workflows' }).click()
+  await expect(dialog).toContainText('Do the task.')
+  if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await page.screenshot({ path: join(process.env.SHOTS, 'flow-narrow.png') }) }
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog).toContainText('has no workflow')
 })
 
 test('writes to everyone at once, as one message', async ({ page }) => {

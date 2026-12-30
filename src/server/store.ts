@@ -11,6 +11,7 @@ import type { InboxNote } from './inbox.ts'
 import { withAdded } from './roster.ts'
 import type { AddedRow, Found, OwnedSession, Succession } from './roster.ts'
 import type { Tool } from '../shared/tools.ts'
+import type { Step, Workflow } from '../shared/workflows.ts'
 import type { Position } from './tail.ts'
 
 /** Facts as read from the files. Everything shown on the page is derived from these. */
@@ -27,6 +28,8 @@ export interface OutgoingRow extends Outgoing { id: string; at: string; /** Pers
   session?: string
   /** What EverTower added about the agent and the team. */
   intro?: string
+  /** Which helpers of the project's workflow were due. */
+  due?: string
   /** The conversation it was written in. */
   chat?: string
   /** Names of the others who got it in that conversation. */
@@ -71,7 +74,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS touches (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE TABLE IF NOT EXISTS closings (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS typed (session TEXT, at TEXT, PRIMARY KEY (session, at));
-  CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT, session TEXT, removed_at TEXT, removes TEXT, intro TEXT, chat TEXT, also TEXT, replaces TEXT, editing_at TEXT, phone TEXT);
+  CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT, session TEXT, removed_at TEXT, removes TEXT, intro TEXT, chat TEXT, also TEXT, replaces TEXT, editing_at TEXT, phone TEXT, due TEXT);
   CREATE TABLE IF NOT EXISTS introduced (session TEXT PRIMARY KEY, text TEXT, at TEXT);
   CREATE TABLE IF NOT EXISTS hidden (item TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS asides (item TEXT PRIMARY KEY);
@@ -98,6 +101,10 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS signal_messages (key TEXT PRIMARY KEY, kind TEXT, chat TEXT, at TEXT, text TEXT, state TEXT, reason TEXT, stamps TEXT, item TEXT);
   CREATE INDEX IF NOT EXISTS signal_states ON signal_messages (state);
   CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT, closed TEXT);
+  CREATE TABLE IF NOT EXISTS helper_runs (id TEXT PRIMARY KEY, session TEXT, at TEXT, agent TEXT);
+  CREATE TABLE IF NOT EXISTS changes (session TEXT, at TEXT, PRIMARY KEY (session, at));
+  CREATE INDEX IF NOT EXISTS closing_times ON closings (session, at);
+  CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, repo TEXT, name TEXT, is_default INTEGER, steps TEXT, at TEXT);
 `
 
 function firstConversations({ repos, people }: Config): Conversation[] {
@@ -122,11 +129,11 @@ function preparePrivateFile(file: string): void {
 
 export type Store = ReturnType<typeof openStore>
 
-type StoredOutgoing = Omit<OutgoingRow, 'urgent' | 'audience' | 'session' | 'removedAt' | 'removes' | 'intro' | 'chat' | 'also' | 'phone' | 'replaces' | 'editingAt'>
-  & { urgent: number; audience: 'all' | 'affected' | null; session: string | null; removedAt: string | null; removes: string | null; intro: string | null; chat: string | null; also: string | null; phone: string | null; replaces: string | null; editingAt: string | null }
-const SELECT_OUTGOING = 'SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId, audience, session, removed_at AS removedAt, removes, intro, chat, also, phone, replaces, editing_at AS editingAt FROM outgoing'
-const outgoingFrom = ({ urgent, audience, session, removedAt, removes, intro, chat, also, phone, replaces, editingAt, ...o }: StoredOutgoing): OutgoingRow =>
-  ({ ...o, urgent: urgent === 1, ...(audience && { audience }), ...(session && { session }), ...(removedAt && { removedAt }), ...(removes && { removes }), ...(intro && { intro }), ...(chat && { chat }), ...(also && { also }), ...(phone && { phone: true }), ...(replaces && { replaces }), ...(editingAt && { editingAt }) })
+type StoredOutgoing = Omit<OutgoingRow, 'urgent' | 'audience' | 'session' | 'removedAt' | 'removes' | 'intro' | 'chat' | 'also' | 'phone' | 'replaces' | 'editingAt' | 'due'>
+  & { urgent: number; audience: 'all' | 'affected' | null; session: string | null; removedAt: string | null; removes: string | null; intro: string | null; chat: string | null; also: string | null; phone: string | null; replaces: string | null; editingAt: string | null; due: string | null }
+const SELECT_OUTGOING = 'SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId, audience, session, removed_at AS removedAt, removes, intro, chat, also, phone, replaces, editing_at AS editingAt, due FROM outgoing'
+const outgoingFrom = ({ urgent, audience, session, removedAt, removes, intro, chat, also, phone, replaces, editingAt, due, ...o }: StoredOutgoing): OutgoingRow =>
+  ({ ...o, urgent: urgent === 1, ...(audience && { audience }), ...(session && { session }), ...(removedAt && { removedAt }), ...(removes && { removes }), ...(intro && { intro }), ...(chat && { chat }), ...(also && { also }), ...(phone && { phone: true }), ...(replaces && { replaces }), ...(editingAt && { editingAt }), ...(due && { due }) })
 
 type StoredSignal = Omit<SignalRow, 'stamps'> & { stamps: string }
 const signalFrom = (r: StoredSignal): SignalRow => ({ ...r, stamps: JSON.parse(r.stamps) as number[] })
@@ -139,7 +146,7 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']]] as const) {
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
   }
@@ -204,10 +211,41 @@ export function openStore(file: string, config: Config) {
       }
     },
 
+    // Helpers of a worker
+    addHelperRun: ({ id, sessionId, at, agent }: { id: string; sessionId: string; at: string; agent: string }) => run('INSERT OR IGNORE INTO helper_runs VALUES (?, ?, ?, ?)', id, sessionId, at, agent),
+    /** It couldn't be started. */
+    dropHelperRun: (id: string) => run('DELETE FROM helper_runs WHERE id = ?', id),
+    addChange: ({ sessionId, at }: { sessionId: string; at: string }) => run('INSERT OR IGNORE INTO changes VALUES (?, ?)', sessionId, at),
+    /** Oldest first. */
+    helperRuns: (agent: string) => all<{ session: string; at: string; cwd: string | null }>('SELECT r.session, r.at, s.cwd FROM helper_runs r LEFT JOIN sessions s ON s.id = r.session WHERE r.agent = ? ORDER BY r.at', agent),
+    /** The answer that ends the turn of this moment. Null while it is still going on. */
+    nextClosing: (session: string, at: string): string | null => get<{ at: string | null }>('SELECT MIN(at) AS at FROM closings WHERE session = ? AND at >= ?', session, at)?.at ?? null,
+    /** The ends of all turns in which an agent has changed files, or had a helper do something. */
+    taskEnds: () => all<{ session: string; at: string; cwd: string | null }>(`SELECT DISTINCT e.session, e.at, s.cwd FROM (SELECT c.session, (SELECT MIN(p.at) FROM closings p WHERE p.session = c.session AND p.at >= c.at) AS at FROM (SELECT session, at FROM changes UNION SELECT session, at FROM helper_runs) c) e
+      LEFT JOIN sessions s ON s.id = e.session WHERE e.at IS NOT NULL`),
+    /** `at` is when it was created. */
+    workflows: (): (Workflow & { at: string })[] => all<{ id: string; repo: string; name: string; isDefault: number; steps: string; at: string }>('SELECT id, repo, name, is_default AS isDefault, steps, at FROM workflows ORDER BY rowid')
+      .map((w) => ({ ...w, isDefault: w.isDefault === 1, steps: JSON.parse(w.steps) as Step[] })),
+    /** Each project with workflows has exactly one default. */
+    saveWorkflow({ id, repo, name, isDefault, steps }: Workflow, at: string): void {
+      store.transaction(() => {
+        run('INSERT INTO workflows VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, is_default = excluded.is_default, steps = excluded.steps', id, repo, name, Number(isDefault), JSON.stringify(steps), at)
+        if (isDefault) run('UPDATE workflows SET is_default = 0 WHERE repo = ? AND id != ?', repo, id)
+        store.ensureDefault(repo)
+      })
+    },
+    deleteWorkflow({ id, repo }: Pick<Workflow, 'id' | 'repo'>): void {
+      store.transaction(() => {
+        run('DELETE FROM workflows WHERE id = ?', id)
+        store.ensureDefault(repo)
+      })
+    },
+    ensureDefault: (repo: string) => run('UPDATE workflows SET is_default = 1 WHERE rowid = (SELECT MIN(rowid) FROM workflows WHERE repo = ?1) AND NOT EXISTS (SELECT 1 FROM workflows WHERE repo = ?1 AND is_default = 1)', repo),
+
     // The user's own messages
     /** False when a message with this id exists already. */
-    addOutgoing: (o: OutgoingRow) => run(`INSERT OR IGNORE INTO outgoing (id, at, person, text, urgent, answers, state, reason, msg_id, audience, session, removes, intro, chat, also, phone, replaces)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId, o.audience ?? null, o.session ?? null, o.removes ?? null, o.intro ?? null, o.chat ?? null, o.also ?? null, o.phone ? '1' : null, o.replaces ?? null),
+    addOutgoing: (o: OutgoingRow) => run(`INSERT OR IGNORE INTO outgoing (id, at, person, text, urgent, answers, state, reason, msg_id, audience, session, removes, intro, chat, also, phone, replaces, due)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId, o.audience ?? null, o.session ?? null, o.removes ?? null, o.intro ?? null, o.chat ?? null, o.also ?? null, o.phone ? '1' : null, o.replaces ?? null, o.due ?? null),
     /** One message, or all copies of a message to several people, unless it is removed. */
     outgoingOf: (id: string): OutgoingRow[] => all<StoredOutgoing>(`${SELECT_OUTGOING} WHERE (id = ? OR id LIKE ? ESCAPE '!') AND removed_at IS NULL ORDER BY rowid`, id, `${id.replace(/[!%_]/g, '!$&')}:%`).map(outgoingFrom),
     removeOutgoing: (id: string, at: string) => run('UPDATE outgoing SET removed_at = ? WHERE id = ? AND removed_at IS NULL', at, id),
@@ -320,6 +358,7 @@ export function openStore(file: string, config: Config) {
       const before = store.roles().find((r) => r.id === role.id)
       run('INSERT INTO roles VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description', role.id, role.name, role.description)
       if (before) run('UPDATE added SET role = ? WHERE role = ?', role.name, before.name)
+      if (before && before.name !== role.name) for (const w of store.workflows()) run('UPDATE workflows SET steps = ? WHERE id = ?', JSON.stringify(w.steps.map((s) => (isSameRole(s.role, before.name) ? { ...s, role: role.name } : s))), w.id)
       current = null
     },
     /** A deleted one doesn't come back by itself, although its file stays. */

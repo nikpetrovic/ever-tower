@@ -588,3 +588,50 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .folder-choice .fits { font-weight: 600; }
 .folder-choice .fits small { margin-left: auto; font-weight: 400; }
 .name-ideas { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+
+/* Workflows: the steps hang on one line, in the order they are done */
+.flow-panes { flex: 1; display: grid; grid-template-columns: 230px minmax(0, 1fr); min-height: 0; }
+.flow-window header p { flex: 1 1 260px; }
+.flow-projects { padding: 14px 10px; border-right: 1px solid var(--line); background: var(--panel); overflow: auto; }
+.flow-projects section + section { margin-top: 10px; }
+.flow-projects .entry { width: 100%; }
+.flow-entry { padding-left: 24px; }
+.flow-main { padding: 20px 24px 28px; overflow: auto; overflow-wrap: anywhere; }
+.flow-main h2 { font-size: 18px; }
+.flow-main h3 { margin: 0 0 8px; font-size: 14px; }
+.flow-title { display: flex; align-items: center; gap: 14px; }
+.flow-title h2 { margin-right: auto; }
+.flow { margin: 18px 0; padding: 0; list-style: none; }
+.flow-step { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; padding-bottom: 22px; }
+.flow-step:not(:last-child)::before { content: ""; position: absolute; top: 42px; bottom: 0; left: 20px; width: 2px; background: var(--strong-line); }
+.flow-step .role-badge { position: relative; }
+.flow-fields { display: grid; gap: 8px; min-width: 0; }
+.flow-role { display: inline-block; }
+.flow-role::first-letter { text-transform: uppercase; }
+.flow-when { margin-left: 6px; padding: 1px 9px; border-radius: 10px; background: var(--role-tint); color: var(--role); font-size: 13px; }
+.flow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.flow-row .dropdown { flex: 1 1 190px; width: auto; }
+.flow-row .button:disabled { opacity: .4; cursor: default; }
+.flow-row button::first-letter { text-transform: uppercase; }
+.dialog .flow-every { display: flex; align-items: center; gap: 6px; margin: 0; }
+.flow-every input { width: 64px; padding: 6px 8px; border: 1px solid var(--strong-line); border-radius: 6px; }
+.flow-editor > .new-agents { margin-left: 56px; }
+.flow-run { padding: 14px 16px; border-radius: 10px; background: var(--panel); }
+.flow-run .button { background: #fff; }
+.flow-run p { margin-top: 8px; }
+.flow-copy { max-width: 260px; margin-top: 14px; }
+.flow-start { margin-top: 26px; }
+.flow-start ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.flow-template { width: 100%; height: 100%; padding: 12px 14px; border: 1px solid var(--strong-line); border-radius: 10px; background: #fff; }
+.flow-template:hover { border-color: var(--ink); }
+@media (max-width: 760px) {
+  .flow-panes { grid-template-columns: 1fr; overflow: auto; }
+  .flow-projects { border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  .flow-main { overflow: visible; }
+}
+.profile-helpers ul { display: grid; gap: 8px; margin: 6px 0; padding: 0; list-style: none; }
+.profile-helpers li { display: flex; align-items: center; gap: 10px; }
+.profile-helpers .option-icon { flex: none; width: 28px; height: 28px; }
+.profile-helpers li span::first-letter { text-transform: uppercase; }
+.flow-projects .entry[aria-pressed="true"] { background: var(--chosen); font-weight: 600; }
+.flow-editor .actions { position: sticky; bottom: -28px; margin-inline: -24px; padding: 12px 24px; border-top: 1px solid var(--line); background: #fff; }

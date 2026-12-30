@@ -19,6 +19,8 @@ import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
 import type { SignalService } from './signal.ts'
 import { IMAGES } from './images.ts'
+import { addWorkflows } from './workflowRoutes.ts'
+import type { Workflows } from './workflows.ts'
 import { fileNameOf, isReserved, overlapsClaude, writeRole } from './roleFolders.ts'
 import { folderProblem, listFolders, saveFolder, toFolder } from './places.ts'
 import type { Places } from './places.ts'
@@ -35,7 +37,7 @@ const MAX_PHOTO_BYTES = 2 * 1024 * 1024
 const KEEP_ALIVE_MS = 25_000
 const CONTENT_POLICY = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
+interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -179,6 +181,8 @@ function addRoles(app: FastifyInstance, { store, collector, config }: Deps): voi
     if (isFixed(role)) return refuse(reply, 400, `EverTower needs the role “${role.name}”`)
     const having = havingRole(role.name)
     if (having.length > 0) return refuse(reply, 409, `Still the role of ${having.join(', ')}`)
+    const using = store.workflows().filter((w) => w.steps.some((s) => isSameRole(s.role, role.name)))
+    if (using.length > 0) return refuse(reply, 409, `Still used in ${using.map((w) => `“${w.name}” of ${w.repo}`).join(', ')}`)
     store.deleteRole(role)
     return reply.code(204).send()
   })
@@ -448,7 +452,7 @@ function addPlaces(app: FastifyInstance, { file, restart }: NonNullable<Deps['se
 }
 
 export function buildServer(deps: Deps): FastifyInstance {
-  const { config, store, collector, employer, signal, places, settings } = deps
+  const { config, store, collector, employer, signal, places, settings, workflows } = deps
   const photosDir = join(config.dataDir, 'photos')
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
 
@@ -468,10 +472,11 @@ export function buildServer(deps: Deps): FastifyInstance {
   addRoles(app, deps)
   addMessages(app, deps)
   addItems(app, deps)
+  if (workflows) addWorkflows(app, { store, helperFor: collector.helperFor })
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(),
+      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(), ...(workflows && { workflows: workflows.list() }),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

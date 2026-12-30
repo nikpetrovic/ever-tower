@@ -1,11 +1,13 @@
 import { Dropdown } from './Dropdown.tsx'
-import { roleOption } from './PersonWindow.tsx'
+import { roleOption, tintOf } from './PersonWindow.tsx'
+import { RoleIcon } from './RoleIcon.tsx'
 import { Fragment, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { jobOf, profileOf } from '../shared/profile.ts'
 import { isSameRole } from '../shared/roles.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
-import type { Console, Item, Obstacle, Person, PersonState, Role } from '../shared/types.ts'
+import type { Console, Item, Obstacle, Person, PersonState, Role, WorkflowState } from '../shared/types.ts'
+import { leads, whenText } from '../shared/workflows.ts'
 import { Refusal, send, sendPhoto } from './api.ts'
 import { AssignmentPart } from './Assignment.tsx'
 import { Consoles } from './Consoles.tsx'
@@ -24,6 +26,9 @@ interface Props {
   onSomeoneElse: (console: Console) => void
   /** Missing when nobody can be started from here. */
   onSuccessor?: (() => void) | undefined
+  /** Of all projects. */
+  workflows?: WorkflowState[] | undefined
+  onWorkflows?: () => void
 }
 
 function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[]; onSaved: () => Promise<void> }) {
@@ -75,7 +80,19 @@ function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[];
   )
 }
 
-export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyFrom, onSomeoneElse, onSuccessor }: Props) {
+/** Who helps this worker, in the workflow that counts by default. */
+const HelpersPart = ({ workflow, onOpen }: { workflow: WorkflowState | undefined; onOpen: () => void }) => {
+  const helpers = workflow?.steps.filter((s) => !leads(s.role)) ?? []
+  return (
+    <section className="profile-helpers" aria-label="Helpers">
+      <h2>Helpers</h2>
+      {helpers.length > 0 ? <ul>{helpers.map((s) => <li key={s.id} className={tintOf(s.role)}><span className="option-icon"><RoleIcon role={s.role} size={18} /></span><span>{s.role} <small>{s.obstacle ? 'Can’t be started at the moment' : whenText(s.when)}</small></span></li>)}</ul> : <p className="role">None. Works alone.</p>}
+      <button type="button" className="quiet" onClick={onOpen}>{workflow ? 'Open workflows' : 'Add a workflow'}</button>
+    </section>
+  )
+}
+
+export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyFrom, onSomeoneElse, onSuccessor, workflows = [], onWorkflows }: Props) {
   const [editing, setEditing] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -102,6 +119,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
         {description && <p className="role hint">{description}</p>}
         {person.character && <p className="role hint"><b>Character:</b> {person.character}</p>}
         <AssignmentPart person={person} isLost={state.lost !== undefined} onSaved={onSaved} />
+        {leads(person.role) && !person.former && !person.candidate && onWorkflows && <HelpersPart workflow={workflows.find((w) => w.repo === person.repo && w.isDefault)} onOpen={onWorkflows} />}
         {!person.former && <><h2>Now</h2><MessageText text={now} /></>}
         {state.sessions.length > 0 && (
           <>

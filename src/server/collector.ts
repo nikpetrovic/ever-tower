@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
@@ -13,6 +14,9 @@ import { createJoiner } from './join.ts'
 import { parsePiLines, piFolderName, piSessionsDir, sessionIdOf } from './pi.ts'
 import type { AddOnSession, PiRole, PiSession } from './piLink.ts'
 import { roleFolders } from './roleFolders.ts'
+import type { HelperFor } from './workflows.ts'
+import { leads } from '../shared/workflows.ts'
+import { isSameRole } from '../shared/roles.ts'
 import { createRolesInUse } from './rolesInUse.ts'
 import type { LastPlace, NewStart, OpenSession } from './rolesInUse.ts'
 import { memberFor, removedBefore } from './roster.ts'
@@ -31,13 +35,13 @@ const CLEANUP_AFTER_MS = 30 * 24 * 60 * 60 * 1000
 
 const LOST_UNKNOWN = 'Can’t check who can be continued'
 
-interface Deps { config: Config; store: Store; /** EverTower's own folder. */ towerDir?: string; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]>; listCopilot?: () => Promise<AddOnSession[]>; setPiRole?: (sessionId: string, role: PiRole | null) => Promise<boolean> }
+interface Deps { config: Config; store: Store; /** EverTower's own folder. */ towerDir?: string; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]>; listCopilot?: () => Promise<AddOnSession[]>; setPiRole?: (sessionId: string, role: PiRole | null) => Promise<boolean>; setPiHelpers?: (sessionId: string, helpers: PiRole[]) => Promise<boolean> }
 export type Collector = ReturnType<typeof createCollector>
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-export function createCollector({ config, store, towerDir, listAgents, listPi = async () => [], listCopilot = async () => [], setPiRole = async () => false }: Deps) {
+export function createCollector({ config, store, towerDir, listAgents, listPi = async () => [], listCopilot = async () => [], setPiRole = async () => false, setPiHelpers = async () => false }: Deps) {
   const joiner = createJoiner(store)
   const roles = createRolesInUse({ store, claudeDir: config.claudeDir, ...(config.rolesDir && { folders: roleFolders(config.claudeDir, config.rolesDir) }), ...(config.copilot && { copilot: { dir: config.copilot.dir, ...(config.rolesDir && { folders: roleFolders(config.copilot.dir, config.rolesDir) }) } }), ...(towerDir && { towerDir }) })
   const hasHistory = createHistory(config)
@@ -281,6 +285,26 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   }
 
   const currentPeople = () => store.config().people.filter(isCurrent)
+  const leaderOf = (repo: string) => currentPeople().find((p) => p.repo === repo && isSameRole(p.role, 'worker') && !p.candidate)
+  /** Whether the worker of a project could start a helper with this role. Before there is one, as in Claude Code. */
+  const helperFor: HelperFor = (repo, role, print) => {
+    const worker = leaderOf(repo)
+    const session = worker && openSessionsOf(worker)[0]
+    const path = session?.agent.path ?? store.config().repos.find((r) => r.name === repo)?.path ?? (worker && lastPlaceOf(worker, homeOf(worker))?.path) ?? homedir()
+    return roles.helperFor(role, session ? session.agent.tool ?? 'claude' : worker ? homeOf(worker) : 'claude', path, session?.pi, print)
+  }
+  /** Tells every open pi session which helpers its worker can start, and takes them from everyone else. True when something changed. */
+  const applyHelpers = async (): Promise<boolean> => {
+    const changes = open.inPi.flatMap((s) => {
+      if (!s.helpers) return []
+      const worker = currentPeople().find((p) => p.id === piPersonFor(store.config(), s.sessionId, s.cwd) && leaderOf(p.repo)?.id === p.id)
+      const steps = worker ? store.workflows().filter((w) => w.repo === worker.repo).flatMap((w) => w.steps).filter((x) => !leads(x.role)) : []
+      const found = steps.flatMap((x) => roles.helperFor(x.role, 'pi', s.cwd, s, x.print ?? '').inPi ?? [])
+      const helpers = found.filter((h, i) => found.findIndex((x) => x.name === h.name) === i)
+      return isDeepStrictEqual(helpers.map((h) => h.print), s.helpers) ? [] : [setPiHelpers(s.sessionId, helpers)]
+    })
+    return (await Promise.all(changes)).includes(true)
+  }
   /** Uses the names and photos the user has given. */
   const asShown = (people: Member[]): Member[] => {
     const shown = new Map(store.people().map((p) => [p.id, p]))
@@ -467,6 +491,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
       if (!obstacle) roles.approve(person, session, print)
       return obstacle
     },
+    helperFor,
     /** Every role, and whether someone new could get it in this folder. */
     rolesForNew: (path: string, folder?: string): NewStart[] => {
       roles.forget()
@@ -482,7 +507,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
         open = await look()
         roles.forget()
         // Only what the sessions themselves report afterwards counts.
-        if (await applyRoles()) open = { ...open, inPi: await listPi() }
+        if ([await applyRoles(), await applyHelpers()].includes(true)) open = { ...open, inPi: await listPi() }
         troubles.delete('status')
         noteSilent()
         // Someone may still be open in a tool that doesn't answer.

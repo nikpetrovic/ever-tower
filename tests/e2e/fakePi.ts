@@ -16,6 +16,7 @@ addOn({
   getAllTools: () => ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'web_search', 'fetch_content'].map((name) => ({ name })),
   getActiveTools: () => tools,
   setActiveTools: (names) => { tools = names },
+  registerTool: () => {},
   sendUserMessage: (text) => {
     busy = true
     save(prompt(text, new Date().toISOString()))

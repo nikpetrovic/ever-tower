@@ -9,6 +9,8 @@ const FIRST_ROLES: Role[] = [
   { id: 'reviewer', name: 'reviewer', description: 'Checks the work of others for mistakes and risks, and suggests improvements. Doesn’t change the work itself.' },
 ]
 
+const TESTER: Role = { id: 'tester', name: 'tester', description: 'Runs the tests and tries out what has just changed. Reports what doesn’t work, and changes nothing.' }
+
 /** They review from time to time, and leave the fixing to the worker. */
 const AUDITORS: Role[] = [
   { id: 'security-auditor', name: 'security auditor', description: 'Reviews the code from time to time for security flaws: missing access checks, unsafe input, exposed secrets and personal data, and outdated packages with known problems. Reports each finding with its risk and a suggested fix. Never changes code.' },
@@ -19,7 +21,7 @@ const AUDITORS: Role[] = [
 ]
 
 /** Every database gets each of these once, so new ones also reach an existing list and deleted ones stay away. */
-export const DEFAULT_ROLES: Role[] = [...FIRST_ROLES, ...AUDITORS]
+export const DEFAULT_ROLES: Role[] = [...FIRST_ROLES, TESTER, ...AUDITORS]
 
 /** Lists from before EverTower noted what it had offered already contained these. */
 export const FIRST_ROLE_IDS: string[] = FIRST_ROLES.map((r) => r.id)

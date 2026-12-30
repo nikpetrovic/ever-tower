@@ -451,8 +451,12 @@ export function createJoiner(store: Store) {
     switch (e.type) {
       case 'session': return store.addSession(e.sessionId, e)
       case 'subagent': return e.ids.map((id) => store.addSubagent(e.sessionId, id)).includes(true)
+      case 'helper': return store.addHelperRun(e)
+      case 'change': return store.addChange(e)
       case 'sent': return store.addSend(e)
-      case 'sentResult': return store.setSendResult(e.toolUseId, e.ok, e.msgId)
+      case 'sentResult':
+        if (!e.ok) store.dropHelperRun(e.toolUseId)
+        return store.setSendResult(e.toolUseId, e.ok, e.msgId)
       case 'received': return store.addReceipt({ ...e, key: e.msgId ?? e.recordId })
       case 'recap': return store.addRecap(e)
       case 'closing': return store.addClosing(e)

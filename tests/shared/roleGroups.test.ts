@@ -3,7 +3,7 @@ import { groupOf, iconOf } from '../../src/shared/roleGroups.ts'
 import { DEFAULT_ROLES } from '../../src/shared/roles.ts'
 
 it('gives every role that comes with EverTower an icon of its own', () => {
-  expect(DEFAULT_ROLES.map((r) => iconOf(r.name))).toEqual(['helmet', 'talk', 'magnifier', 'pen', 'clipboard', 'shield', 'gauge', 'code', 'flask', 'person'])
+  expect(DEFAULT_ROLES.map((r) => iconOf(r.name))).toEqual(['helmet', 'talk', 'magnifier', 'pen', 'clipboard', 'play', 'shield', 'gauge', 'code', 'flask', 'person'])
   expect([iconOf('Stock market researcher'), iconOf('Web designer'), iconOf('pilot')]).toEqual(['magnifier', 'palette', 'briefcase'])
 })
 it('puts roles of the user into a group of their own', () => {

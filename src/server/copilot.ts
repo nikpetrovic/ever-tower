@@ -18,11 +18,17 @@ const isFromUser = (data: Json) => data.source === undefined || data.source === 
 const isFinal = ({ phase, toolRequests, chunkCount }: Json) =>
   phase === 'final_answer' || (phase === undefined && chunkCount === undefined && (!Array.isArray(toolRequests) || toolRequests.length === 0))
 
+const CHANGING = ['apply_patch', 'edit', 'create', 'str_replace_editor']
+const hasTime = (t: unknown): t is string => typeof t === 'string' && !Number.isNaN(Date.parse(t))
+
 function parseEvent({ type, id, timestamp, agentId, data }: Json, sessionId: string, personId: string): RawEvent[] | null {
   if (type === 'session.start') {
     const cwd = isObject(data) && isObject(data.context) ? data.context.cwd : undefined
     return typeof cwd === 'string' ? [{ type: 'session', sessionId, cwd, agent: COPILOT_AGENT }] : null
   }
+  // Helpers have an ID of their own. What they do inside isn't the agent's own work.
+  if (type === 'subagent.completed' && isObject(data) && typeof data.agentName === 'string' && typeof data.toolCallId === 'string' && hasTime(timestamp)) return [{ type: 'helper', sessionId, id: data.toolCallId, at: timestamp, agent: data.agentName }]
+  if (type === 'tool.execution_start' && agentId === undefined && isObject(data) && CHANGING.includes(String(data.toolName)) && hasTime(timestamp)) return [{ type: 'change', sessionId, at: timestamp }]
   if (type !== 'user.message' && type !== 'assistant.message') return []
   if (!isObject(data) || typeof data.content !== 'string' || typeof timestamp !== 'string' || Number.isNaN(Date.parse(timestamp))) return null
   const text = data.content.trim()

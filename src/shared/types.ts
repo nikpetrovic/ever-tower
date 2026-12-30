@@ -1,6 +1,7 @@
 import type { RoleAccess } from './roles.ts'
 import type { ChangedLine } from './diff.ts'
 import type { OtherTool, Tool } from './tools.ts'
+import type { Step, Workflow } from './workflows.ts'
 /** "waiting" needs the user in its console. "standby" has stopped until someone writes to it, as a liaison does between messages. */
 export type Status = 'working' | 'waiting' | 'standby' | 'idle' | 'offline'
 
@@ -277,7 +278,26 @@ export interface FolderList {
   folders: { name: string; /** The tool keeps its files there. */ fits: boolean }[]
 }
 
+/** A step as it is now. */
+export interface StepState extends Step {
+  /** Why the project's worker couldn't start this helper. */
+  obstacle: Obstacle | null
+  /** When it last ran, as seen in the sessions of the project. */
+  last: string | null
+  isDue: boolean
+  /** What the worker calls it. */
+  agent?: string
+  /** Where its instructions are, and what it may use: null for every tool. */
+  file?: string
+  tools?: string[] | null
+}
+/** Whether a role can be a helper of a project's worker. */
+export interface HelperRole { name: string; obstacle: Obstacle | null }
+export interface WorkflowState extends Omit<Workflow, 'steps'> { steps: StepState[] }
+
 export interface TowerState {
+  /** Missing in tests that don't need them. */
+  workflows?: WorkflowState[]
   /** Missing in tests that don't need it. */
   places?: Place[]
   /** Missing when EverTower runs without Signal. */
