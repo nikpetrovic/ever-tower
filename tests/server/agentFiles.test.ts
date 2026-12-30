@@ -46,7 +46,7 @@ it('prefers the project’s own file, and skips folders that aren’t there', ()
   write('personal', 'other.md', agent('writer'))
   write('personal', 'notes.txt', agent('hidden'))
   const files = readAgentFiles([join(root, 'project'), join(root, 'missing'), join(root, 'personal')])
-  expect(files.map((f) => [f.name, f.instructions])).toEqual([['researcher', 'Ours.'], ['writer', 'Do it.']])
+  expect(files.map((f) => [f.name, f.instructions])).toEqual([['researcher', 'Ours.'], ['writer', 'Do it.'], ['researcher', 'Mine.']])
 })
 it('is not stopped by a comment or an empty line in a list', () => {
   expect(parseAgentFile(agent('a', 'disallowedTools:\n  # never these\n\n  - Write\n'), 'x')).toMatchObject({ denied: ['Write'] })

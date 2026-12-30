@@ -33,7 +33,8 @@ const list = new Intl.ListFormat('en-GB')
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
 /** A folder's name can be in the name of its liaison. */
 const agentArgument = (name: string) => (/^[\w:-]+$/.test(name) ? name : quote(name))
-const isSameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+/** Whether two files compete. Upper and lower case don't tell them apart for sure. */
+export const isSameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const inFolder = (path: string, command: string) => `cd ${quote(path)} && ${command}`
 
 const isWorker = (role: string) => isSameRole(role, 'worker')

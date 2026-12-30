@@ -166,6 +166,59 @@ describe('own roles', () => {
     const there = session('researcher')
     expect(inUse().check('researcher', { ...there, agent: { ...there.agent, path: join(root, 'project') } })).toBeNull()
   })
+  describe('of two files with the same name, neither counts', () => {
+    const why = (name: string, agent = name) => inUse().check(name, session(agent))?.ways[0]!.steps[0]!.text ?? null
+    const twice = expect.stringMatching(/another role with this name/)
+    const put = (path: string, name: string) => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, file(name)) }
+    beforeEach(() => { link(); put(join(agents(), 'pilot.md'), 'pilot'); expect(why('pilot')).toBeNull() })
+    it('also when only upper and lower case differ', () => {
+      put(join(own(), 'p.md'), 'Pilot')
+      expect(why('pilot')).toEqual(twice)
+    })
+    it('also in one folder', () => {
+      put(join(agents(), 'pilot2.md'), 'pilot')
+      expect(why('pilot')).toEqual(twice)
+    })
+    it('also in a subfolder of the personal folder, or behind the user’s own link', () => {
+      put(join(agents(), 'team/p.md'), 'pilot')
+      expect(why('pilot')).toEqual(twice)
+      rmSync(join(agents(), 'team'), { recursive: true })
+      put(join(root, 'dotfiles/p.md'), 'pilot')
+      symlinkSync(join(root, 'dotfiles'), join(agents(), 'mine'))
+      symlinkSync(join(agents(), 'mine'), join(root, 'dotfiles/round'))
+      expect(why('pilot')).toEqual(twice)
+    })
+    it('also between a personal and an included one', () => {
+      put(join(agents(), 'w.md'), 'tower-writer')
+      expect(why('writer', 'tower-writer')).toEqual(twice)
+    })
+    it('also in one project', () => {
+      for (const name of ['a', 'b']) put(join(root, `project/.claude/agents/${name}.md`), 'pilot')
+      const there = session('pilot')
+      expect(inUse().check('pilot', { ...there, agent: { ...there.agent, path: join(root, 'project') } })).not.toBeNull()
+    })
+    it('also when the link still leads to an earlier folder, whose roles aren’t offered any more', () => {
+      put(join(root, 'earlier/p.md'), 'pilot')
+      put(join(root, 'earlier/gone.md'), 'gone')
+      rmSync(join(agents(), 'ever-tower-own'))
+      symlinkSync(join(root, 'earlier'), join(agents(), 'ever-tower-own'))
+      expect(why('pilot')).toEqual(twice)
+      expect(inUse().check('gone', session('gone'))!.reason).toMatch(/instructions/)
+      put(join(own(), 'gone.md'), 'gone')
+      expect(inUse().check('gone', session('gone'))!.reason).toMatch(/doesn’t find/)
+    })
+    it('but the same file found in two ways is one', () => {
+      symlinkSync(join(agents(), 'pilot.md'), join(agents(), 'again.md'))
+      expect(why('pilot')).toBeNull()
+    })
+  })
+  it('need no link where Claude Code looks anyway', () => {
+    const inside = join(agents(), 'mine')
+    mkdirSync(inside)
+    writeFileSync(join(inside, 'pilot.md'), file('pilot'))
+    const roles = createRolesInUse({ store, claudeDir: config.claudeDir, folders: roleFolders(config.claudeDir, inside) })
+    expect(roles.check('pilot', session('pilot'))).toBeNull()
+  })
   it('are not looked for in a folder with far too much in it', () => {
     for (let i = 0; i < 1001; i++) mkdirSync(join(own(), `d${i}`))
     expect(folderProblem('roles', own())).toMatch(/too many folders/)
