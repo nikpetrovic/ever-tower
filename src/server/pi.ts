@@ -23,11 +23,20 @@ function textOf(content: unknown): string {
   return content.map((b) => (isObject(b) && b.type === 'text' && typeof b.text === 'string' ? b.text.trim() : '')).filter(Boolean).join('\n\n')
 }
 
-function parseMessage(entry: Json, message: Json, sessionId: string, personId: string): RawEvent | null {
+const CHANGING = ['edit', 'write']
+
+function parseMessage(entry: Json, message: Json, sessionId: string, personId: string): RawEvent[] {
   const text = textOf(message.content)
   const base = { sessionId, recordId: `${sessionId}:${String(entry.id)}`, at: String(entry.timestamp), text }
-  if (message.role === 'user') return { type: 'piPrompt', personId, ...base }
-  return message.role === 'assistant' && message.stopReason === 'stop' && text !== '' ? { type: 'closing', ...base } : null
+  if (message.role === 'user') return [{ type: 'piPrompt', personId, ...base }]
+  if (message.role === 'toolResult') {
+    // The add-on writes down who it was. What failed doesn't count.
+    const agent = message.toolName === 'run_helper' && message.isError !== true && isObject(message.details) ? message.details.agent : null
+    return typeof agent === 'string' ? [{ type: 'helper', sessionId, id: String(message.toolCallId), at: base.at, agent }] : []
+  }
+  if (message.role !== 'assistant') return []
+  if (Array.isArray(message.content) && message.content.some((b) => isObject(b) && b.type === 'toolCall' && CHANGING.includes(String(b.name)))) return [{ type: 'change', sessionId, at: base.at }]
+  return message.stopReason === 'stop' && text !== '' ? [{ type: 'closing', ...base }] : []
 }
 
 /** Turns new lines of a pi session file into the few facts ever-tower needs. */
@@ -54,8 +63,7 @@ export function parsePiLines(lines: string[], sessionId: string, personId: strin
       problems++
       return []
     }
-    const event = time < newSince ? null : parseMessage(entry, entry.message, sessionId, personId)
-    return event ? [event] : []
+    return time < newSince ? [] : parseMessage(entry, entry.message, sessionId, personId)
   })
   return { events, problems }
 }

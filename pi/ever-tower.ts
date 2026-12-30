@@ -4,6 +4,8 @@
  * Lets EverTower on this machine see the status of an open pi session and pass
  * on messages that the user wrote in EverTower. It also applies the role that
  * the user gave this session there: its instructions, and only its tools.
+ * In a project with a workflow, the agent can start the helpers the user chose:
+ * each runs as a pi process of its own, with its own instructions and tools.
  * It listens on a socket file in a folder only the user can open. Nothing goes
  * over the network.
  *
@@ -11,17 +13,20 @@
  *   {"type":"status"}
  *   {"type":"message","sessionId":"…","id":"…","text":"…","urgent":false}
  *   {"type":"role","sessionId":"…","role":{"name":"…","print":"…","text":"…","tools":["read"]}}
+ *   {"type":"helpers","sessionId":"…","helpers":[{"name":"…","print":"…","text":"…","tools":["read"]}]}
  */
-import { chmodSync, mkdirSync, rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 /** The few parts of pi that are used here, so that the file needs nothing installed. */
 interface Context {
   cwd: string
   hasUI: boolean
   isIdle: () => boolean
+  model?: { provider: string; id: string }
   ui: { notify: (text: string, kind: 'warning') => void }
   sessionManager: { getSessionId: () => string; getSessionName: () => string | undefined; getEntries: () => { type: string; customType?: string; data?: unknown }[] }
 }
@@ -33,6 +38,10 @@ interface Pi {
     (event: 'tool_call', handler: (event: { toolName: string }) => { block: true; reason: string } | undefined): void
   }
   appendEntry: (customType: string, data: object) => void
+  registerTool: (tool: {
+    name: string; label: string; description: string; parameters: object
+    execute: (id: string, params: { name: string; task: string }, signal: AbortSignal | undefined, onUpdate: unknown, ctx: Context) => Promise<{ content: { type: 'text'; text: string }[]; details: object }>
+  }) => void
   getAllTools: () => { name: string }[]
   getActiveTools: () => string[]
   setActiveTools: (names: string[]) => void
@@ -45,17 +54,88 @@ interface Role { name: string; print: string; text: string; tools: string[] | nu
 const ROLE_ENTRY = 'ever-tower-role'
 const LONGEST_REQUEST = 200_000
 const TIME_LIMIT_MS = 5000
+const HELPER_TOOL = 'run_helper'
+const LONGEST_REPORT = 40_000
 
 const isRole = (r: Partial<Role> | null | undefined): r is Role =>
   typeof r?.name === 'string' && typeof r.print === 'string' && typeof r.text === 'string' && (r.tools === null || (Array.isArray(r.tools) && r.tools.every((t) => typeof t === 'string')))
 
+/** The way pi was started here. Packed into one program, it has no script. */
+function ownProgram(): string[] {
+  const script = process.argv[1]
+  if (script && !script.startsWith('/$bunfs/') && existsSync(script)) return [process.execPath, script]
+  return /^(node|bun)(\.exe)?$/i.test(basename(process.execPath)) ? ['pi'] : [process.execPath]
+}
+
+/** The last answer in what a helper has printed. */
+function reportIn(output: string): { text: string; failed: string | null } {
+  const ends = output.split('\n').flatMap((line) => {
+    try {
+      const event = JSON.parse(line)
+      return event?.type === 'message_end' && event.message?.role === 'assistant' ? [event.message] : []
+    } catch {
+      return []
+    }
+  })
+  const last = ends.at(-1)
+  const text = (Array.isArray(last?.content) ? last.content : []).flatMap((c: { type?: string; text?: string }) => (c.type === 'text' && c.text ? [c.text] : [])).join('\n').trim()
+  return { text, failed: last?.stopReason === 'stop' && text ? null : last?.errorMessage ?? 'It ended without a report.' }
+}
+
+/** Runs one helper to its end. It remembers nothing, and can't start helpers of its own. */
+function runHelper({ text, tools }: Role, task: string, { cwd, model }: Context, signal: AbortSignal | undefined): Promise<string> {
+  const [command, ...first] = ownProgram()
+  const args = [...first, '--mode', 'json', '-p', '--no-session', ...(model ? ['--model', `${model.provider}/${model.id}`] : []), ...(tools ? ['--tools', tools.join(',')] : []), '--append-system-prompt', text, '--', `Your task: ${task}`]
+  return new Promise((done, fail) => {
+    const child = spawn(command!, args, { cwd, env: { ...process.env, EVER_TOWER_HELPER: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const stop = () => child.kill()
+    let [output, errors] = ['', '']
+    child.stdout.setEncoding('utf8').on('data', (part: string) => { output += part })
+    child.stderr.setEncoding('utf8').on('data', (part: string) => { errors = (errors + part).slice(-500) })
+    child.on('error', fail)
+    child.on('close', (code) => {
+      signal?.removeEventListener('abort', stop)
+      if (signal?.aborted) return fail(new Error('It was stopped.'))
+      const { text: report, failed } = reportIn(output)
+      if (code !== 0 || failed) return fail(new Error(`The helper didn’t finish. ${failed ?? ''} ${errors}`.trim()))
+      done(report.length > LONGEST_REPORT ? `${report.slice(0, LONGEST_REPORT)}\n(shortened)` : report)
+    })
+    if (signal?.aborted) stop()
+    signal?.addEventListener('abort', stop, { once: true })
+  })
+}
+
 export default function (pi: Pi): void {
+  // A helper is part of the session that started it, and nobody of its own in EverTower.
+  if (process.env.EVER_TOWER_HELPER) return
   let server: Server | null = null
   let path = ''
   const seen = new Set<string>()
   let role: Role | null = null
   /** The tools from before the role. */
   let toolsBefore: string[] | null = null
+
+  let helpers: Role[] = []
+  /** One after another: they work in the same folder. */
+  let turn: Promise<unknown> = Promise.resolve()
+  const setHelpers = (next: Role[]) => {
+    helpers = next
+    const others = pi.getActiveTools().filter((t) => t !== HELPER_TOOL)
+    if (next.length === 0) return pi.setActiveTools(others)
+    pi.registerTool({
+      name: HELPER_TOOL, label: 'Helper',
+      description: `Starts a helper from the project’s workflow in EverTower, waits for it and returns its report. It has its own instructions and knows nothing of this conversation, so the task has to say everything. Available: ${next.map((h) => h.name).join(', ')}.`,
+      parameters: { type: 'object', properties: { name: { type: 'string', enum: next.map((h) => h.name) }, task: { type: 'string', description: 'What to do, with everything the helper needs to know' } }, required: ['name', 'task'] },
+      execute: async (_id, { name, task }, signal, _onUpdate, ctx) => {
+        const helper = helpers.find((h) => h.name === name)
+        if (!helper) throw new Error(`There is no helper “${name}” in the workflow now.`)
+        const work = turn.then(() => runHelper(helper, task, ctx, signal))
+        turn = work.catch(() => undefined)
+        return { content: [{ type: 'text', text: await work }], details: { agent: name } }
+      },
+    })
+    if (!role?.tools) pi.setActiveTools([...others, HELPER_TOOL])
+  }
 
   const limitTools = () => {
     if (!role?.tools) return
@@ -89,6 +169,7 @@ export default function (pi: Pi): void {
         busy: !ctx.isIdle(),
         tools: pi.getAllTools().map((t) => t.name),
         role: role && { name: role.name, print: role.print },
+        helpers: helpers.map((h) => h.print),
       }
     }
     if (request?.type === 'message') {
@@ -108,6 +189,12 @@ export default function (pi: Pi): void {
       const before = request.role?.tools ? toolsBefore ?? pi.getActiveTools() : null
       pi.appendEntry(ROLE_ENTRY, { sessionId, role: request.role, before })
       setRole(request.role)
+      return { ok: true }
+    }
+    if (request?.type === 'helpers') {
+      if (request.sessionId !== ctx.sessionManager.getSessionId()) return { ok: false, error: 'other-session' }
+      if (!Array.isArray(request.helpers) || !request.helpers.every(isRole)) return { ok: false, error: 'invalid' }
+      setHelpers(request.helpers)
       return { ok: true }
     }
     return { ok: false, error: 'unknown' }
@@ -143,6 +230,8 @@ export default function (pi: Pi): void {
 
   pi.on('session_start', (_event, ctx) => {
     stop()
+    // pi can go on with another session in the same process. EverTower then says again who helps there.
+    if (helpers.length > 0) setHelpers([])
     restore(ctx)
     const folder = process.env.EVER_TOWER_PI_DIR ?? join(homedir(), '.ever-tower', 'pi')
     mkdirSync(folder, { recursive: true, mode: 0o700 })

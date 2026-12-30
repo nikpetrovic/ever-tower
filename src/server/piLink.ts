@@ -17,6 +17,8 @@ export interface PiSession extends AddOnSession {
   tools: string[]
   /** The role that is applied. */
   role: { name: string; print: string } | null
+  /** The prints of the helpers it can start. Missing for an older add-on. */
+  helpers?: string[]
 }
 /** What the add-on applies. `print` stands for the exact instructions and tools. Null tools means no limits. */
 export interface PiRole { name: string; print: string; text: string; tools: string[] | null }
@@ -26,7 +28,7 @@ export type PiLink = ReturnType<typeof createPiLink>
 const TIME_LIMIT_MS = 1000
 const LONGEST_ANSWER = 100_000
 
-const statusAnswer = z.object({ ok: z.literal(true), sessionId: z.string().min(1), cwd: z.string(), name: z.string().nullable(), busy: z.boolean(), waiting: z.boolean().optional(), agent: z.object({ name: z.string(), path: z.string().nullable(), tools: z.array(z.string()).nullable() }).nullable().optional(), tools: z.array(z.string()).optional(), role: z.object({ name: z.string(), print: z.string() }).nullable().optional() })
+const statusAnswer = z.object({ ok: z.literal(true), sessionId: z.string().min(1), cwd: z.string(), name: z.string().nullable(), busy: z.boolean(), waiting: z.boolean().optional(), agent: z.object({ name: z.string(), path: z.string().nullable(), tools: z.array(z.string()).nullable() }).nullable().optional(), tools: z.array(z.string()).optional(), role: z.object({ name: z.string(), print: z.string() }).nullable().optional(), helpers: z.array(z.string()).optional() })
 const sendAnswer = z.object({ ok: z.boolean(), error: z.string().optional() })
 
 /** One line there, one line back. `asked` tells whether the question may have arrived. */
@@ -78,18 +80,20 @@ export function createPiLink(dir: string, timeLimit = TIME_LIMIT_MS, tool: Other
     const found = await Promise.all(files.filter((f) => f.endsWith('.sock')).map(async (f) => {
       const path = join(dir, f)
       const { data } = statusAnswer.safeParse((await ask(path, { type: 'status' }, timeLimit)).answer)
-      return data ? [{ sessionId: data.sessionId, cwd: data.cwd, name: shortName(data.name), busy: data.busy, ...(data.waiting !== undefined && { waiting: data.waiting }), ...(data.agent !== undefined && { active: data.agent }), takesRoles: data.role !== undefined, tools: data.tools ?? [], role: data.role ?? null, path }] : []
+      return data ? [{ sessionId: data.sessionId, cwd: data.cwd, name: shortName(data.name), busy: data.busy, ...(data.waiting !== undefined && { waiting: data.waiting }), ...(data.agent !== undefined && { active: data.agent }), takesRoles: data.role !== undefined, tools: data.tools ?? [], role: data.role ?? null, ...(data.helpers && { helpers: data.helpers }), path }] : []
     }))
     return found.flat()
+  }
+  const tell = async (sessionId: string, question: object): Promise<boolean> => {
+    const session = (await open()).find((s) => s.sessionId === sessionId)
+    return session !== undefined && sendAnswer.safeParse((await ask(session.path, { ...question, sessionId }, timeLimit)).answer).data?.ok === true
   }
   return {
     list: async (): Promise<PiSession[]> => (await open()).map(({ path, ...session }) => session),
     /** Applies a role, or takes it away with null. True when the add-on has done it. */
-    async setRole(sessionId: string, role: PiRole | null): Promise<boolean> {
-      const session = (await open()).find((s) => s.sessionId === sessionId)
-      if (!session) return false
-      return sendAnswer.safeParse((await ask(session.path, { type: 'role', sessionId, role }, timeLimit)).answer).data?.ok === true
-    },
+    setRole: (sessionId: string, role: PiRole | null): Promise<boolean> => tell(sessionId, { type: 'role', role }),
+    /** Says which helpers a worker can start. */
+    setHelpers: (sessionId: string, helpers: PiRole[]): Promise<boolean> => tell(sessionId, { type: 'helpers', helpers }),
     async send(sessionId: string, { id, text, urgent }: PiMessage): Promise<SendOutcome> {
       const session = (await open()).find((s) => s.sessionId === sessionId)
       if (!session) return { ok: false, reason: closed, unknown: false }

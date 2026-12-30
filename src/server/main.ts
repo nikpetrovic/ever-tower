@@ -1,3 +1,4 @@
+import { createWorkflows } from './workflows.ts'
 import { execFile } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -30,11 +31,12 @@ async function main(): Promise<void> {
   const store = openStore(join(config.dataDir, 'tower.db'), config)
   const pi = config.pi && createPiLink(config.pi.linkDir)
   const copilot = config.copilot && createPiLink(config.copilot.linkDir, undefined, 'copilot')
-  const collector = createCollector({ config, store, listAgents, listPi: pi?.list, setPiRole: pi?.setRole, listCopilot: copilot?.list })
+  const collector = createCollector({ config, store, listAgents, listPi: pi?.list, setPiRole: pi?.setRole, setPiHelpers: pi?.setHelpers, listCopilot: copilot?.list })
   const waker = createWaker({ run: runInFolder(), listAgents })
   const wake = async (sessionId: string) => waker({ sessionId, cwd: collector.folderOf(sessionId) ?? '', onlyListed: store.isOfCandidate(sessionId) })
   const employer = createEmployer({ start: startInFolder(), listAgents })
-  const outbox = createOutbox({ store, reportsDir: resolve(config.dataDir, 'audits'), courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged })
+  const workflows = createWorkflows({ store, helperFor: collector.helperFor, reportsDir: resolve(config.dataDir, 'audits') })
+  const outbox = createOutbox({ store, workflows, reportsDir: resolve(config.dataDir, 'audits'), courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged })
   const suggester = createSuggester({ ask: runQuietly(), piModelOf: config.pi ? createPiModels(config.pi.dir) : () => null })
   const signal = createSignal({ cli: createSignalCli(), store, items: collector.items, states: collector.states, send: outbox.send })
   collector.subscribe((event) => { if (event.type === 'items') signal.itemsChanged(event.items) })
@@ -43,7 +45,7 @@ async function main(): Promise<void> {
   const restart = process.env.EVER_TOWER_RESTARTS ? () => void stop(RESTART_CODE) : null
   const photosDir = join(config.dataDir, 'photos')
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
-  const app = buildServer({ config, store, collector, outbox, employer, suggester, signal, places, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
+  const app = buildServer({ config, store, collector, outbox, workflows, employer, suggester, signal, places, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   places.start()

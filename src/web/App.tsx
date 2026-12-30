@@ -31,7 +31,9 @@ import { Sidebar } from './Sidebar.tsx'
 import { ToYouPanel } from './ToYouPanel.tsx'
 import { useNewAgents } from './useNewAgents.ts'
 import { useStored } from './useStored.ts'
+import { leads } from '../shared/workflows.ts'
 import { useTower } from './useTower.ts'
+import { WorkflowDialog } from './WorkflowDialog.tsx'
 import { useUnread } from './useUnread.ts'
 import { Welcome } from './Welcome.tsx'
 import { PlacesDialog } from './Places.tsx'
@@ -84,11 +86,15 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const inUse = useMemo(() => state.conversations.filter((c) => c.members === 'all' || isChat(c) || everyone.some((p) => c.members.includes(p.id))), [state.conversations, everyone])
   const conversations = useMemo(() => inUse.filter((c) => !c.closed), [inUse])
   const [showsRoles, setShowsRoles] = useState(false)
+  const [showsWorkflows, setShowsWorkflows] = useState(false)
   const [showsPlaces, setShowsPlaces] = useState(false)
   const closePlaces = useCallback(() => setShowsPlaces(false), [])
   const [showsSignal, setShowsSignal] = useState(false)
   const closeSignal = useCallback(() => setShowsSignal(false), [])
   const closeRoles = useCallback(() => setShowsRoles(false), [])
+  const closeWorkflows = useCallback(() => setShowsWorkflows(false), [])
+  /** What is due and when it last ran changes while the page is open. */
+  const openWorkflows = () => { setShowsWorkflows(true); void reload() }
   // Kept as it was: the dialog stays open when the agent stops.
   const [agent, setAgent] = useState<RunningAgent | null>(null)
   const { unseen, markSeen } = useNewAgents(running)
@@ -186,7 +192,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
+        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}
@@ -217,10 +223,11 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {isMeeting && <CandidateDialog projects={state.projects} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} succeeds={isMeeting.succeeds} onClose={closeMeeting} onMet={async ({ id }) => { await reload(); setMetId(id) }} />}
         {showsSignal && state.signal && <SignalDialog signal={state.signal} onClose={closeSignal} />}
         {showsPlaces && state.places && <PlacesDialog places={state.places} onClose={closePlaces} />}
+        {showsWorkflows && <WorkflowDialog workflows={state.workflows ?? []} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={people} states={states} onClose={closeWorkflows} onSaved={reload} />}
         {showsRoles && <RoleDialog places={state.places} rolesDir={state.rolesDir} roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} onClose={closeAgent} onAdded={reload} />}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
-        {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
+        {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} workflows={state.workflows} onWorkflows={openWorkflows} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
       </div>
     </ReadingContext></DirectoryContext>
   )

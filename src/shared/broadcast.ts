@@ -20,8 +20,8 @@ export const startOf = (text: string): string => shorten(text, START_LENGTH)
 const replacesLine = (start: string) => `NEW VERSION: this replaces my earlier message that began with “${start}”. Follow only this one. If you have already started on the old one, change your work to match.\n`
 
 /** What is really sent: agents recognise an urgent message, and one to everyone, by its first lines. An introduction comes last. */
-export const sentText = ({ text, urgent, audience, also, phone, replaces, intro }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string; also?: string; phone?: boolean; replaces?: string; intro?: string }): string =>
-  [urgent && 'URGENT', audience && FIRST_LINE[audience], also && sharedLine(also), phone && PHONE_LINE, replaces && replacesLine(replaces), text, intro && `\n---\n${intro}`].filter((line) => line !== false && line !== undefined && line !== '').join('\n')
+export const sentText = ({ text, urgent, audience, also, phone, replaces, due, intro }: Pick<Outgoing, 'urgent' | 'audience'> & { text: string; also?: string; phone?: boolean; replaces?: string; due?: string; intro?: string }): string =>
+  [urgent && 'URGENT', audience && FIRST_LINE[audience], also && sharedLine(also), phone && PHONE_LINE, replaces && replacesLine(replaces), text, due && `\n${due}`, intro && `\n---\n${intro}`].filter((line) => line !== false && line !== undefined && line !== '').join('\n')
 
 const REMOVED_LENGTH = 400
 

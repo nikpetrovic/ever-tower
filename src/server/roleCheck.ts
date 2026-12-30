@@ -38,7 +38,7 @@ const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
 const agentArgument = (name: string) => (/^[\w:-]+$/.test(name) ? name : quote(name))
 /** Whether two files compete. Upper and lower case don't tell them apart for sure. */
 export const isSameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-const inFolder = (path: string, command: string) => `cd ${quote(path)} && ${command}`
+export const inFolder = (path: string, command: string) => `cd ${quote(path)} && ${command}`
 
 const isWorker = (role: string) => isSameRole(role, 'worker')
 

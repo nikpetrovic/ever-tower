@@ -122,3 +122,12 @@ export function repoForPath(config: Config, cwd: string): RepoConfig | null {
   const around = config.repos.filter((r) => cwd === r.path || cwd.startsWith(r.path + sep + (r.exact ? WORKTREES : '')))
   return around.toSorted((a, b) => b.path.length - a.path.length)[0] ?? null
 }
+
+/** The project a session works for: that of its person, or else of its folder. Someone in pi may have one that isn't in the list. */
+export function projectOf(config: Config, sessionId: string, cwd: string | null): string | null {
+  const person = config.owners?.[sessionId] ?? (cwd === null || repoForPath(config, cwd) ? null : piPersonFor(config, sessionId, cwd))
+  return config.people.find((p) => p.id === person)?.repo ?? (cwd === null ? null : repoForPath(config, cwd)?.name ?? null)
+}
+/** Every project that can have a workflow. */
+export const projectsOf = (config: Config): string[] =>
+  [...new Set([...config.repos.map((r) => r.name), ...config.people.filter((p) => isCurrent(p) && !p.candidate && p.role === 'worker').map((p) => p.repo)])]

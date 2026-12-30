@@ -18,6 +18,7 @@ const SHAPES: Record<Icon, ReactNode> = {
   compass: <><circle cx="12" cy="5" r="2" /><path d="m11 6.8-5 13.700M13 6.800l5 13.700M7 15.500c3 2 7 2 10 0" /></>,
   database: <><ellipse cx="12" cy="5.5" rx="7.5" ry="2.7" /><path d="M4.5 5.500v13c0 1.5 3.4 2.7 7.5 2.700s7.5-1.2 7.5-2.700v-13M4.5 12c0 1.5 3.4 2.7 7.5 2.700s7.5-1.2 7.5-2.7" /></>,
   chart: <path d="M3.5 3.500v17h17M7.5 16v-4M12 16V7.500M16.5 16v-6" />,
+  play: <><circle cx="12" cy="12" r="9" /><path d="m10 8.200 6 3.800-6 3.800z" /></>,
   briefcase: <><path d="M3 8h18v12H3zM8.5 8V4.500h7V8M3 13h18M12 12v2.5" /></>,
 }
 
