@@ -67,7 +67,7 @@ describe('taking over from someone who can’t come back', () => {
   it('takes an own photo while there are others, and suggests a name for it', async () => {
     answer = choicesFor(session, {}, {})
     await open({ seed: 'one' })
-    await userEvent.upload(await dialog().findByLabelText('Your own photo'), new File(['x'], 'x.jpg', { type: 'image/jpeg' }))
+    await userEvent.upload(await dialog().findByLabelText('Use your own photo'), new File(['x'], 'x.jpg', { type: 'image/jpeg' }))
     await dialog().findByAltText('The new photo')
     // A worker has a technical role.
     expect(dialog().queryByRole('button', { name: 'Suggest a woman’s name' })).toBeNull()
@@ -100,7 +100,7 @@ describe('taking over from someone who can’t come back', () => {
     expect(dialog().getByText(/none is used twice/)).toBeTruthy()
     await userEvent.type(dialog().getByLabelText('Name'), 'Vera R News')
     expect(add.disabled).toBe(true)
-    await userEvent.upload(dialog().getByLabelText('Photo'), new File(['x'], 'vera.jpg', { type: 'image/jpeg' }))
+    await userEvent.upload(dialog().getByLabelText('Use your own photo'), new File(['x'], 'vera.jpg', { type: 'image/jpeg' }))
     await dialog().findByAltText('The new photo')
     await userEvent.click(add)
     expect(posted()[0]).toMatchObject({ name: 'Vera R News', photo: '/photos/new.jpg' })
@@ -112,7 +112,7 @@ describe('taking over from someone who can’t come back', () => {
     expect(dialog().getByRole<HTMLInputElement>('radio', { name: 'Leo W News' }).checked).toBe(false)
     await userEvent.type(dialog().getByLabelText('Name'), 'Otto W News')
     expect(add.disabled).toBe(true)
-    await userEvent.upload(dialog().getByLabelText('Photo', { selector: '[type=file]' }), new File(['x'], 'otto.jpg', { type: 'image/jpeg' }))
+    await userEvent.upload(dialog().getByLabelText('Use your own photo'), new File(['x'], 'otto.jpg', { type: 'image/jpeg' }))
     await dialog().findByAltText('The new photo')
     await userEvent.click(add)
     expect(posted()[0]).toMatchObject({ name: 'Otto W News', photo: '/photos/new.jpg' })

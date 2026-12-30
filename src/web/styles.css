@@ -466,6 +466,63 @@ input:disabled { background: var(--panel); color: var(--soft); }
 
 .instructions { max-height: 160px; margin: 8px 0 14px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: var(--panel); font-family: var(--console-font); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Someone joins: what they do on the left, who they are on the right */
+.person-window { width: min(980px, 100%); padding: 0; overflow: hidden; }
+.person-window form { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.person-window header { padding: 20px 28px 16px; border-bottom: 1px solid var(--line); }
+.person-window header h1 { margin: 0 0 6px; font-size: 22px; }
+.person-window header p { max-width: 70ch; color: var(--soft); }
+.session-facts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+.session-facts > div { min-width: 0; }
+.session-facts dt { color: var(--soft); font-size: 13px; line-height: 1.3; }
+.session-facts dd { margin: 0; overflow-wrap: anywhere; }
+.session-facts code { font-family: var(--console-font); font-size: .87em; }
+.person-panes { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 372px; min-height: 0; }
+.person-panes.alone { grid-template-columns: minmax(0, 1fr); }
+.person-work, .person-card { padding: 20px 28px 28px; overflow: auto; }
+.person-work { min-height: 380px; }
+.person-work > :first-child { margin-top: 0; }
+.person-window label { font-weight: 600; }
+.person-window input[type="text"], .person-window select, .person-window textarea { margin-top: 4px; padding: 9px 12px; font-weight: 400; }
+.person-window .hint { color: var(--soft); }
+.person-window .instructions { max-height: 260px; }
+.about-role { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+.about-role .role-badge { flex: none; align-self: start; }
+.person-card { border-left: 1px solid var(--line); background: var(--role-tint); }
+.portrait { display: grid; justify-items: center; text-align: center; overflow-wrap: anywhere; }
+.portrait img, .no-photo { width: 132px; height: 132px; margin-bottom: 10px; border: 4px solid #fff; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px var(--role); }
+.no-photo { display: grid; place-items: center; background: #fff; color: var(--role); }
+.portrait b { font-size: 19px; line-height: 1.3; }
+.portrait > span:last-child { color: var(--soft); }
+.name-ideas { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 14px; }
+.photo-choice { margin-top: 18px; }
+.photo-choice .portraits { display: grid; grid-template-columns: repeat(auto-fill, 52px); justify-content: space-between; gap: 12px 10px; }
+.photo-choice .portraits img { display: block; object-fit: cover; }
+.photo-ways { display: grid; justify-items: start; gap: 4px; margin-top: 18px; }
+.photo-ways button, .dialog .photo-ways .upload { position: relative; margin: 0; padding: 7px 14px; border: 1px solid var(--strong-line); border-radius: 6px; background: #fff; font-weight: 400; cursor: pointer; }
+.photo-ways button:hover, .photo-ways .upload:hover { border-color: var(--role); }
+.photo-ways .upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.photo-ways .upload:focus-within { outline: 3px solid var(--focus); outline-offset: 1px; }
+.photo-ways small + button { margin-top: 8px; }
+.photo-ways .hint { margin-top: 8px; }
+.person-window .actions { flex-wrap: wrap; align-items: center; margin: 0; padding: 14px 28px; border-top: 1px solid var(--line); }
+.person-window .actions p { flex: 1 1 260px; margin: 0; }
+.person-window .actions button { padding: 9px 18px; }
+@media (max-height: 880px) {
+  .person-window header { padding-block: 14px 12px; }
+  .person-work, .person-card { padding-block: 16px 20px; }
+  .portrait img, .no-photo { width: 92px; height: 92px; margin-bottom: 6px; }
+  .photo-choice { margin-top: 14px; }
+  .photo-choice .portraits { row-gap: 9px; }
+  .photo-ways { margin-top: 14px; }
+}
+@media (max-width: 760px) {
+  .person-panes { display: block; overflow: auto; }
+  .person-work, .person-card { overflow: visible; }
+  .person-work { min-height: 0; }
+  .person-card { border-left: 0; border-top: 1px solid var(--line); }
+}
+
 .facts.moves { font-size: 14px; }
 
 .assignment { white-space: pre-wrap; overflow-wrap: anywhere; }

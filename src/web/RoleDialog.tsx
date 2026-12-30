@@ -12,6 +12,7 @@ import { groupOf, matches, ROLE_GROUPS } from '../shared/roleGroups.ts'
 import type { RoleGroup } from '../shared/roleGroups.ts'
 import { Modal } from './Modal.tsx'
 import { Face } from './people.tsx'
+import { TINTS } from './PersonWindow.tsx'
 import { RoleIcon } from './RoleIcon.tsx'
 
 interface FormProps { role: Role | null; /** Instructions can be written here, because there are none yet. */ canWrite: boolean; onSave: (role: RoleInput) => void; onCancel: () => void }
@@ -77,7 +78,6 @@ function OwnFolder({ dir }: { dir: string }) {
   )
 }
 
-const TINTS: Record<RoleGroup, string> = { 'Build and coordinate': 'tint-build', 'Research and write': 'tint-write', 'Review and check': 'tint-check', 'Your own roles': 'tint-own' }
 
 const FOR_TOOL = { ready: 'ready', setup: 'needs the setup once', no: 'not possible' } as const
 

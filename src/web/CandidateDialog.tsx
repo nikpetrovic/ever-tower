@@ -4,7 +4,7 @@ import { isManIn, isUploaded, portraitsFor, suggestName } from '../shared/portra
 import { isAuditor, isSameRole } from '../shared/roles.ts'
 import type { PortraitState, NewRole, Obstacle, Person } from '../shared/types.ts'
 import { loadNewRoles, meetCandidate, Refusal } from './api.ts'
-import { Modal } from './Modal.tsx'
+import { AboutRole, PersonWindow, Portrait } from './PersonWindow.tsx'
 import { ObstacleBox } from './Obstacle.tsx'
 import { keepOwn, NameField } from './NameField.tsx'
 import type { TypedName } from './NameField.tsx'
@@ -62,43 +62,44 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', portr
     }
   }
   const title = succeeds ? `Successor of ${succeeds.name}` : 'New candidate'
+  const roleName = role?.name ?? ''
+  const card = !role?.obstacle && (
+    <>
+      <Portrait photo={photo} isOwn={photo !== null && isUploaded(photo)} {...{ name, project }} role={roleName} />
+      <NameField id="candidate-name" value={name} onChange={setTypedName} isMan={portrait?.isMan ?? isMan} role={roleName} {...{ photo, project, people, seed }} />
+      <PhotoChoice created={{ ...created, create: () => { setPhoto(photo); created.create() } }} photos={free.map((p) => ({ photo: p.photo, label: p.firstName }))} needsNew={free.length === 0} chosen={photo} onChoose={(next) => { setPhoto(next); setTypedName(keepOwn) }} />
+    </>
+  )
   return (
-    <Modal label={title} className="dialog" onClose={onClose}>
-      <form onSubmit={(e) => void start(e)}>
-        <h1>{title}</h1>
-        <p>You talk first, and employ them once you agree on the assignment. Until then they can only read the project.</p>
-        {succeeds && <p className="role hint">The project, the role, the character and the assignment come along. Earlier messages stay {succeeds.name}’s, and the new person hasn’t read them. They take over once you employ them.</p>}
-        {succeeds && isManIn(succeeds.photo) === null && (
-          <fieldset className="gender">
-            <legend>{succeeds.name} is</legend>
-            <label><input type="radio" name="gender" checked={saidIsMan === false} onChange={() => setSaidIsMan(false)} /> a woman</label>
-            <label><input type="radio" name="gender" checked={saidIsMan === true} onChange={() => setSaidIsMan(true)} /> a man</label>
-          </fieldset>
-        )}
-        {!succeeds && <>
-          <label htmlFor="candidate-project">Project</label>
-          <select id="candidate-project" value={project} onChange={(e) => { setProject(e.target.value); setError(null) }}>
-            {projects.map((p) => <option key={p}>{p}</option>)}
-          </select>
-          <label htmlFor="candidate-role">Role</label>
-          <select id="candidate-role" value={role?.name ?? ''} onChange={(e) => { setRole(e.target.value); setTypedName(keepOwn) }}>
-            {roles.map((r) => <option key={r.name} value={r.name}>{r.name}{r.obstacle && ' (not possible yet)'}</option>)}
-          </select>
-        </>}
-        {role?.description && <p className="role hint">{role.description}</p>}
-        {role && isAuditor(role.name) && <p className="role hint">Works from EverTower’s own folder, where the instructions are, and can read the project from there.</p>}
-        {role?.obstacle ? <ObstacleBox obstacle={role.obstacle} /> : (
-          <>
-            <PhotoChoice created={{ ...created, create: () => { setPhoto(photo); created.create() } }} photos={free.map((p) => ({ photo: p.photo, label: p.firstName }))} needsNew={free.length === 0} chosen={photo} onChoose={(next) => { setPhoto(next); setTypedName(keepOwn) }} />
-            <NameField id="candidate-name" value={name} onChange={setTypedName} isMan={portrait?.isMan ?? isMan} role={role?.name ?? ''} {...{ photo, project, people, seed }} />
-          </>
-        )}
-        {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
-        <div className="actions">
-          <button type="button" onClick={onClose}>Cancel</button>
-          <button type="submit" className="primary" disabled={!isReady}>{isStarting ? 'Starting…' : 'Start the conversation'}</button>
-        </div>
-      </form>
-    </Modal>
+    <PersonWindow
+      title={title} role={roleName} onClose={onClose} onSubmit={(e) => void start(e)} card={card}
+      intro={<p>You talk first, and employ them once you agree on the assignment. Until then they can only read the project.</p>}
+      buttons={<>
+        <button type="button" onClick={onClose}>Cancel</button>
+        <button type="submit" className="primary" disabled={!isReady}>{isStarting ? 'Starting…' : 'Start the conversation'}</button>
+      </>}
+    >
+      {succeeds && <p className="hint">The project, the role, the character and the assignment come along. Earlier messages stay {succeeds.name}’s, and the new person hasn’t read them. They take over once you employ them.</p>}
+      {succeeds && isManIn(succeeds.photo) === null && (
+        <fieldset className="gender">
+          <legend>{succeeds.name} is</legend>
+          <label><input type="radio" name="gender" checked={saidIsMan === false} onChange={() => setSaidIsMan(false)} /> a woman</label>
+          <label><input type="radio" name="gender" checked={saidIsMan === true} onChange={() => setSaidIsMan(true)} /> a man</label>
+        </fieldset>
+      )}
+      {!succeeds && <>
+        <label htmlFor="candidate-project">Project</label>
+        <select id="candidate-project" value={project} onChange={(e) => { setProject(e.target.value); setError(null) }}>
+          {projects.map((p) => <option key={p}>{p}</option>)}
+        </select>
+        <label htmlFor="candidate-role">Role</label>
+        <select id="candidate-role" value={roleName} onChange={(e) => { setRole(e.target.value); setTypedName(keepOwn) }}>
+          {roles.map((r) => <option key={r.name} value={r.name}>{r.name}{r.obstacle && ' (not possible yet)'}</option>)}
+        </select>
+      </>}
+      {role && <AboutRole role={role.name}>{role.description}{isAuditor(role.name) && ' Works from EverTower’s own folder, where the instructions are, and can read the project from there.'}</AboutRole>}
+      {role?.obstacle && <ObstacleBox obstacle={role.obstacle} />}
+      {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
+    </PersonWindow>
   )
 }

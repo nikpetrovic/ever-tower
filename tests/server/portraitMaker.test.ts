@@ -98,7 +98,7 @@ describe('with Copilot', () => {
   })
   it('says what Copilot said when there is none', async () => {
     copilot('echo "Image generation is not in your plan."')
-    expect(await draw()).toEqual({ problem: expect.stringMatching(/may not allow it\. It said: “Image generation is not in your plan\.”/) })
+    expect(await draw()).toEqual({ problem: expect.stringMatching(/Free and Student plans can’t create images.* Copilot said: “Image generation is not in your plan\.”/) })
     copilot('echo "Please sign in" >&2; exit 1')
     expect(await draw()).toEqual({ problem: expect.stringMatching(/Please sign in/) })
   })

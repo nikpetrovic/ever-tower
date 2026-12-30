@@ -50,7 +50,7 @@ it('says quietly why it didn’t work, and everything else goes on', async () =>
   expect(dialog().queryByRole('alert')).toBeNull()
   expect(dialog().getByRole('button', { name: 'Try again' })).toBeTruthy()
   expect(photos().length).toBeGreaterThan(3)
-  expect(dialog().getByLabelText('Your own photo')).toBeTruthy()
+  expect(dialog().getByLabelText('Use your own photo')).toBeTruthy()
 })
 it('offers no button where it can’t work, and spends nothing by itself', async () => {
   await open()
@@ -61,4 +61,17 @@ it('offers no button where it can’t work, and spends nothing by itself', async
   localStorage.clear()
   await open(nothing)
   expect(asked).toEqual(['GET'])
+})
+it('shows who it will be: the chosen photo in large, with the name and the role', async () => {
+  await open(nothing)
+  const card = within(dialog().getByRole('region', { name: 'Person' }))
+  const large = () => card.getAllByRole('presentation')[0]!.getAttribute('src')
+  const other = photos().find((p) => !p.checked)!
+  await userEvent.click(other)
+  expect(large()).toBe(other.parentElement!.querySelector('img')!.getAttribute('src'))
+  await userEvent.clear(dialog().getByLabelText('Name'))
+  expect(card.getByText('No name yet')).toBeTruthy()
+  await userEvent.type(dialog().getByLabelText('Name'), 'Otto Tower')
+  expect(card.getByText('Otto Tower')).toBeTruthy()
+  expect(card.getByText('ever-tower worker')).toBeTruthy()
 })
