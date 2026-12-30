@@ -103,7 +103,7 @@ export const printOf = ({ name, instructions, tools, denied }: AgentFile): strin
 /** Missing folders, broken links and folders called "x.md" are no agents, and no problem either. */
 const NOTHING_THERE = ['ENOENT', 'ENOTDIR', 'EISDIR']
 
-/** Of two agents with the same name, the one in the first folder counts. One bad file doesn't hide the others. */
+/** Every file, also when two have the same name. One bad file doesn't hide the others. */
 export function readAgentFiles(dirs: string[], onProblem: (path: string, reason: string) => void = () => {}): AgentFile[] {
   const attempt = <T>(path: string, work: () => T, otherwise: T | null = null): T | null => {
     try {
@@ -115,9 +115,8 @@ export function readAgentFiles(dirs: string[], onProblem: (path: string, reason:
       return otherwise
     }
   }
-  const files = dirs.flatMap((dir) => (attempt(dir, () => readdirSync(dir)) ?? []).filter((f) => f.endsWith('.md')).toSorted().flatMap((f) => {
+  return dirs.flatMap((dir) => (attempt(dir, () => readdirSync(dir)) ?? []).filter((f) => f.endsWith('.md')).toSorted().flatMap((f) => {
     const path = join(dir, f)
     return attempt(path, () => parseAgentFile(readFileSync(path, 'utf8'), path), unclearFile(path, 'nothing can be read.')) ?? []
   }))
-  return files.filter((f, i) => files.findIndex((x) => x.name === f.name) === i)
 }

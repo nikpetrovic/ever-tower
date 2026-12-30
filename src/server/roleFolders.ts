@@ -15,6 +15,8 @@ export const roleFolders = (claudeDir: string, rolesDir: string, included = INCL
 /** Whether Claude Code finds the roles in this folder. */
 export function isLinked({ dir, link }: RoleFolder): boolean {
   try {
+    // Its place may be where Claude Code looks anyway.
+    if ((realpathSync(dir) + sep).startsWith(realpathSync(dirname(link)) + sep)) return true
     return realpathSync(link) === realpathSync(dir)
   } catch {
     return false
@@ -72,6 +74,40 @@ export function roleTree(dir: string): RoleTree {
 /** Claude Code's own agents, which a file of the same name would replace in every project, and EverTower's. */
 const RESERVED = ['claude', 'explore', 'plan', 'general-purpose', 'statusline-setup']
 export const isReserved = (role: string): boolean => RESERVED.includes(agentNameOf(role).toLowerCase()) || agentNameOf(role).toLowerCase().startsWith('tower-')
+
+/** The folders Claude Code looks into, starting from this one, also through links. Null when there are too many. */
+export function foldersSeen(dir: string): string[] | null {
+  const seen = new Set<string>()
+  const waiting = [dir]
+  const found: string[] = []
+  for (let at = waiting.shift(); at !== undefined; at = waiting.shift()) {
+    const here = at
+    try {
+      const place = realpathSync(here)
+      if (seen.has(place)) continue
+      seen.add(place)
+      found.push(here)
+      for (const entry of readdirSync(here, { withFileTypes: true })) {
+        if (entry.isDirectory()) waiting.push(join(here, entry.name))
+        else if (entry.isSymbolicLink()) waiting.push(...linkedFolder(join(here, entry.name)))
+      }
+    } catch {
+      // Not there, or closed to this user, and so to their agents.
+      continue
+    }
+    if (found.length + waiting.length > MOST_FOLDERS) return null
+  }
+  return found
+}
+function linkedFolder(link: string): string[] {
+  try {
+    const place = realpathSync(link)
+    return lstatSync(place).isDirectory() ? [place] : []
+  } catch {
+    // It leads nowhere, or in a circle.
+    return []
+  }
+}
 
 /** Null when no file can have this name. */
 export const fileNameOf = (role: string): string | null => (/^[a-z0-9][a-z0-9-]*$/.test(agentNameOf(role)) ? `${agentNameOf(role)}.md` : null)
