@@ -36,6 +36,18 @@ describe('the introduction', () => {
     expect(about('news-liaison')).toContain('Never contact me on your own')
     expect(about('news-worker')).not.toContain('Never contact me')
   })
+  it('tells only an auditor where the reports belong', () => {
+    const { people } = testConfig
+    const worker = people.find((p) => p.id === 'news-worker')!
+    const of = (role: string) => introductionFor({ ...worker, role }, people, undefined, '/tower/data/audits/ever-news')
+    expect(of('security auditor')).toContain('The folder for your reports is /tower/data/audits/ever-news.')
+    expect(of('worker')).not.toContain('reports is')
+  })
+  it('gives each project its own folder for reports', async () => {
+    store = openStore(':memory:', { ...testConfig, people: testConfig.people.map((p) => (p.id === nora ? { ...p, role: 'test auditor' } : p)) })
+    await createOutbox({ store, reportsDir: '/data/audits', courier, states: () => states, onChange: () => {} }).send({ id: 'r1', to: [{ personId: nora, session: 'ever-news-liaison' }], text: 'Hi', urgent: false, answers: null })
+    expect(courier.mock.calls.at(-1)![1]).toContain('reports is /data/audits/ever-news.')
+  })
   it('follows the first message to a session, and is not repeated', async () => {
     expect(await send()).toMatch(/^Hi\n\n---\n[\s\S]*You are Nora L News/)
     expect(await send()).toBe('Hi')

@@ -37,7 +37,7 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
   const { busy } = employer
   const find = (id: string) => store.people().find((p) => p.id === id && p.candidate)
   const pathOf = (project: string) => store.config().repos.find((r) => r.name === project)?.path
-  const roleIn = (path: string, role: string) => collector.rolesForNew(path).find((r) => r.name === role)
+  const roleIn = (path: string, role: string, folder?: string) => collector.rolesForNew(path, folder).find((r) => r.name === role)
   const show = async () => {
     collector.peopleChanged()
     await collector.refreshStates()
@@ -148,7 +148,9 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     const { id, assignment } = z.object({ id: z.uuid(), assignment: schemas.assignment }).parse(request.body)
     if (!assignment.text) return refuse(reply, 400, 'Please write an assignment')
     const path = pathOf(person.repo)
-    const role = path === undefined ? undefined : roleIn(path, person.role)
+    // An auditor from before 098 already talks in EverTower's folder, and goes on there.
+    const elsewhere = store.config().people.find((p) => p.id === person.id)?.worksFrom
+    const role = path === undefined ? undefined : roleIn(path, person.role, elsewhere && pathOf(elsewhere))
     if (!path || !role) return refuse(reply, 409, 'The project or the role of this candidate no longer exists')
     if (role.obstacle) return refuse(reply, 409, role.obstacle)
     const { folder, addDir, agent } = role

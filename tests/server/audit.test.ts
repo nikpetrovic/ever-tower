@@ -7,17 +7,28 @@ import { DEFAULT_ROLES } from '../../src/shared/roles.ts'
 
 const REPO = resolve(import.meta.dirname, '../..')
 const AGENTS = join(REPO, '.claude/agents')
+const ROLES = join(REPO, 'roles')
 const auditors = DEFAULT_ROLES.filter((r) => r.name.endsWith('auditor'))
 
 describe('the instructions of the auditors', () => {
   it('exist for every auditor role', () => {
     expect(readdirSync(AGENTS).sort()).toEqual(auditors.map((r) => `${r.id}.md`).sort())
   })
-  it.each(auditors.map((r) => r.id))('%s has its own name, no tools for editing, and reads the shared rules', (id) => {
-    const text = readFileSync(join(AGENTS, `${id}.md`), 'utf8')
-    expect(text).toMatch(new RegExp(`^---\nname: ${id}\n`))
-    expect(/^tools: (.*)$/m.exec(text)![1]).toBe('Read, Grep, Glob, Bash')
-    expect(text).toContain('docs/guides/auditing.md')
+  it.each(auditors.map((r) => r.id))('%s has its own name, and no tools for editing', (id) => {
+    for (const [dir, name] of [[AGENTS, id], [ROLES, `tower-${id}`]] as const) {
+      const text = readFileSync(join(dir, `${name}.md`), 'utf8')
+      expect(text).toMatch(new RegExp(`^---\nname: ${name}\n`))
+      expect(/^tools: (.*)$/m.exec(text)![1]).toBe('Read, Grep, Glob, Bash')
+    }
+    // The short version is only for a session in ever-tower.
+    expect(readFileSync(join(AGENTS, `${id}.md`), 'utf8')).toContain(`Read \`roles/tower-${id}.md\``)
+  })
+  it('have the same rules at the end, and no word about a folder that other projects don’t have', () => {
+    const texts = auditors.map(({ id }) => readFileSync(join(ROLES, `tower-${id}.md`), 'utf8'))
+    const rules = texts.map((t) => t.split('## Rules for every audit')[1])
+    expect(rules[0]).toContain('Never change the project')
+    expect(new Set(rules).size).toBe(1)
+    for (const t of texts) expect(t).not.toMatch(/docs\/guides|data\/audits/)
   })
 })
 

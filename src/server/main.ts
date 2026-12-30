@@ -34,7 +34,7 @@ async function main(): Promise<void> {
   const waker = createWaker({ run: runInFolder(), listAgents })
   const wake = async (sessionId: string) => waker({ sessionId, cwd: collector.folderOf(sessionId) ?? '', onlyListed: store.isOfCandidate(sessionId) })
   const employer = createEmployer({ start: startInFolder(), listAgents })
-  const outbox = createOutbox({ store, courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged })
+  const outbox = createOutbox({ store, reportsDir: resolve(config.dataDir, 'audits'), courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged })
   const suggester = createSuggester({ ask: runQuietly(), piModelOf: config.pi ? createPiModels(config.pi.dir) : () => null })
   const signal = createSignal({ cli: createSignalCli(), store, items: collector.items, states: collector.states, send: outbox.send })
   collector.subscribe((event) => { if (event.type === 'items') signal.itemsChanged(event.items) })

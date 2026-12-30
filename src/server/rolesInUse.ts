@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
-import { agentNameOf, includedNameOf, isAuditor, isSameRole } from '../shared/roles.ts'
+import { agentNameOf, includedNameOf, isSameRole } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
@@ -18,12 +18,11 @@ import { foldersSeen, isLinked, roleTree, takenBy } from './roleFolders.ts'
 import type { RoleFolder, RoleFolders } from './roleFolders.ts'
 import type { Store } from './store.ts'
 
-interface Deps { store: Store; claudeDir: string; /** Where the auditors run. */ towerDir?: string; /** Roles outside of Claude Code's own folders. */ folders?: RoleFolders; /** The same roles, where Copilot finds them. */ copilot?: { dir: string; folders?: RoleFolders } }
+interface Deps { store: Store; claudeDir: string; /** EverTower's own folder. */ towerDir?: string; /** Roles outside of Claude Code's own folders. */ folders?: RoleFolders; /** The same roles, where Copilot finds them. */ copilot?: { dir: string; folders?: RoleFolders } }
 /** What is needed to start someone new. */
 export interface NewStart extends NewRole { agent: string | null; readingTools: string[]; /** Where the session runs. */ folder: string; /** Another folder it may read. */ addDir?: string }
 
 const TOWER = resolve(import.meta.dirname, '../..')
-const noTower = (role: string, project: string): Obstacle => ({ reason: 'Auditors run in EverTower’s own folder, which isn’t one of the projects here.', ways: [{ title: 'Start one in a terminal', steps: [{ text: 'Run this in EverTower’s folder.', command: `npm run audit ${agentNameOf(role).replace(/-auditor$/, '')} ${basename(project)}` }] }] })
 /** Where someone would go on. */
 export interface LastPlace { sessionId: string; path: string }
 export interface OpenSession { agent: RunningAgent; startedWith: string | null | undefined; pi?: PiSession; /** An open session in Copilot. */ copilot?: { active: ActiveRole | null | undefined } }
@@ -277,12 +276,11 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     },
     /** Whether someone new could get exactly what this lost person has. The settings file may name another agent for them, with other limits. */
     canMeetSuccessor: (person: Member): boolean => !person.tool && isSameRole(roleOf(person), person.role) && pathOf(person) !== '' && store.roles().some((r) => r.name === person.role),
-    forNew: (project: string): NewStart[] => store.roles().map(({ name, description }) => {
-      const path = isAuditor(name) ? towerDir : project
-      const isPossible = path === project || store.config().repos.some((r) => r.path === path)
-      const session: OpenSession = { startedWith: null, agent: { sessionId: '?', name, project: basename(path), path, status: 'offline' } }
+    /** In the project, unless someone already runs in another folder and works for the project from there. */
+    forNew: (project: string, folder = project): NewStart[] => store.roles().map(({ name, description }) => {
+      const session: OpenSession = { startedWith: null, agent: { sessionId: '?', name, project: basename(folder), path: folder, status: 'offline' } }
       const file = currentFile(name, session)
-      return { name, description, obstacle: isPossible ? check(name, { ...session, startedWith: file?.name ?? null }) : noTower(name, project), folder: path, ...(path !== project && { addDir: project }), tools: file ? file.tools : null, agent: file?.name ?? null, readingTools: readingToolsOf(file) }
+      return { name, description, obstacle: check(name, { ...session, startedWith: file?.name ?? null }), folder, ...(folder !== project && { addDir: project }), tools: file ? file.tools : null, agent: file?.name ?? null, readingTools: readingToolsOf(file) }
     }),
     /** Files the user has put into the folder for own roles become roles by themselves, once. */
     adopt(): void {
@@ -294,8 +292,8 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     /** The roles, each with the place of its instructions. */
     withFiles(roles: Role[]): Role[] {
       const { repos } = store.config()
-      // The auditors come with EverTower, also when its folder isn't one of the projects.
-      const files = filesOfAll([...repos.map((r) => agentsIn(r.path)), agentsIn(towerDir)])
+      // EverTower's own folder has short versions of the auditors, which nobody finds elsewhere.
+      const files = filesOfAll(repos.filter((r) => r.path !== towerDir).map((r) => agentsIn(r.path)))
       const names = (role: string) => (isSameRole(role, 'liaison') ? [...repos.flatMap((r) => r.liaisonAgent ?? `${r.name}-liaison`), 'liaison'] : [agentNameOf(role)]).concat(includedNameOf(role))
       const withFile = (r: Role): Role => {
         // In this order: what a project or the user has comes before what is included.

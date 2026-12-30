@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { agentNameOf, isAuditor, isFixed, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
+import { agentNameOf, isFixed, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
 import type { RoleAccess } from '../shared/roles.ts'
 import { readinessOf, toolsFor } from '../shared/roleTools.ts'
 import type { Readiness } from '../shared/roleTools.ts'
@@ -111,7 +111,6 @@ function Details({ places, role, people, canWrite, onEdit, onDelete }: DetailsPr
       {file && <p className="role"><code>{file}</code></p>}
       {source === 'included' && <p className="role">Comes with EverTower.</p>}
       {source === 'own' && <p className="role">Your own role. Edit the file to change the instructions. It stays when you delete the role here.</p>}
-      {file && isAuditor(name) && !source && <p className="role">Comes with EverTower and runs from its folder.</p>}
       {file === undefined && <p className="role">A standard agent. It needs no instructions.</p>}
       {file && <ToolsOf role={role} places={places} />}
       <div className="role-actions">

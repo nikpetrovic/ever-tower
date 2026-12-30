@@ -44,7 +44,7 @@ export const ROLE_ACCESS = {
 } as const
 export type RoleAccess = keyof typeof ROLE_ACCESS
 
-/** They run in EverTower's own folder, where their instructions are, and look at another project from there. */
+/** They only report, and may save their reports outside the project. */
 export const isAuditor = (role: string): boolean => /\bauditor$/i.test(role.trim())
 
 export const isSameRole = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()

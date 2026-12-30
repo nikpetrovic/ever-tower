@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isManIn, isUploaded, portraitsFor, suggestName } from '../shared/portraits.ts'
-import { isAuditor, isSameRole } from '../shared/roles.ts'
+import { isSameRole } from '../shared/roles.ts'
 import type { NewRole, Obstacle, Person } from '../shared/types.ts'
 import { loadNewRoles, meetCandidate, Refusal } from './api.ts'
 import { Dropdown } from './Dropdown.tsx'
@@ -92,7 +92,7 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
         <label htmlFor="candidate-role">Role</label>
         <Dropdown id="candidate-role" value={roleName} options={roles.map((r) => roleOption(r.name, r.obstacle))} onChange={(next) => { setRole(next); setTypedName(keepOwn) }} />
       </>}
-      {role && <AboutRole role={role.name}>{role.description}{isAuditor(role.name) && ' Works from EverTower’s own folder, where the instructions are, and can read the project from there.'}</AboutRole>}
+      {role && <AboutRole role={role.name}>{role.description}</AboutRole>}
       {role?.obstacle && <ObstacleBox obstacle={role.obstacle} />}
       {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
     </PersonWindow>
