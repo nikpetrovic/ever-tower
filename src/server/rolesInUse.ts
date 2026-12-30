@@ -216,7 +216,8 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
     /** The roles, each with the place of its instructions. */
     withFiles(roles: Role[]): Role[] {
       const { repos } = store.config()
-      const files = read([personal, ...repos.map((r) => agentsIn(r.path))])
+      // The auditors come with EverTower, also when its folder isn't one of the projects.
+      const files = read([...new Set([personal, ...repos.map((r) => agentsIn(r.path)), agentsIn(towerDir)])])
       const names = (role: string) => (isSameRole(role, 'liaison') ? [...repos.flatMap((r) => r.liaisonAgent ?? `${r.name}-liaison`), 'liaison'] : [agentNameOf(role)])
       return roles.map((r) => (isSameRole(r.name, 'worker') ? r : { ...r, file: files.find((f) => names(r.name).some((n) => n.toLowerCase() === f.name.toLowerCase()))?.path ?? null }))
     },
