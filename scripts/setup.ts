@@ -1,14 +1,17 @@
 /** Connects Claude Code, pi and GitHub Copilot to EverTower, whichever is there: npm run setup.
  *  The user runs it, as often as they like: it only adds or updates EverTower's own files, and leaves everything else as it is. */
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { loadSettings } from '../src/server/config.ts'
 import { addOnOf, folderProblem } from '../src/server/places.ts'
 import { linkFolder, overlapsClaude, roleFolders } from '../src/server/roleFolders.ts'
 import type { RoleFolder } from '../src/server/roleFolders.ts'
 
-const { claudeDir, rolesDir, pi, copilot } = loadSettings()
+const { claudeDir, rolesDir: chosen, pi, copilot } = loadSettings()
+if (chosen) mkdirSync(chosen, { recursive: true, mode: 0o700 })
+/** Where it really is: a link on the way there could lead somewhere else later. */
+const rolesDir = chosen && realpathSync(chosen)
 const isInstalled = (program: string) => spawnSync(program, ['--version'], { stdio: 'ignore' }).status === 0
 const isSame = ({ from, to }: { from: string; to: string }) => existsSync(to) && readFileSync(from, 'utf8') === readFileSync(to, 'utf8')
 const ELSEWHERE = 'If it is somewhere else, choose its folder in EverTower under "Agents on this computer", then run this again.'
@@ -33,7 +36,6 @@ else if (rolesDir) {
   link('Roles that come with EverTower', included, false)
   if (overlapsClaude(rolesDir, claudeDir)) console.log(`- Your own roles: nothing to do. Claude Code finds ${rolesDir} by itself.`)
   else {
-    mkdirSync(rolesDir, { recursive: true, mode: 0o700 })
     const problem = folderProblem('roles', rolesDir)
     if (problem) console.log(`- Your own roles: not added. ${problem}`)
     else link('Your own roles', own, true)

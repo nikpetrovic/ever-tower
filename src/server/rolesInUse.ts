@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { agentNameOf, includedNameOf, isAuditor, isSameRole } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
@@ -12,7 +13,7 @@ import type { Member } from './config.ts'
 import type { PiRole, PiSession } from './piLink.ts'
 import { checkRole, fileFor, freshCommand, piRoleFor, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
-import { foldersIn, isLinked } from './roleFolders.ts'
+import { isLinked, roleTree } from './roleFolders.ts'
 import type { RoleFolders } from './roleFolders.ts'
 import type { Store } from './store.ts'
 
@@ -57,10 +58,11 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     const folder = folders?.[source]
     if (!folder) return []
     const unlinked = !isLinked(folder)
-    const files = (foldersIn(folder.dir) ?? []).flatMap((dir) => read([dir]))
+    const { folders: dirs, problem } = existsSync(folder.dir) ? roleTree(folder.dir) : { folders: [], problem: null }
+    const files = dirs.flatMap((dir) => read([dir]))
     return files.map((f) => {
       const other = files.find((x) => x !== f && x.name === f.name)
-      return { ...f, source, ...(unlinked && { unlinked: true as const }), ...(other && { unclear: `there is another role with this name in ${other.path}. Rename one of them.` }) }
+      return { ...f, source, ...(unlinked && { unlinked: true as const }), ...(other && { unclear: `there is another role with this name in ${other.path}. Rename one of them.` }), ...(problem && { unclear: problem }) }
     })
   }
   /** The first of a name counts. Which of two files Claude Code would take from its personal folder and a linked one isn't certain. */

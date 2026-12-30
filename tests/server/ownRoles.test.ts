@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { FastifyInstance } from 'fastify'
@@ -121,7 +121,6 @@ describe('own roles', () => {
     link()
     const sub = join(own(), 'team/deep')
     mkdirSync(sub, { recursive: true })
-    symlinkSync(own(), join(sub, 'loop'))
     writeFileSync(join(sub, 'pilot.md'), file('pilot'))
     expect(await role('pilot')).toMatchObject({ file: join(sub, 'pilot.md'), source: 'own' })
     expect(folderProblem('roles', own())).toBeNull()
@@ -133,15 +132,25 @@ describe('own roles', () => {
     chmodSync(sub, 0o777)
     expect(folderProblem('roles', own())).toMatch(/other accounts/)
   })
-  it('are not looked for in a folder with links to an open place, or with far too much in it', () => {
-    const open = join(root, 'open')
-    mkdirSync(open)
-    writeFileSync(join(open, 'x.md'), file('x'))
-    symlinkSync(join(open, 'x.md'), join(own(), 'x.md'))
+  it('count for nobody when something in the folder can’t be checked', () => {
+    link()
+    writeFileSync(join(own(), 'pilot.md'), file('pilot'))
+    expect(inUse().check('pilot', session('pilot'))).toBeNull()
+    const sub = join(own(), 'team')
+    mkdirSync(sub)
+    for (const target of [join(sub, 'self'), join(root, 'gone'), agents()]) {
+      symlinkSync(target, join(sub, 'self'))
+      expect(folderProblem('roles', own())).toMatch(/is a link/)
+      expect(inUse().check('pilot', session('pilot'))!.ways[0]!.steps[0]!.text).toMatch(/is a link/)
+      rmSync(join(sub, 'self'))
+    }
+    chmodSync(sub, 0o000)
+    expect(folderProblem('roles', own())).toMatch(/can’t open/)
+    chmodSync(sub, 0o700)
     expect(folderProblem('roles', own())).toBeNull()
-    chmodSync(open, 0o777)
-    expect(folderProblem('roles', own())).toMatch(/other accounts/)
-    for (let i = 0; i < 301; i++) mkdirSync(join(own(), `d${i}`))
+  })
+  it('are not looked for in a folder with far too much in it', () => {
+    for (let i = 0; i < 1001; i++) mkdirSync(join(own(), `d${i}`))
     expect(folderProblem('roles', own())).toMatch(/too many folders/)
   })
 })
