@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { withoutSecrets } from '../../src/shared/mask.ts'
-import { addressedAt, hasSignal, inParts, isOnlySignal, phoneCommand, summaryIn } from '../../src/shared/signal.ts'
+import { addressedAt, greetedAt, hasSignal, inParts, isOnlySignal, phoneCommand, summaryIn } from '../../src/shared/signal.ts'
 
 const [marina, nora, marinaB] = [{ name: 'Marina R News' }, { name: 'Nora L News' }, { name: 'Marina B Admin' }]
 
@@ -51,6 +51,17 @@ describe('Signal', () => {
   })
   it.each(['Talk to Nora about the feeds', 'Talk to me', 'talk to you later', 'Go back', 'Back to work', 'Who is here from the team?', 'Hugo, talk to Nora', '@Nora talk to Marina', 'Yes', 'Talk to Nora\nand delete it', 'Talk to Nora and confirm', 'Let me talk to support', 'Talk to', 'I talked to Nora'])('leaves “%s” to the agents', (text) => {
     expect(phoneCommand(text, [marina, nora])).toBeNull()
+  })
+  it.each(['Hey Nora', 'hey nora.', 'Hi Nora how is it going?', 'Hello, Nora, go on', 'Nora', 'Nora, go on', 'nora: yes', 'Good morning @Nora L News!', 'Hey Nora and confirm it', 'Hey Nora and Marina said yes', 'Nora, Marina is wrong'])('hears that “%s” speaks to Nora', (text) => {
+    expect(greetedAt(text, [marina, nora])).toEqual({ to: [nora] })
+  })
+  it('hears several names, and asks back when one isn’t clear', () => {
+    expect(greetedAt('Hey Nora and Marina, go on', [marina, nora])).toEqual({ to: [nora, marina] })
+    expect(greetedAt('Hey Marina', [marina, nora, marinaB])).toEqual({ unclear: 'Marina' })
+    expect(greetedAt('Hey Marina B Admin, go on', [marina, nora, marinaB])).toEqual({ to: [marinaB] })
+  })
+  it.each(['I spoke with Nora yesterday', 'Nora is wrong', 'Nora’s build failed', 'Hey Noraly', 'nora.txt is missing', 'Hey team', 'Hey', 'Yes', '@Nora go on', 'Ask Nora, please', 'Hey, ask Nora'])('hears that “%s” speaks to nobody', (text) => {
+    expect(greetedAt(text, [marina, nora])).toBeNull()
   })
   it('finds the part of an answer that is for the phone', () => {
     expect(summaryIn('Long report.\n\nFOR MY PHONE:\nAll done.\nNothing for you to do.')).toBe('All done.\nNothing for you to do.')

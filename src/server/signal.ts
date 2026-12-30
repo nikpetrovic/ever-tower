@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { isChat } from '../shared/chat.ts'
 import { withoutSecrets } from '../shared/mask.ts'
-import { addressedAt, hasSignal, inParts, isFromPhone, isOnlySignal, phoneCommand, phoneMessageId, SIGNAL, SIGNAL_NAME, signalItemId, summaryIn } from '../shared/signal.ts'
+import { addressedAt, greetedAt, hasSignal, inParts, isFromPhone, isOnlySignal, phoneCommand, phoneMessageId, SIGNAL, SIGNAL_NAME, signalItemId, summaryIn } from '../shared/signal.ts'
 import type { PhoneCommand } from '../shared/signal.ts'
 import type { Conversation, Item, Person, PersonState, SignalState, TowerEvent } from '../shared/types.ts'
 import { HOLD } from './outbox.ts'
@@ -24,7 +24,7 @@ const LONGEST_RETRY_MS = 5 * 60_000
 /** Rows about an answer that the phone doesn't get as a whole. */
 const ANSWERED = 'answered:'
 const LONG_TEXT = 'text/x-signal-plain'
-const CHOOSE = 'Write “Talk to” and a name here, or choose Signal in a new conversation in EverTower.'
+const CHOOSE = 'Write “Hey” and a name here, or choose Signal in a new conversation in EverTower.'
 const list = new Intl.ListFormat('en')
 const NOTES = [HOLD, 'removal-', 'resume-']
 
@@ -218,13 +218,13 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   /** Conversations that Signal left because the phone asked for another one. */
   const left = new Set<string>()
   /** Gives a message from the phone to the agents it is for. */
-  const passOn = async (chat: Conversation, text: string, sentAt: number, quoted: number | undefined): Promise<void> => {
+  const passOn = async (chat: Conversation, text: string, sentAt: number, quoted: number | undefined, /** Whom it speaks to, when that is known already. */ only?: Person[]): Promise<void> => {
     const key = `phone:${sentAt}`
     const { phone } = settings
     const own = connection
     const refuse = (reason: string) => { setRow(key, 'received', `Not passed on. ${reason}`); tell(`your message ${quoteOf(text)} wasn’t passed on. ${reason}`, phone) }
     const members = store.people().filter((p) => chat.members.includes(p.id) && !p.former && !p.candidate)
-    const isNamed = text.trimStart().startsWith('@')
+    const isNamed = only !== undefined || text.trimStart().startsWith('@')
     if (members.length === 0) return refuse(`Nobody is left in “${chat.name}”.`)
     const about = quoted === undefined ? undefined : store.signalMessageAt(quoted)
     const item = items().find((i) => i.id === about?.item)
@@ -232,7 +232,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     if (about && (about.kind === 'copy' || about.kind === 'phone') && about.chat !== chat.id) return refuse('You replied to a message of another conversation.')
     // A “yes” to one message must never reach the others.
     if (quoted !== undefined && !isNamed && about?.kind !== 'phone' && !item) return refuse('EverTower can’t tell whose message you replied to. Begin with a name, like @Marina.')
-    const found = addressedAt(text, members)
+    const found = only ? { to: members.filter((p) => only.some((o) => o.id === p.id)) } : addressedAt(text, members)
     if ('unknown' in found) return refuse(`Nobody in “${chat.name}” is called ${found.unknown}.`)
     const to = asker === undefined || isNamed ? found.to : members.filter((p) => p.id === asker)
     if (to.length === 0) return refuse('The agent you replied to is no longer in this conversation.')
@@ -344,32 +344,52 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     emit({ type: 'conversations', conversations: store.conversations() })
     welcome(chat)
   }
-  const talkTo = (people: Person[], sentAt: number) => {
+  /** The open conversation with exactly these people, or a new one. */
+  const chatWith = (people: Person[]): Conversation => {
     const isExactly = (c: Conversation) => {
       const members = isChat(c) ? (c.members as string[]).filter((m) => m !== SIGNAL) : []
       return members.length === people.length && people.every((p) => members.includes(p.id))
     }
     const found = store.conversations().filter((c) => !c.closed && isExactly(c))
-    if (found.some(hasSignal)) return tell(`you are already talking with ${namesOf(people)}.${unreachable(people)}`)
+    const current = found.find(hasSignal)
+    if (current) return current
     const latest = found.toSorted((a, b) => (settings.joined[b.id] ?? '').localeCompare(settings.joined[a.id] ?? ''))[0]
     const ids = people.map((p) => p.id)
-    moveTo(latest ? { ...latest, members: [SIGNAL, ...(latest.members as string[])] } : { id: randomUUID(), name: nameFor(people), members: [SIGNAL, ...ids], updates: 'none' }, sentAt)
+    return latest ? { ...latest, members: [SIGNAL, ...(latest.members as string[])] } : { id: randomUUID(), name: nameFor(people), members: [SIGNAL, ...ids], updates: 'none' }
   }
+  const talkTo = (people: Person[], sentAt: number) => {
+    const chat = chatWith(people)
+    if (chat.id === open()?.id) return tell(`you are already talking with ${namesOf(people)}.${unreachable(people)}`)
+    moveTo(chat, sentAt)
+  }
+  const notClear = (names: string[]) => tell(`it isn’t clear who ${list.format(names)} is, so nothing has changed. You can talk to: ${namesOf(known())}. Write the whole name if two have the same first name.`)
+  /** “Hey Max” to someone who isn't in the conversation: Signal moves there, and takes the message along. */
+  const greet = (people: Person[], text: string, sentAt: number, tooOld: string | null): void => {
+    const away = people.map(receiverFor).filter((r) => typeof r === 'string')
+    const reason = tooOld ? `it ${tooOld}` : away.length === people.length ? away.join(' ') : null
+    const chat = reason === null ? chatWith(people) : open()
+    if (!add({ key: `phone:${sentAt}`, kind: 'phone', chat: chat?.id ?? '', text, state: reason === null ? 'waiting' : 'received', ...(reason !== null && { reason: `Not passed on. ${reason}` }) })) return
+    if (tooOld) return refuseOld(text, tooOld)
+    if (reason !== null || !chat) return tell(`${reason ?? 'your message wasn’t passed on.'}${chat ? ' You are still in the same conversation.' : ''}`)
+    moveTo(chat, sentAt)
+    void passOn(chat, text, sentAt, undefined, people).catch((error) => console.error(error))
+  }
+  const refuseOld = (text: string, tooOld: string) => tell(`this message ${tooOld} and wasn’t passed on: ${quoteOf(text)} Send it again if it still holds.`)
   const goBack = (sentAt: number) => {
     const { closed, ...chat } = store.conversations().find((c) => c.id === settings.before) ?? { id: '', name: '', members: [], updates: 'none' as const }
     // A chat with only Signal is closed when Signal leaves it. Others were closed by the user.
     const isAlone = hasSignal(chat) && isOnlySignal(chat)
-    if (chat.id === '' || (closed && !isAlone) || (!isAlone && membersOf(chat).length === 0)) return tell('there is no earlier conversation to go back to. Write “Talk to” and a name.')
+    if (chat.id === '' || (closed && !isAlone) || (!isAlone && membersOf(chat).length === 0)) return tell('there is no earlier conversation to go back to. Write “Hey” and a name.')
     moveTo(isAlone ? chat : { ...chat, members: [SIGNAL, ...(chat.members as string[]).filter((m) => m !== SIGNAL)] }, sentAt)
   }
   /** Does what the phone asks EverTower itself. No agent gets it. */
   const obey = (command: PhoneCommand<Person>, sentAt: number): void => {
     if (command.type === 'talk') return talkTo(command.to, sentAt)
     if (command.type === 'back') return goBack(sentAt)
-    if (command.type === 'unclear') return tell(`it isn’t clear who ${list.format(command.names)} is, so nothing has changed. You can talk to: ${namesOf(known())}. Write the whole name if two have the same first name.`)
+    if (command.type === 'unclear') return notClear(command.names)
     const here = membersOf(open())
     const others = known().filter((p) => !here.includes(p) && typeof receiverFor(p) !== 'string')
-    tell(`you are ${here.length > 0 ? `talking with ${namesOf(here)}` : 'not talking with any agent'}.${others.length > 0 ? ` You can also write “Talk to” and a name: ${namesOf(others)}.` : ''}${unreachable(known())}`)
+    tell(`you are ${here.length > 0 ? `talking with ${namesOf(here)}` : 'not talking with any agent'}.${others.length > 0 ? ` You can also write “Hey” and a name: ${namesOf(others)}.` : ''}${unreachable(known())}`)
   }
 
   /** Signal CLI may pass on what has waited before it says that it is ready. */
@@ -402,13 +422,23 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     // It was meant for the conversation Signal was in then.
     const isBefore = chat !== undefined && iso(sentAt) < (settings.asked[chat.id] ?? settings.joined[chat.id] ?? '9')
     const tooOld = isLate ? 'arrived more than an hour late' : isBefore ? `was written before Signal joined “${chat.name}”` : null
-    const refuseOld = () => tell(`this message ${tooOld} and wasn’t passed on: ${quoteOf(text)} Send it again if it still holds.`)
     // A reply is always for the agent it answers.
     const command = message.quote ? null : phoneCommand(text, known())
     if (command) {
       // Signal may deliver a message again.
       if (!add({ key: `phone:${sentAt}`, kind: 'phone', chat: chat?.id ?? '', text, state: 'passed' })) return
-      return tooOld ? refuseOld() : obey(command, sentAt)
+      return tooOld ? refuseOld(text, tooOld) : obey(command, sentAt)
+    }
+    // Who is in the conversation comes first: the name may also fit someone else.
+    const here = membersOf(chat)
+    const greeted = message.quote ? null : greetedAt(text, here) ?? greetedAt(text, known())
+    if (greeted && 'unclear' in greeted) {
+      if (add({ key: `phone:${sentAt}`, kind: 'phone', chat: chat?.id ?? '', text, state: 'received', reason: 'Not passed on. The name isn’t clear.' })) notClear([greeted.unclear])
+      return
+    }
+    if (greeted && !greeted.to.every((p) => here.includes(p))) {
+      greet(greeted.to, text, sentAt, tooOld)
+      return files.length > 0 ? tell('only the text was passed on, not the files.') : undefined
     }
     if (!chat) return tell(`Signal isn’t in a conversation, so nobody got your message. ${CHOOSE}`)
     const reason = isOnlySignal(chat) ? null : tooOld
@@ -416,8 +446,8 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     if (!add({ key: `phone:${sentAt}`, kind: 'phone', chat: chat.id, text, state: reason || isOnlySignal(chat) ? 'received' : 'waiting', ...(reason && { reason: `Not passed on, because it ${reason}.` }) })) return
     if (files.length > 0) tell('only the text was passed on, not the files.')
     if (isOnlySignal(chat)) return
-    if (reason) return refuseOld()
-    void passOn(chat, text, sentAt, message.quote?.id).catch((error) => console.error(error))
+    if (reason) return refuseOld(text, reason)
+    void passOn(chat, text, sentAt, message.quote?.id, greeted?.to).catch((error) => console.error(error))
   }
 
   /** Starts Signal CLI, and goes on once it answers. */

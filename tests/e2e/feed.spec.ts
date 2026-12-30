@@ -1177,6 +1177,15 @@ test('connects the phone, and passes messages between it and the agents', async 
   fromPhone('Back')
   await expect.poll(lastOnPhone).toContain('now talking with Nora L News')
 
+  // Sam's session is closed, so nothing moves. Nora gets the whole message.
+  fromPhone('Hey Sam, how is it going?')
+  await expect.poll(lastOnPhone).toContain('Sam W News didn’t get it')
+  fromPhone('Talk to Sam')
+  await expect.poll(lastOnPhone).toContain('now talking with Sam W News')
+  fromPhone('Hey Nora, how is it going?')
+  await expect.poll(lastOnPhone).toContain('now talking with Nora L News')
+  await expect(page.locator('.note.mine').last()).toContainText('Hey Nora, how is it going?')
+
   // A restart neither loses the phone nor sends anything twice.
   const before = onPhone().length
   await stopTower()
