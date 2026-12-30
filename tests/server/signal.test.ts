@@ -688,6 +688,11 @@ describe('with agents', () => {
       expect(send).toHaveBeenCalledTimes(1)
       expect(send.mock.lastCall![0]).toMatchObject({ to: [{ personId: 'news-worker' }], chat: 'c1' })
     })
+    it('knows a member by the whole name too', async () => {
+      await from('Hey Sam W News, go on')
+      expect(now_().id).toBe('c1')
+      expect(send.mock.lastCall![0]).toMatchObject({ to: [{ personId: 'news-worker' }], chat: 'c1' })
+    })
     it('stays where it is when the agent can’t be reached', async () => {
       await from('Hey Robin')
       expect(now_().id).toBe('c1')

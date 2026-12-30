@@ -388,7 +388,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     if (command.type === 'back') return goBack(sentAt)
     if (command.type === 'unclear') return notClear(command.names)
     const here = membersOf(open())
-    const others = known().filter((p) => !here.includes(p) && typeof receiverFor(p) !== 'string')
+    const others = known().filter((p) => !here.some((h) => h.id === p.id) && typeof receiverFor(p) !== 'string')
     tell(`you are ${here.length > 0 ? `talking with ${namesOf(here)}` : 'not talking with any agent'}.${others.length > 0 ? ` You can also write “Hey” and a name: ${namesOf(others)}.` : ''}${unreachable(known())}`)
   }
 
@@ -435,7 +435,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
       if (add({ key: `phone:${sentAt}`, kind: 'phone', chat: chat?.id ?? '', text, state: 'received', reason: 'Not passed on. The name isn’t clear.' })) notClear([greeted.unclear])
       return
     }
-    if (greeted && !greeted.to.every((p) => here.includes(p))) {
+    if (greeted && !greeted.to.every((p) => here.some((h) => h.id === p.id))) {
       greet(greeted.to, text, sentAt, tooOld)
       return files.length > 0 ? tell('only the text was passed on, not the files.') : undefined
     }
