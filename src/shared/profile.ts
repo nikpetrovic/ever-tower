@@ -30,4 +30,4 @@ export function profileOf(personId: string, items: Item[], state: PersonState, t
 }
 
 /** What someone does, with the topic that tells people with the same role apart. */
-export const jobOf = ({ repo, role, assignment }: Pick<Person, 'repo' | 'role' | 'assignment'>): string => `${repo} ${role}${assignment?.topic ? ` · ${assignment.topic}` : ''}`
+export const jobOf = ({ repo, role, assignment, covers }: Pick<Person, 'repo' | 'role' | 'assignment' | 'covers'>): string => `${covers ? `${role} for ${covers.join(', ')}` : `${repo} ${role}`}${assignment?.topic ? ` · ${assignment.topic}` : ''}`

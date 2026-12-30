@@ -1,6 +1,6 @@
 # A task queue, and someone who is always free to talk
 
-**Status:** approved on 30 December 2026
+**Status:** done (EVRTWR-101-FEAT, 30 December 2026)
 
 ## The problem
 
@@ -38,11 +38,18 @@ The worker is also the one the user talks to. While it builds, new ideas and que
 
 A task arrives there like a message from another session. The worker can start on it, but its rules may ask for the user's own word in its session for some steps, such as merging. The task then shows "Needs you". EverTower doesn't work around this.
 
-## To find out first
+## What was found out
 
-- Can EverTower save a task that the coordinator writes, reliably and in all three tools?
-- How far does a worker in Claude Code get with a task from the queue before it needs the user?
-- Whether a draft may be approved with a word in Signal. That is less safe than the button, so it isn't part of this plan.
+- **Writing tasks:** a coordinator with only reading tools wrote two tasks in the exact form in Claude Code, pi and Copilot, and left out an idea that wasn't settled. EverTower reads them from its reply.
+- **Doing tasks:** a small task from the queue was done in all three tools, and each worker ended with the agreed line `TASK DONE`. Without that line a task shows "Needs you", because a turn can also end while something is still open.
+- **Folders:** Claude Code forgets the other folders when a session is resumed, and a settings file in the coordinator's folder didn't help. So EverTower names them in every command.
+- Not tried: a long task with a real approval in between, and a coordinator employed in the real EverTower.
+
+## Different from the plan
+
+- The coordinator itself runs in Claude Code only, like every candidate. The workers can be in any tool.
+- A sleeping worker isn't woken for a task: the window says that it isn't running.
+- The coordinator doesn't take over the Signal conversation by itself. The user writes "Hey" and its name on the phone.
 
 ## Not included
 

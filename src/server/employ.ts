@@ -5,7 +5,7 @@ import { parseAgents } from './status.ts'
 import type { StartClaude } from './wake.ts'
 
 export type Started = { ok: true; sessionId: string } | { ok: false; obstacle: Obstacle }
-interface Work { name: string; path: string; /** Null for a worker. */ agent: string | null; /** Another folder they may read. */ addDir?: string | undefined }
+interface Work { name: string; path: string; /** Null for a worker. */ agent: string | null; /** Other folders they may read. */ addDirs?: string[] | undefined }
 interface Deps { start: StartClaude; listAgents: () => Promise<string>; everyMs?: number; limitMs?: number }
 export type Employer = ReturnType<typeof createEmployer>
 
@@ -20,9 +20,9 @@ const EMPLOYED = 'You are employed now. Your session was restarted with all tool
 
 const failed = (reason: string, ways: Obstacle['ways'] = []): Started & { ok: false } => ({ ok: false, obstacle: { reason, ways } })
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
-const why = (problem: string, { path, addDir }: Work) => (/not trusted/i.test(problem)
+const why = (problem: string, { path, addDirs }: Work) => (/not trusted/i.test(problem)
   ? failed('Claude Code doesn’t know yet whether you trust this folder, so it starts nobody there.', [{ title: 'Answer its question once', steps: [
-    { text: 'Run this in a terminal, and answer Claude Code’s question.', command: `cd ${quote(addDir && /added folder/i.test(problem) ? addDir : path)} && claude` }, { text: 'Type /exit there, then try again here.' },
+    { text: 'Run this in a terminal, and answer Claude Code’s question.', command: `cd ${quote(addDirs?.length && /added folder/i.test(problem) ? addDirs.find((d) => problem.includes(d)) ?? addDirs[0]! : path)} && claude` }, { text: 'Type /exit there, then try again here.' },
   ] }])
   : failed(`Claude Code couldn’t start the agent: ${problem}`))
 
@@ -49,7 +49,7 @@ export function createEmployer({ start, listAgents, everyMs = LOOK_EVERY_MS, lim
     const sessionId = await until(async () => (await list()).find((a) => a.attachId === id && SESSION_ID.test(a.sessionId))?.sessionId)
     return sessionId ? { ok: true, sessionId } : failed('Claude Code has started the agent, but it didn’t appear in time.')
   }
-  const optionsOf = ({ agent, addDir }: Work) => [...(addDir ? ['--add-dir', addDir] : []), ...(agent ? ['--agent', agent] : [])]
+  const optionsOf = ({ agent, addDirs }: Work) => [...(addDirs?.length ? ['--add-dir', ...addDirs] : []), ...(agent ? ['--agent', agent] : [])]
   /** Null when the session is closed. Stops nothing but this session. */
   const stop = async (sessionId: string): Promise<Obstacle | null> => {
     const find = async () => (await list()).find((a) => a.sessionId === sessionId && a.status !== 'offline')

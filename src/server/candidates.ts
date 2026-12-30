@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { isChat } from '../shared/chat.ts'
 import { isManIn } from '../shared/portraits.ts'
-import { isSameRole } from '../shared/roles.ts'
+import { COORDINATOR, isSameRole } from '../shared/roles.ts'
 import type { Assignment, Obstacle, Person } from '../shared/types.ts'
+import { COORDINATION, coordinationDir, projectsOf } from './config.ts'
 import type { Collector } from './collector.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
@@ -37,6 +39,8 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
   const { busy } = employer
   const find = (id: string) => store.people().find((p) => p.id === id && p.candidate)
   const pathOf = (project: string) => store.config().repos.find((r) => r.name === project)?.path
+  /** What someone may read besides the folder of their session. */
+  const foldersFrom = (covers: string[], addDir?: string) => [...(addDir ? [addDir] : []), ...covers.flatMap((c) => pathOf(c) ?? [])]
   const roleIn = (path: string, role: string, folder?: string) => collector.rolesForNew(path, folder).find((r) => r.name === role)
   const show = async () => {
     collector.peopleChanged()
@@ -85,12 +89,13 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
   /** Someone in Claude Code whose history is gone, and whom nobody is about to follow. */
   const lostOne = (id: string): Person | undefined => (collector.states().some((s) => s.personId === id && s.canMeetSuccessor) ? store.people().find((p) => p.id === id) : undefined)
   type Newcomer = { name: string; role: string; photo: string; project: string; succession: { person: string; isMan: boolean } | null }
-  const meet = (id: string, { project, succession, ...person }: Newcomer, { folder, addDir, agent, readingTools }: NewStart): Promise<Person | Obstacle> => attempting(id, person.name, folder, async () => {
-    const started = await employer.meet({ name: person.name, path: folder, addDir, agent, tools: readingTools })
+  const meet = (id: string, { project, succession, ...person }: Newcomer, { folder, addDir, agent, readingTools }: NewStart, covers: string[]): Promise<Person | Obstacle> => attempting(id, person.name, folder, async () => {
+    const started = await employer.meet({ name: person.name, path: folder, addDirs: foldersFrom(covers, addDir), agent, tools: readingTools })
     if (!started.ok) return started.obstacle
     try {
       store.transaction(() => {
         saveCandidate(store, { ...person, id, repo: project, path: folder, agent, tool: 'claude', sessions: [] }, { session: started.sessionId, folder, succession })
+        if (covers.length > 0) store.setCovers(id, covers)
         store.saveConversation({ id: randomUUID(), name: person.name, members: [id], updates: 'none' })
       })
     } catch (error) {
@@ -102,16 +107,24 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
   })
 
   app.get<{ Querystring: { project?: string } }>('/api/candidates/roles', (request, reply) => {
-    const path = pathOf(request.query.project ?? '')
+    const { project = '' } = request.query
+    const path = pathOf(project)
     return path ? reply.header('cache-control', 'no-store').send(collector.rolesForNew(path)) : refuse(reply, 404, 'Unknown project')
   })
   app.post('/api/candidates', async (request, reply) => {
-    const { id, project, succeeds, isMan: said } = z.object({ id: z.uuid(), project: z.string(), succeeds: z.string().optional(), /** Only needed when no photo tells. */ isMan: z.boolean().optional() }).parse(request.body)
+    const { id, project: asked, succeeds, isMan: said, covers: chosen } = z.object({ id: z.uuid(), project: z.string(), succeeds: z.string().optional(), /** Only needed when no photo tells. */ isMan: z.boolean().optional(), /** Only for a coordinator. */ covers: z.array(z.string()).max(30).default([]) }).parse(request.body)
     const known = find(id)
     if (known) return reply.code(201).send(known)
-    const path = pathOf(project)
-    if (!path) return refuse(reply, 404, 'Unknown project')
     const person = schemas.person.parse(request.body)
+    const isCoordinator = isSameRole(person.role, COORDINATOR)
+    const covers = isCoordinator ? [...new Set(succeeds === undefined ? chosen : store.covers(succeeds))] : []
+    if (isCoordinator && covers.length === 0) return refuse(reply, 400, 'Choose at least one project for the coordinator')
+    const projects = projectsOf(store.config())
+    if (covers.some((c) => !projects.includes(c) || !pathOf(c))) return refuse(reply, 404, 'Unknown project')
+    const project = isCoordinator ? COORDINATION : asked
+    const path = isCoordinator ? coordinationDir(store.config()) : pathOf(project)
+    if (!path) return refuse(reply, 404, 'Unknown project')
+    if (isCoordinator) mkdirSync(path, { recursive: true, mode: 0o700 })
     const role = roleIn(path, person.role)
     if (!role) return refuse(reply, 400, 'Unknown role')
     if (role.obstacle) return refuse(reply, 409, role.obstacle)
@@ -125,7 +138,7 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     const problem = starting.has(id) ? null : isTaken ? 'Someone with this name or photo is just being started.' : problemWith(person)
     if (problem) return refuse(reply, 409, problem)
     reserved.set(id, { ...person, succeeds })
-    const work = starting.get(id) ?? meet(id, { ...person, project, succession: old && isMan !== undefined ? { person: old.id, isMan } : null }, role).finally(() => { starting.delete(id); reserved.delete(id) })
+    const work = starting.get(id) ?? meet(id, { ...person, project, succession: old && isMan !== undefined ? { person: old.id, isMan } : null }, role, covers).finally(() => { starting.delete(id); reserved.delete(id) })
     starting.set(id, work)
     const result = await work
     return 'reason' in result ? refuse(reply, 409, result) : reply.code(201).send(result)
@@ -155,7 +168,7 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     if (role.obstacle) return refuse(reply, 409, role.obstacle)
     const { folder, addDir, agent } = role
     const obstacle = await attempting(person.id, person.name, folder, async (): Promise<Obstacle | null> => {
-      const started = await employer.employ({ sessionId: old, name: person.name, path: folder, addDir, agent })
+      const started = await employer.employ({ sessionId: old, name: person.name, path: folder, addDirs: foldersFrom(store.covers(person.id), addDir), agent })
       if (!started.ok) return started.obstacle
       try {
         const others = collector.sessionsWithAgent({ sessionId: started.sessionId, path: folder, agent, tool: 'claude' })

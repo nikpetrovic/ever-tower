@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isManIn, isUploaded, portraitsFor, suggestName } from '../shared/portraits.ts'
-import { isSameRole } from '../shared/roles.ts'
+import { COORDINATOR, isSameRole } from '../shared/roles.ts'
 import type { NewRole, Obstacle, Person } from '../shared/types.ts'
 import { loadNewRoles, meetCandidate, Refusal } from './api.ts'
 import { Dropdown } from './Dropdown.tsx'
@@ -20,7 +20,8 @@ interface Props { projects: string[]; /** Also former ones. */ people: Person[];
 export function CandidateDialog({ projects, people, usedPhotos, seed = '', succeeds, onClose, onMet }: Props) {
   // The same start keeps its ID, so that trying again can't start two agents.
   const [id] = useState(() => crypto.randomUUID())
-  const [project, setProject] = useState(succeeds?.repo ?? projects[0] ?? '')
+  const [project, setProject] = useState((succeeds?.covers ? projects[0] : succeeds?.repo) ?? projects[0] ?? '')
+  const [covers, setCovers] = useState<string[]>([])
   const [saidIsMan, setSaidIsMan] = useState<boolean | null>(null)
   const [known, setKnown] = useState<{ project: string; roles: NewRole[] } | null>(null)
   const [chosenRole, setRole] = useState<string | null>(null)
@@ -44,7 +45,8 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
   const photo = free.length === 0 || (chosenPhoto !== null && isUploaded(chosenPhoto)) || free.some((p) => p.photo === chosenPhoto) ? chosenPhoto : free[0]!.photo
   const portrait = free.find((p) => p.photo === photo)
   const name = typedName?.text ?? (portrait && role ? suggestName(portrait, role.name, project) : '')
-  const isReady = role !== undefined && !role.obstacle && name.trim() !== '' && photo !== null && (!succeeds || isMan !== null) && !isStarting
+  const isCoordinator = isSameRole(role?.name ?? '', COORDINATOR)
+  const isReady = (!isCoordinator || succeeds !== undefined || covers.length > 0) && role !== undefined && !role.obstacle && name.trim() !== '' && photo !== null && (!succeeds || isMan !== null) && !isStarting
 
   const start = async (e: FormEvent) => {
     e.preventDefault()
@@ -52,7 +54,7 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
     setStarting(true)
     setError(null)
     try {
-      const person = await meetCandidate({ id, project, role: role.name, name: name.trim(), photo, ...(succeeds && { succeeds: succeeds.id, ...(saidIsMan !== null && { isMan: saidIsMan }) }) })
+      const person = await meetCandidate({ id, project, role: role.name, name: name.trim(), photo, ...(isCoordinator && !succeeds && { covers }), ...(succeeds && { succeeds: succeeds.id, ...(saidIsMan !== null && { isMan: saidIsMan }) }) })
       onClose()
       await onMet(person)
     } catch (e) {
@@ -87,8 +89,15 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
         </fieldset>
       )}
       {!succeeds && <>
-        <label htmlFor="candidate-project">Project</label>
-        <Dropdown id="candidate-project" value={project} options={projects.map((p) => ({ value: p, label: p }))} onChange={(next) => { setProject(next); setError(null) }} />
+        {isCoordinator ? (
+          <fieldset className="covers">
+            <legend>Projects to talk about</legend>
+            {projects.map((p) => <label key={p}><input type="checkbox" checked={covers.includes(p)} onChange={() => setCovers(covers.includes(p) ? covers.filter((c) => c !== p) : [...covers, p])} /> {p}</label>)}
+          </fieldset>
+        ) : <>
+          <label htmlFor="candidate-project">Project</label>
+          <Dropdown id="candidate-project" value={project} options={projects.map((p) => ({ value: p, label: p }))} onChange={(next) => { setProject(next); setError(null) }} />
+        </>}
         <label htmlFor="candidate-role">Role</label>
         <Dropdown id="candidate-role" value={roleName} options={roles.map((r) => roleOption(r.name, r.obstacle))} onChange={(next) => { setRole(next); setTypedName(keepOwn) }} />
       </>}

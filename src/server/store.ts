@@ -12,6 +12,7 @@ import { withAdded } from './roster.ts'
 import type { AddedRow, Found, OwnedSession, Succession } from './roster.ts'
 import type { Tool } from '../shared/tools.ts'
 import type { Step, Workflow } from '../shared/workflows.ts'
+import type { Task, TaskStatus } from '../shared/tasks.ts'
 import type { Position } from './tail.ts'
 
 /** Facts as read from the files. Everything shown on the page is derived from these. */
@@ -104,6 +105,8 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS helper_runs (id TEXT PRIMARY KEY, session TEXT, at TEXT, agent TEXT);
   CREATE TABLE IF NOT EXISTS changes (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE INDEX IF NOT EXISTS closing_times ON closings (session, at);
+  CREATE TABLE IF NOT EXISTS covers (person TEXT PRIMARY KEY, projects TEXT);
+  CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, repo TEXT, title TEXT, goal TEXT, not_included TEXT, done_when TEXT, status TEXT, position INTEGER, at TEXT, author TEXT, workflow TEXT, started_at TEXT, ended_at TEXT, report TEXT, deleted INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, repo TEXT, name TEXT, is_default INTEGER, steps TEXT, at TEXT);
 `
 
@@ -240,6 +243,12 @@ export function openStore(file: string, config: Config) {
         store.ensureDefault(repo)
       })
     },
+    tasks: (): Task[] => all<Task & Record<string, string | number | null>>(`SELECT id, repo, title, goal, not_included AS notIncluded, done_when AS doneWhen, status, position, at, author, workflow, started_at AS startedAt, ended_at AS endedAt, report FROM tasks WHERE deleted = 0 ORDER BY position, at, id`).map((t) => ({ ...t })),
+    /** False when it was there before, also when the user has deleted it since. */
+    addTask: (t: Task): boolean => run('INSERT OR IGNORE INTO tasks (id, repo, title, goal, not_included, done_when, status, position, at, author, workflow) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', t.id, t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.at, t.author, t.workflow),
+    /** Only from the state it was seen in, so that two changes at once can't both count. */
+    updateTask: (t: Task, from: TaskStatus): boolean => run('UPDATE tasks SET repo = ?, title = ?, goal = ?, not_included = ?, done_when = ?, status = ?, position = ?, workflow = ?, started_at = ?, ended_at = ?, report = ? WHERE id = ? AND status = ? AND deleted = 0', t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.workflow, t.startedAt, t.endedAt, t.report, t.id, from),
+    deleteTask: (id: string) => run("UPDATE tasks SET deleted = 1 WHERE id = ? AND status IN ('draft', 'waiting', 'done')", id),
     ensureDefault: (repo: string) => run('UPDATE workflows SET is_default = 1 WHERE rowid = (SELECT MIN(rowid) FROM workflows WHERE repo = ?1) AND NOT EXISTS (SELECT 1 FROM workflows WHERE repo = ?1 AND is_default = 1)', repo),
 
     // The user's own messages
@@ -403,7 +412,7 @@ export function openStore(file: string, config: Config) {
     /** They never were a colleague, so their name and photo are free again. Their session stays nobody's. */
     forgetCandidate: (person: string): void => {
       if (!run('DELETE FROM candidates WHERE person = ?', person)) return
-      for (const sql of ['DELETE FROM added WHERE id = ?', 'DELETE FROM people WHERE id = ?', 'DELETE FROM used_photos WHERE person = ?', 'DELETE FROM assignments WHERE person = ?', 'DELETE FROM outgoing WHERE person = ?']) run(sql, person)
+      for (const sql of ['DELETE FROM added WHERE id = ?', 'DELETE FROM people WHERE id = ?', 'DELETE FROM used_photos WHERE person = ?', 'DELETE FROM assignments WHERE person = ?', 'DELETE FROM covers WHERE person = ?', 'DELETE FROM outgoing WHERE person = ?']) run(sql, person)
       current = null
     },
     /** EverTower has started this session itself, with this agent. Its transcript only begins with the first message. */
@@ -417,6 +426,8 @@ export function openStore(file: string, config: Config) {
     retire: (session: string): void => { run('INSERT OR IGNORE INTO retired VALUES (?)', session) },
     retired: (): Set<string> => new Set(all<{ session: string }>('SELECT session FROM retired').map((r) => r.session)),
     /** An empty one stays, so that the agent is told that the earlier one is over. */
+    covers: (person: string): string[] => JSON.parse(get<{ projects: string }>('SELECT projects FROM covers WHERE person = ?', person)?.projects ?? '[]') as string[],
+    setCovers: (person: string, projects: string[]): void => { run('INSERT OR REPLACE INTO covers VALUES (?, ?)', person, JSON.stringify(projects)) },
     setAssignment: (person: string, { topic, text }: Assignment): void => { run('INSERT OR REPLACE INTO assignments VALUES (?, ?, ?, ?)', person, topic, text, new Date().toISOString()) },
     /** Also of someone who was removed. */
     assignmentOf: (person: string): Assignment | undefined => {
@@ -428,10 +439,11 @@ export function openStore(file: string, config: Config) {
       get("SELECT 1 FROM receipts WHERE session = ? AND from_name = 'EverTower'", session) !== undefined || store.unreadOutgoing(person).some((o) => o.session === undefined || names.includes(o.session)),
     people: (): Person[] => {
       const assignments = new Map(all<Assignment & { person: string; at: string }>('SELECT person, topic, text, at FROM assignments').map(({ person, ...a }) => [person, a]))
+      const covers = new Map(all<{ person: string; projects: string }>('SELECT person, projects FROM covers').map((c) => [c.person, JSON.parse(c.projects) as string[]]))
       const changes = new Map(all<{ id: string; name: string | null; photo: string | null; character: string | null }>('SELECT * FROM people').map((p) => [p.id, p]))
       // Someone who was removed since is no longer in the list, but still has a name.
       const nameOf = (id: string, known: string) => changes.get(id)?.name ?? (known || get<{ name: string }>('SELECT name FROM added WHERE id = ?', id)?.name || 'someone')
-      return store.config().people.map((p) => ({ ...p, ...(assignments.has(p.id) && { assignment: assignments.get(p.id)! }), ...(p.former && { former: { ...p.former, name: nameOf(p.former.by, p.former.name) } }), ...(p.tookOver && { tookOver: { ...p.tookOver, name: nameOf(p.tookOver.from, p.tookOver.name) } }), name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo, character: changes.get(p.id)?.character ?? p.character ?? characterFor(p.id) }))
+      return store.config().people.map((p) => ({ ...p, ...(covers.has(p.id) && { covers: covers.get(p.id)! }), ...(assignments.has(p.id) && { assignment: assignments.get(p.id)! }), ...(p.former && { former: { ...p.former, name: nameOf(p.former.by, p.former.name) } }), ...(p.tookOver && { tookOver: { ...p.tookOver, name: nameOf(p.tookOver.from, p.tookOver.name) } }), name: changes.get(p.id)?.name ?? p.name, photo: changes.get(p.id)?.photo ?? p.photo, character: changes.get(p.id)?.character ?? p.character ?? characterFor(p.id) }))
     },
     updatePerson: (id: string, patch: { name?: string; photo?: string; character?: string }): Person => {
       run(`INSERT INTO people (id, name, photo, character) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE

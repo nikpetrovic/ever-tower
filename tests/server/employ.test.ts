@@ -39,7 +39,7 @@ describe('starting a candidate', () => {
   })
   it('names the other folder when that is the one that isn’t trusted', async () => {
     const { employer } = setUp([], () => ({ problem: 'Added folder not trusted: /x/book. Leave out its --add-dir or start `claude` there once.' }))
-    const result = await employer.meet({ ...candidate, addDir: '/x/book' })
+    const result = await employer.meet({ ...candidate, addDirs: ['/x/book'] })
     expect(result).toMatchObject({ ok: false, obstacle: { ways: [{ steps: [{ command: "cd '/x/book' && claude" }, {}] }] } })
   })
   it('refuses a name that another open session has, or that looks like an option', async () => {

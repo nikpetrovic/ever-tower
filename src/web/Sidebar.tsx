@@ -17,7 +17,7 @@ import { describing, DirectoryContext, Face, Reincarnated, useActivity } from '.
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; /** Whether new ones can be started. */ canMeet: boolean; onMeet: () => void; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing when there is no queue. */ onTasks?: (() => void) | undefined; /** Tasks that wait for the user. */ tasksForYou?: number; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -76,7 +76,7 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles, onWorkflows, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles, onWorkflows, onTasks, tasksForYou, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
   const { states, signal } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
@@ -92,6 +92,7 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
         <Chats chats={conversations.filter((c) => isChat(c) && !candidates.some((p) => isWith(p)(c)))} {...{ unread, people, current, onChoose, onNew, onClosed }} />
         {groups.length > 0 && <Part title="Teams and groups">{groups.map(readyMade)}</Part>}
       </nav>
+      {onTasks && <Part title="Work"><button type="button" className="entry" onClick={onTasks}>Tasks<Badge count={tasksForYou} /></button></Part>}
       <Part title="People">
         {people.length === 0 && <p className="hint">Nobody yet</p>}
         {people.map((p) => (
