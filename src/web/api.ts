@@ -51,7 +51,7 @@ export async function addPerson(person: { sessionId: string; name: string; role?
 export const loadNewRoles = async (project: string): Promise<NewRole[]> =>
   (await check(await fetch(`/api/candidates/roles?project=${encodeURIComponent(project)}`))).json() as Promise<NewRole[]>
 
-export const meetCandidate = async (candidate: { id: string; project: string; role: string; name: string; photo: string; /** Someone who can't come back. */ succeeds?: string; isMan?: boolean; /** The projects of a coordinator. */ covers?: string[] }): Promise<Person> =>
+export const meetCandidate = async (candidate: { id: string; project: string; role: string; name: string; photo: string; /** Someone who can't come back. */ succeeds?: string; isMan?: boolean; /** The projects of a coordinator. */ covers?: string[]; /** For a shared liaison. */ group?: string }): Promise<Person> =>
   (await check(await fetch('/api/candidates', json('POST', candidate)))).json() as Promise<Person>
 
 export async function employ(personId: string, body: { id: string; assignment: Assignment }): Promise<void> {

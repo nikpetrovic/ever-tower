@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
-import { isSameRole } from '../shared/roles.ts'
+import { isSameRole, needsProjects } from '../shared/roles.ts'
 import { leads, MOST_STEPS, MOST_TASKS_BETWEEN } from '../shared/workflows.ts'
 import type { Workflow } from '../shared/workflows.ts'
 import type { HelperRole } from '../shared/types.ts'
@@ -38,7 +38,7 @@ export function addWorkflows(app: FastifyInstance, { store, helperFor }: Deps): 
       // Only what the page has shown can be accepted: the instructions as they are now, or still the earlier ones.
       const isKnown = print === undefined || before?.steps.some((s) => s.id === stepId && isSameRole(s.role, role) && s.print === print)
       if (!isKnown && helperFor(repo, role).print !== print) return `The instructions of the ${role} have just changed. Open the workflow again to see them`
-      if (isSameRole(role, 'liaison')) return 'A liaison works in a session of its own, so it can’t be a helper'
+      if (isSameRole(role, 'liaison') || needsProjects(role)) return `A ${role} works in a session of its own, so it can’t be a helper`
       if (!store.roles().some((r) => isSameRole(r.name, role))) return `The role “${role}” no longer exists`
       const problem = before?.steps.some((s) => isSameRole(s.role, role)) ? null : helperFor(repo, role).obstacle
       if (problem) return problem.reason
@@ -48,7 +48,7 @@ export function addWorkflows(app: FastifyInstance, { store, helperFor }: Deps): 
   app.get<{ Querystring: { project?: string } }>('/api/workflows/helpers', (request, reply) => {
     const { project } = request.query
     if (!project || !projectsOf(store.config()).includes(project)) return refuse(reply, 404, 'Unknown project')
-    return reply.send(store.roles().filter((r) => !leads(r.name) && !isSameRole(r.name, 'liaison')).map(({ name }): HelperRole => {
+    return reply.send(store.roles().filter((r) => !leads(r.name) && !isSameRole(r.name, 'liaison') && !needsProjects(r.name)).map(({ name }): HelperRole => {
       const { obstacle, print, text } = helperFor(project, name)
       return { name, obstacle, print, text }
     }))

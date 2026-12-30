@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
-import { agentNameOf, includedNameOf, isSameRole } from '../shared/roles.ts'
+import { agentNameOf, includedNameOf, isSameRole, needsProjects, SHARED_LIAISON } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
@@ -46,6 +46,9 @@ const stillOpen = ({ name }: Member, { agent }: OpenSession): Obstacle => ({
 /** All a candidate gets, as far as the role has them. */
 const READING_TOOLS = ['Read', 'Grep', 'Glob']
 const readingToolsOf = (file: AgentFile | null) => READING_TOOLS.filter((t) => !file || ((!file.tools || file.tools.includes(t)) && !file.denied.includes(t)))
+
+/** Without projects, this role would only be a label. */
+const onlyFromPage = (role: string): Obstacle | null => (!needsProjects(role) ? null : { reason: `A ${role} needs projects to work for, which are chosen when EverTower starts the session.`, ways: [{ title: 'Start one in EverTower', steps: [{ text: isSameRole(role, SHARED_LIAISON) ? 'Open “Connected projects” in the menu, choose the group, and click “Add shared liaison”.' : 'Click “New candidate” in the menu, choose the role “coordinator”, and then the projects.' }] }] })
 
 const roleFile = (file: AgentFile): RoleFile => ({ path: file.path, tools: file.tools, instructions: file.instructions, print: printOf(file) })
 
@@ -223,6 +226,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     },
     /** Whether someone can get another role now. */
     problemOfChange(person: Member, role: string, open: OpenSession[], last: LastPlace | null, restart: string | undefined): Obstacle | null {
+      if (needsProjects(role) && !isSameRole(role, person.role)) return onlyFromPage(role)
       if (person.tool === 'copilot') {
         const { agent } = asIfOpen(person, last)
         const own = open.filter((s) => s.agent.tool === 'copilot')
@@ -259,7 +263,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
         agent, owner: owner?.name ?? null,
         roles: all.map(({ name, description }) => {
           const file = currentFile(name, session)
-          return { name, description, obstacle: checkRole(name, facts, files) ?? taken, ...(file && { file: roleFile(file) }) }
+          return { name, description, obstacle: onlyFromPage(name) ?? checkRole(name, facts, files) ?? taken, ...(file && { file: roleFile(file) }) }
         }),
         successors: lost.map((p): Lost => {
           const file = session.pi ? currentFile(roleOf(p), session) : null

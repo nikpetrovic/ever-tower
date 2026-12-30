@@ -12,6 +12,7 @@ import { withAdded } from './roster.ts'
 import type { AddedRow, Found, OwnedSession, Succession } from './roster.ts'
 import type { Tool } from '../shared/tools.ts'
 import type { Step, Workflow } from '../shared/workflows.ts'
+import type { Group } from '../shared/groups.ts'
 import type { Task, TaskStatus } from '../shared/tasks.ts'
 import type { Position } from './tail.ts'
 
@@ -105,6 +106,8 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS helper_runs (id TEXT PRIMARY KEY, session TEXT, at TEXT, agent TEXT);
   CREATE TABLE IF NOT EXISTS changes (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE INDEX IF NOT EXISTS closing_times ON closings (session, at);
+  CREATE TABLE IF NOT EXISTS connections (id TEXT PRIMARY KEY, name TEXT, projects TEXT, at TEXT);
+  CREATE TABLE IF NOT EXISTS agreements (connection TEXT PRIMARY KEY, text TEXT, at TEXT);
   CREATE TABLE IF NOT EXISTS covers (person TEXT PRIMARY KEY, projects TEXT);
   CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, repo TEXT, title TEXT, goal TEXT, not_included TEXT, done_when TEXT, status TEXT, position INTEGER, at TEXT, author TEXT, workflow TEXT, started_at TEXT, ended_at TEXT, report TEXT, deleted INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, repo TEXT, name TEXT, is_default INTEGER, steps TEXT, at TEXT);
@@ -243,6 +246,11 @@ export function openStore(file: string, config: Config) {
         store.ensureDefault(repo)
       })
     },
+    groups: (): Group[] => all<Omit<Group, 'projects'> & { projects: string }>('SELECT id, name, projects, at FROM connections ORDER BY name').map((g) => ({ ...g, projects: JSON.parse(g.projects) as string[] })),
+    saveGroup: ({ id, name, projects, at }: Group) => run('INSERT OR REPLACE INTO connections VALUES (?, ?, ?, ?)', id, name, JSON.stringify(projects), at),
+    deleteGroup: (id: string) => run('DELETE FROM connections WHERE id = ?', id),
+    agreementOf: (id: string): { text: string; at: string } | null => { const row = get<{ text: string; at: string }>('SELECT text, at FROM agreements WHERE connection = ?', id); return row ? { ...row } : null },
+    setAgreement: (id: string, { text, at }: { text: string; at: string }) => run('INSERT OR REPLACE INTO agreements VALUES (?, ?, ?)', id, text, at),
     tasks: (): Task[] => all<Task & Record<string, string | number | null>>(`SELECT id, repo, title, goal, not_included AS notIncluded, done_when AS doneWhen, status, position, at, author, workflow, started_at AS startedAt, ended_at AS endedAt, report FROM tasks WHERE deleted = 0 ORDER BY position, at, id`).map((t) => ({ ...t })),
     /** False when it was there before, also when the user has deleted it since. */
     addTask: (t: Task): boolean => run('INSERT OR IGNORE INTO tasks (id, repo, title, goal, not_included, done_when, status, position, at, author, workflow) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', t.id, t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.at, t.author, t.workflow),

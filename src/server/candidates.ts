@@ -4,8 +4,10 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { isChat } from '../shared/chat.ts'
 import { isManIn } from '../shared/portraits.ts'
-import { COORDINATOR, isSameRole } from '../shared/roles.ts'
+import { COORDINATOR, isSameRole, SHARED_LIAISON } from '../shared/roles.ts'
 import type { Assignment, Obstacle, Person } from '../shared/types.ts'
+import { groupOfPlace, groupPlace } from '../shared/groups.ts'
+import { groupDir, liaisonOf } from './groups.ts'
 import { COORDINATION, coordinationDir, projectsOf } from './config.ts'
 import type { Collector } from './collector.ts'
 import type { Employer } from './employ.ts'
@@ -112,19 +114,24 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     return path ? reply.header('cache-control', 'no-store').send(collector.rolesForNew(path)) : refuse(reply, 404, 'Unknown project')
   })
   app.post('/api/candidates', async (request, reply) => {
-    const { id, project: asked, succeeds, isMan: said, covers: chosen } = z.object({ id: z.uuid(), project: z.string(), succeeds: z.string().optional(), /** Only needed when no photo tells. */ isMan: z.boolean().optional(), /** Only for a coordinator. */ covers: z.array(z.string()).max(30).default([]) }).parse(request.body)
+    const { id, project: asked, succeeds, isMan: said, covers: chosen, group: groupId } = z.object({ id: z.uuid(), project: z.string(), succeeds: z.string().optional(), /** Only needed when no photo tells. */ isMan: z.boolean().optional(), /** Only for a coordinator. */ covers: z.array(z.string()).max(30).default([]), /** Only for a shared liaison: its connected projects. */ group: z.string().optional() }).parse(request.body)
     const known = find(id)
     if (known) return reply.code(201).send(known)
     const person = schemas.person.parse(request.body)
     const isCoordinator = isSameRole(person.role, COORDINATOR)
-    const covers = isCoordinator ? [...new Set(succeeds === undefined ? chosen : store.covers(succeeds))] : []
+    const isShared = isSameRole(person.role, SHARED_LIAISON)
+    const group = isShared ? store.groups().find((g) => g.id === (groupId ?? groupOfPlace(store.people().find((p) => p.id === succeeds)?.repo ?? ''))) : undefined
+    if (isShared && !group) return refuse(reply, 400, 'Open “Connected projects” to add a shared liaison')
+    const current = group && liaisonOf(store, group.id)
+    if (current && current.id !== succeeds) return refuse(reply, 409, `${current.name} is already the shared liaison of this group`)
+    const covers = group ? group.projects : isCoordinator ? [...new Set(succeeds === undefined ? chosen : store.covers(succeeds))] : []
     if (isCoordinator && covers.length === 0) return refuse(reply, 400, 'Choose at least one project for the coordinator')
     const projects = projectsOf(store.config())
     if (covers.some((c) => !projects.includes(c) || !pathOf(c))) return refuse(reply, 404, 'Unknown project')
-    const project = isCoordinator ? COORDINATION : asked
-    const path = isCoordinator ? coordinationDir(store.config()) : pathOf(project)
+    const project = group ? groupPlace(group.id) : isCoordinator ? COORDINATION : asked
+    const path = group ? groupDir(store.config(), group.id) : isCoordinator ? coordinationDir(store.config()) : pathOf(project)
     if (!path) return refuse(reply, 404, 'Unknown project')
-    if (isCoordinator) mkdirSync(path, { recursive: true, mode: 0o700 })
+    if (group || isCoordinator) mkdirSync(path, { recursive: true, mode: 0o700 })
     const role = roleIn(path, person.role)
     if (!role) return refuse(reply, 400, 'Unknown role')
     if (role.obstacle) return refuse(reply, 409, role.obstacle)

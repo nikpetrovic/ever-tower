@@ -650,4 +650,6 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .covers { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
 .task .primary { padding: 7px 14px; border-radius: 6px; background: var(--ink); color: #fff; font-weight: 600; }
 .task .primary:disabled { opacity: .4; cursor: default; }
-.task-editor input { width: 100%; padding: 8px 10px; border: 1px solid var(--strong-line); border-radius: 6px; font: inherit; }
+.task-editor input:not([type="checkbox"]) { width: 100%; padding: 8px 10px; border: 1px solid var(--strong-line); border-radius: 6px; font: inherit; }
+.group-add { margin-top: 10px; }
+.agreement { max-height: 340px; margin: 8px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--panel); overflow: auto; font: inherit; white-space: pre-wrap; }

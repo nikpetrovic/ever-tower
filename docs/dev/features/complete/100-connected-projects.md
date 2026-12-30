@@ -1,6 +1,6 @@
 # Connected projects and a shared liaison
 
-**Status:** approved on 30 December 2026. Needs plans 099 and 101 first: it uses their helpers and their queue.
+**Status:** done (EVRTWR-100-FEAT, 30 December 2026)
 
 ## The problem
 
@@ -24,7 +24,21 @@ With one liaison per project, most messages stayed inside a project. On 23 to 25
 
 In Claude Code, a liaison in a separate folder with access to two test projects found the planted mismatch: one sent `displayName`, the other read `name`. It named file and line on both sides and changed nothing. Access to one search across both projects at once was refused, so it searched them one by one.
 
-Not tried: pi and Copilot. EverTower offers the shared liaison there only if a test shows that it can read the projects and can't write.
+With the finished role file, a real shared liaison wrote the request and the agreement in the exact form that EverTower reads.
+
+**Workers of connected projects**, one short question and one request each:
+
+- pi read the other project and wrote the request.
+- Claude Code did both once it could read the folder. Before, it said that it couldn't, and still wrote the request.
+- Copilot wrote the request. It couldn't ask for access in this test, because nobody was there to answer.
+
+Not tried: Copilot with access to the other project, a shared liaison in pi or Copilot, and one employed in the real EverTower.
+
+## Different from the plan
+
+- The shared liaison runs in Claude Code only, like every candidate.
+- A worker may look a question up itself instead of starting a helper. That is up to the worker.
+- The projects of a group can't change while its shared liaison is running, because its session can only read the folders it was started with.
 
 ## What stays
 
