@@ -42,6 +42,16 @@ it('takes tasks from nobody else', () => {
   queue().look([said(SAM, 1, BLOCK)])
   expect(store.tasks()).toEqual([])
 })
+it('takes a request from the worker of a connected project, only for that one, and only since then', () => {
+  const ADMIN = BLOCK.replace('Ever-News', 'ever-admin')
+  store.saveGroup({ id: 'g', name: 'API', projects: ['ever-news', 'ever-admin'], at: at(5) })
+  const q = queue()
+  q.look([said(SAM, 4, ADMIN), said(SAM, 6, BLOCK), said('news-liaison', 7, ADMIN)])
+  expect(store.tasks()).toEqual([])
+  q.look([said(SAM, 8, ADMIN)])
+  expect(store.tasks()).toMatchObject([{ repo: 'ever-admin', status: 'draft', author: SAM }])
+  expect(send).not.toHaveBeenCalled()
+})
 it('gives a free worker one task at a time, in their order', () => {
   store.addTask(task('second', { position: 2 }))
   store.addTask(task('first'))

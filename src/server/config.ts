@@ -134,4 +134,4 @@ export function projectOf(config: Config, sessionId: string, cwd: string | null)
 }
 /** Every project that can have a workflow. */
 export const projectsOf = (config: Config): string[] =>
-  [...new Set([...config.repos.filter((r) => r.path !== coordinationDir(config)).map((r) => r.name), ...config.people.filter((p) => isCurrent(p) && !p.candidate && p.role === 'worker').map((p) => p.repo)])]
+  [...new Set([...config.repos.filter((r) => !r.path.startsWith(resolve(config.dataDir) + sep)).map((r) => r.name), ...config.people.filter((p) => isCurrent(p) && !p.candidate && p.role === 'worker').map((p) => p.repo)])]

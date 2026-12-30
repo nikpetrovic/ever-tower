@@ -764,7 +764,7 @@ test('defines a role once and keeps it', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Delete editor' }).click()
   await expect(dialog).toContainText('No role matches')
   await dialog.getByRole('searchbox').fill('')
-  await expect(dialog.locator('.role-card')).toHaveCount(12)
+  await expect(dialog.locator('.role-card')).toHaveCount(13)
   if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await page.screenshot({ path: join(process.env.SHOTS, 'roles-narrow.png') }) }
 })
 
@@ -812,6 +812,29 @@ test('writes a task, and gives it to a worker only after a click', async ({ page
   if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await shot('task-narrow') }
   await dialog.getByRole('button', { name: 'Delete' }).click()
   await expect(dialog).toContainText('No tasks yet')
+})
+
+test('connects two projects, and offers a shared liaison', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: 'Connected projects' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Connected projects' })
+  await dialog.getByRole('button', { name: '+ Connect projects' }).click()
+  await dialog.getByLabel('ever-admin').check()
+  await dialog.getByLabel('ever-news').check()
+  await shot('group-edit')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByRole('heading', { name: 'ever-admin and ever-news' })).toBeVisible()
+  await shot('group-view')
+  await dialog.getByRole('button', { name: 'Add shared liaison' }).click()
+  const candidate = page.getByRole('dialog', { name: 'Shared liaison for ever-admin and ever-news' })
+  await expect(candidate).toContainText('Reads ever-admin, ever-news')
+  await expect(candidate).toContainText('Keeps connected projects in step')
+  await shot('group-liaison')
+  await candidate.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: 'Connected projects' }).click()
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await expect(dialog).toContainText('No projects are connected yet')
 })
 
 test('writes to everyone at once, as one message', async ({ page }) => {

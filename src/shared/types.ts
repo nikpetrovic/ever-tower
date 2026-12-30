@@ -1,6 +1,7 @@
 import type { RoleAccess } from './roles.ts'
 import type { ChangedLine } from './diff.ts'
 import type { OtherTool, Tool } from './tools.ts'
+import type { GroupState } from './groups.ts'
 import type { Task } from './tasks.ts'
 import type { Step, Workflow } from './workflows.ts'
 /** "waiting" needs the user in its console. "standby" has stopped until someone writes to it, as a liaison does between messages. */
@@ -303,6 +304,8 @@ export interface QueueState { tasks: Task[]; /** Why the next task of a project 
 export interface TowerState {
   /** Missing in tests that don't need it. */
   queue?: QueueState
+  /** Connected projects. Missing in tests that don't need them. */
+  groups?: GroupState[]
   /** Missing in tests that don't need them. */
   workflows?: WorkflowState[]
   /** Missing in tests that don't need it. */

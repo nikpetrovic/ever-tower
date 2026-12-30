@@ -34,6 +34,8 @@ import { useStored } from './useStored.ts'
 import { leads } from '../shared/workflows.ts'
 import { useTower } from './useTower.ts'
 import { WorkflowDialog } from './WorkflowDialog.tsx'
+import { GroupsDialog } from './GroupsDialog.tsx'
+import type { GroupState } from '../shared/groups.ts'
 import { TasksDialog } from './TasksDialog.tsx'
 import { useUnread } from './useUnread.ts'
 import { Welcome } from './Welcome.tsx'
@@ -81,7 +83,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   }, [allItems, candidates])
   const [typed, setTyped] = useState<Readonly<Record<string, TypedAssignment>>>({})
   /** Someone who needs a successor, or nobody in particular. */
-  const [isMeeting, setMeeting] = useState<{ succeeds?: Person } | false>(false)
+  const [isMeeting, setMeeting] = useState<{ succeeds?: Person; group?: GroupState } | false>(false)
   const closeMeeting = useCallback(() => setMeeting(false), [])
   /** Without groups of people who aren't here. */
   const inUse = useMemo(() => state.conversations.filter((c) => c.members === 'all' || isChat(c) || everyone.some((p) => c.members.includes(p.id))), [state.conversations, everyone])
@@ -98,6 +100,9 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const closeWorkflows = useCallback(() => setShowsWorkflows(false), [])
   /** What is due and when it last ran changes while the page is open. */
   const openWorkflows = () => { setShowsWorkflows(true); void reload() }
+  const [showsGroups, setShowsGroups] = useState(false)
+  const closeGroups = useCallback(() => setShowsGroups(false), [])
+  const openGroups = () => { setShowsGroups(true); void reload() }
   // Kept as it was: the dialog stays open when the agent stops.
   const [agent, setAgent] = useState<RunningAgent | null>(null)
   const { unseen, markSeen } = useNewAgents(running)
@@ -195,7 +200,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onTasks={state.queue && (() => setShowsTasks(true))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou').length ?? 0} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
+        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && (() => setShowsTasks(true))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou').length ?? 0} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}
@@ -223,9 +228,10 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           {view === 'Lanes' && !isNew && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} conversationName={conversation.name} items={shown} people={people.filter(isMember)} missing={people.filter((p) => !isMember(p))} onShowEveryone={showEveryoneInLanes} repos={repos} />}
         </main>
         {dialog && <ConversationDialog people={people} canChooseSignal={canJoin(state.signal)} signalIn={conversations.find(hasSignal)?.name ?? null} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
-        {isMeeting && <CandidateDialog projects={state.projects} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} succeeds={isMeeting.succeeds} onClose={closeMeeting} onMet={async ({ id }) => { await reload(); setMetId(id) }} />}
+        {isMeeting && <CandidateDialog projects={state.projects} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} succeeds={isMeeting.succeeds} group={isMeeting.group} onClose={closeMeeting} onMet={async ({ id }) => { await reload(); setMetId(id) }} />}
         {showsSignal && state.signal && <SignalDialog signal={state.signal} onClose={closeSignal} />}
         {showsPlaces && state.places && <PlacesDialog places={state.places} onClose={closePlaces} />}
+        {showsGroups && state.groups && <GroupsDialog groups={state.groups} projects={state.projects} people={everyone} onClose={closeGroups} onSaved={reload} onLiaison={(group) => { closeGroups(); setMeeting({ group }) }} onPerson={(id) => { closeGroups(); setProfileId(id) }} />}
         {showsTasks && state.queue && <TasksDialog queue={state.queue} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} onClose={closeTasks} onSaved={reload} />}
         {showsWorkflows && <WorkflowDialog workflows={state.workflows ?? []} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={people} states={states} onClose={closeWorkflows} onSaved={reload} />}
         {showsRoles && <RoleDialog places={state.places} rolesDir={state.rolesDir} roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}

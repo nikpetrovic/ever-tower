@@ -512,3 +512,22 @@ describe('a coordinator', () => {
     expect(start).not.toHaveBeenCalled()
   })
 })
+
+describe('a shared liaison', () => {
+  const VERA = { role: 'shared liaison', name: 'Vera', photo: '/faces/emma.jpg', project: '' }
+  beforeEach(() => writeFileSync(join(root, '.claude/agents/tower-shared-liaison.md'), fx.agentFile('tower-shared-liaison', 'tools: Read, Grep, Glob\n')))
+  it('works in the folder of its group, reads its projects, and is the only one there', async () => {
+    store.saveGroup({ id: 'g1', name: 'API', projects: ['ever-news', 'ever-admin'], at: '2026-12-30T10:00:00.000Z' })
+    const response = await meet({ ...VERA, group: 'g1' })
+    expect(response.statusCode, response.body).toBe(201)
+    expect(start.mock.calls[0]).toEqual([expect.arrayContaining(['--add-dir', news(), join(root, 'ever-admin')]), join(root, 'data/groups/g1')])
+    const s = await state()
+    expect(s.people.find((p) => p.name === 'Vera')).toMatchObject({ repo: 'group-g1', covers: ['ever-news', 'ever-admin'] })
+    expect(s.projects.some((p) => p.startsWith('group-') || p === 'g1')).toBe(false)
+    expect((await meet({ ...VERA, name: 'Iris', photo: '/faces/julia.jpg', group: 'g1' })).statusCode).toBe(409)
+  })
+  it('needs a group', async () => {
+    expect((await meet(VERA)).statusCode).toBe(400)
+    expect(start).not.toHaveBeenCalled()
+  })
+})

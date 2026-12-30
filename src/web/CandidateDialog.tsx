@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isManIn, isUploaded, portraitsFor, suggestName } from '../shared/portraits.ts'
-import { COORDINATOR, isSameRole } from '../shared/roles.ts'
+import type { GroupState } from '../shared/groups.ts'
+import { COORDINATOR, isSameRole, SHARED_LIAISON } from '../shared/roles.ts'
 import type { NewRole, Obstacle, Person } from '../shared/types.ts'
 import { loadNewRoles, meetCandidate, Refusal } from './api.ts'
 import { Dropdown } from './Dropdown.tsx'
@@ -14,13 +15,13 @@ import { PhotoChoice } from './PhotoChoice.tsx'
 /** Most often someone is needed who finds something out. */
 const FIRST_CHOICE = 'researcher'
 
-interface Props { projects: string[]; /** Also former ones. */ people: Person[]; usedPhotos: string[]; seed?: string; /** Someone who can't come back. Role and project are theirs. */ succeeds?: Person | undefined; onClose: () => void; onMet: (person: Person) => Promise<void> }
+interface Props { projects: string[]; /** Also former ones. */ people: Person[]; usedPhotos: string[]; seed?: string; /** Someone who can't come back. Role and project are theirs. */ succeeds?: Person | undefined; /** Connected projects that need a shared liaison. The role is given then. */ group?: GroupState | undefined; onClose: () => void; onMet: (person: Person) => Promise<void> }
 
 /** Starts someone the user wants to get to know. */
-export function CandidateDialog({ projects, people, usedPhotos, seed = '', succeeds, onClose, onMet }: Props) {
+export function CandidateDialog({ projects, people, usedPhotos, seed = '', succeeds, group, onClose, onMet }: Props) {
   // The same start keeps its ID, so that trying again can't start two agents.
   const [id] = useState(() => crypto.randomUUID())
-  const [project, setProject] = useState((succeeds?.covers ? projects[0] : succeeds?.repo) ?? projects[0] ?? '')
+  const [project, setProject] = useState((succeeds?.covers ? projects[0] : succeeds?.repo) ?? group?.projects[0] ?? projects[0] ?? '')
   const [covers, setCovers] = useState<string[]>([])
   const [saidIsMan, setSaidIsMan] = useState<boolean | null>(null)
   const [known, setKnown] = useState<{ project: string; roles: NewRole[] } | null>(null)
@@ -38,13 +39,14 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
     return () => { isGone = true }
   }, [project])
 
-  const roles = known?.project === project ? known.roles : []
-  const role = succeeds ? roles.find((r) => isSameRole(r.name, succeeds.role)) : roles.find((r) => r.name === chosenRole) ?? roles.find((r) => r.name === FIRST_CHOICE && !r.obstacle) ?? roles.find((r) => !r.obstacle)
+  // A shared liaison is added in its group.
+  const roles = (known?.project === project ? known.roles : []).filter((r) => succeeds || group || !isSameRole(r.name, SHARED_LIAISON))
+  const role = group ? roles.find((r) => isSameRole(r.name, SHARED_LIAISON)) : succeeds ? roles.find((r) => isSameRole(r.name, succeeds.role)) : roles.find((r) => r.name === chosenRole) ?? roles.find((r) => r.name === FIRST_CHOICE && !r.obstacle) ?? roles.find((r) => !r.obstacle)
   const isMan = succeeds ? isManIn(succeeds.photo) ?? saidIsMan : null
   const free = portraitsFor(role?.name ?? '', people, usedPhotos, isMan, seed)
   const photo = free.length === 0 || (chosenPhoto !== null && isUploaded(chosenPhoto)) || free.some((p) => p.photo === chosenPhoto) ? chosenPhoto : free[0]!.photo
   const portrait = free.find((p) => p.photo === photo)
-  const name = typedName?.text ?? (portrait && role ? suggestName(portrait, role.name, project) : '')
+  const name = typedName?.text ?? (portrait && role ? suggestName(portrait, role.name, group?.name ?? project) : '')
   const isCoordinator = isSameRole(role?.name ?? '', COORDINATOR)
   const isReady = (!isCoordinator || succeeds !== undefined || covers.length > 0) && role !== undefined && !role.obstacle && name.trim() !== '' && photo !== null && (!succeeds || isMan !== null) && !isStarting
 
@@ -54,7 +56,7 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
     setStarting(true)
     setError(null)
     try {
-      const person = await meetCandidate({ id, project, role: role.name, name: name.trim(), photo, ...(isCoordinator && !succeeds && { covers }), ...(succeeds && { succeeds: succeeds.id, ...(saidIsMan !== null && { isMan: saidIsMan }) }) })
+      const person = await meetCandidate({ id, project, role: role.name, name: name.trim(), photo, ...(isCoordinator && !succeeds && { covers }), ...(group && { group: group.id }), ...(succeeds && { succeeds: succeeds.id, ...(saidIsMan !== null && { isMan: saidIsMan }) }) })
       onClose()
       await onMet(person)
     } catch (e) {
@@ -62,19 +64,19 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
       setStarting(false)
     }
   }
-  const title = succeeds ? `Successor of ${succeeds.name}` : 'New candidate'
+  const title = succeeds ? `Successor of ${succeeds.name}` : group ? `Shared liaison for ${group.name}` : 'New candidate'
   const roleName = role?.name ?? ''
   const card = !role?.obstacle && (
     <>
-      <Portrait photo={photo} isOwn={photo !== null && isUploaded(photo)} {...{ name, project }} role={roleName} />
-      <NameField id="candidate-name" value={name} onChange={setTypedName} isMan={portrait?.isMan ?? isMan} role={roleName} {...{ photo, project, people, seed }} />
+      <Portrait photo={photo} isOwn={photo !== null && isUploaded(photo)} name={name} project={group?.name ?? project} role={roleName} />
+      <NameField id="candidate-name" value={name} onChange={setTypedName} isMan={portrait?.isMan ?? isMan} role={roleName} {...{ photo, people, seed }} project={group?.name ?? project} />
       <PhotoChoice photos={free.map((p) => ({ photo: p.photo, label: p.firstName }))} needsNew={free.length === 0} chosen={photo} onChoose={(next) => { setPhoto(next); setTypedName(keepOwn) }} />
     </>
   )
   return (
     <PersonWindow
       title={title} role={roleName} onClose={onClose} onSubmit={(e) => void start(e)} card={card}
-      intro={<p>You talk first, and employ them once you agree on the assignment. Until then they can only read the project.</p>}
+      intro={<p>You talk first, and employ them once you agree on the assignment. Until then they can only read the project{group && 's'}.</p>}
       buttons={<>
         <button type="button" onClick={onClose}>Cancel</button>
         <button type="submit" className="primary" disabled={!isReady}>{isStarting ? 'Starting…' : 'Start the conversation'}</button>
@@ -88,7 +90,8 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
           <label><input type="radio" name="gender" checked={saidIsMan === true} onChange={() => setSaidIsMan(true)} /> a man</label>
         </fieldset>
       )}
-      {!succeeds && <>
+      {group && <p className="hint">Reads {group.projects.join(', ')}, and can’t change anything there.</p>}
+      {!succeeds && !group && <>
         {isCoordinator ? (
           <fieldset className="covers">
             <legend>Projects to talk about</legend>

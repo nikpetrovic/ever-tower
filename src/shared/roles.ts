@@ -13,6 +13,12 @@ const FIRST_ROLES: Role[] = [
 export const COORDINATOR = 'coordinator'
 const COORDINATOR_ROLE: Role = { id: COORDINATOR, name: COORDINATOR, description: 'Talks with you at any time about ideas and specifications for the projects you choose, and writes tasks for their workers. Only reads, and never builds.' }
 
+/** Belongs to a group of connected projects, not to one of them. */
+export const SHARED_LIAISON = 'shared liaison'
+const SHARED_LIAISON_ROLE: Role = { id: 'shared-liaison', name: SHARED_LIAISON, description: 'Keeps connected projects in step while they change together: compares both sides, and proposes the agreement between them. Reads all of them, and never changes anything.' }
+/** They need projects to work for, so they only start on the page, where these are chosen. */
+export const needsProjects = (role: string): boolean => [COORDINATOR, SHARED_LIAISON].some((r) => isSameRole(r, role))
+
 const TESTER: Role = { id: 'tester', name: 'tester', description: 'Runs the tests and tries out what has just changed. Reports what doesn’t work, and changes nothing.' }
 
 /** They review from time to time, and leave the fixing to the worker. */
@@ -25,7 +31,7 @@ const AUDITORS: Role[] = [
 ]
 
 /** Every database gets each of these once, so new ones also reach an existing list and deleted ones stay away. */
-export const DEFAULT_ROLES: Role[] = [...FIRST_ROLES, COORDINATOR_ROLE, TESTER, ...AUDITORS]
+export const DEFAULT_ROLES: Role[] = [...FIRST_ROLES, COORDINATOR_ROLE, SHARED_LIAISON_ROLE, TESTER, ...AUDITORS]
 
 /** Lists from before EverTower noted what it had offered already contained these. */
 export const FIRST_ROLE_IDS: string[] = FIRST_ROLES.map((r) => r.id)

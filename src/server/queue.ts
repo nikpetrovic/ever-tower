@@ -1,8 +1,9 @@
-import { COORDINATOR, isSameRole } from '../shared/roles.ts'
+import { isSameRole, needsProjects } from '../shared/roles.ts'
 import { isDoneIn, TASK_DONE, tasksIn, taskText, withoutDone } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import type { Item, Person, PersonState, QueueState, TowerEvent } from '../shared/types.ts'
 import { projectsOf } from './config.ts'
+import { connectedTo, saveAgreements } from './groups.ts'
 import type { NewMessage } from './outbox.ts'
 import type { Store } from './store.ts'
 
@@ -15,7 +16,7 @@ const REPORT_SHOWN = 400
 
 /** What a coordinator has to know to answer how far things are. It goes with each message, because it changes all the time. */
 export function tasksFor(store: Store, { role, covers = [] }: Person): string | undefined {
-  if (!isSameRole(role, COORDINATOR)) return undefined
+  if (!needsProjects(role)) return undefined
   const own = store.tasks().filter((t) => covers.includes(t.repo) || (t.status === 'draft' && !projectsOf(store.config()).includes(t.repo)))
   const done = own.filter((t) => t.status === 'done').toSorted((a, b) => b.endedAt!.localeCompare(a.endedAt!)).slice(0, DONE_SHOWN)
   const line = (t: Task) => {
@@ -60,16 +61,21 @@ export function createQueue({ store, items, states, send, now = () => new Date()
     return state.status === 'idle' ? null : `${worker.name} is still busy.`
   }
 
-  /** Saves what coordinators have written. Never more than a draft. */
+  /** Whether someone may write a draft for this project. A worker only for one that is connected with its own, and since then. */
+  const mayWrite = (author: Person, repo: string, at: string): boolean => (needsProjects(author.role) ? true
+    : isSameRole(author.role, 'worker') && connectedTo(store, author.repo).some((c) => c.name === repo && c.since <= at))
+  /** Saves what coordinators, shared liaisons and connected workers have written. Never more than a draft. */
   const collect = (among: Item[]): boolean => {
-    const coordinators = new Set(store.people().filter((p) => isSameRole(p.role, COORDINATOR) && !p.candidate).map((p) => p.id))
+    const authors = new Map(store.people().filter((p) => !p.candidate).map((p) => [p.id, p]))
     const repos = projectsOf(store.config())
-    return among.filter((i) => i.kind === 'closing' && i.from.type === 'person' && coordinators.has(i.from.personId)).flatMap((i) => tasksIn(i.text).map((t, n) => {
+    return among.filter((i) => i.kind === 'closing' && i.from.type === 'person' && authors.has(i.from.personId)).flatMap((i) => tasksIn(i.text).map((t, n) => {
       const repo = repos.find((r) => r.toLowerCase() === t.project.toLowerCase()) ?? t.project.slice(0, LONGEST_TITLE)
+      const author = authors.get(i.from.type === 'person' ? i.from.personId : '')!
+      if (!mayWrite(author, repo, i.at)) return false
       const cut = (text: string) => text.slice(0, LONGEST_TEXT)
       return store.addTask({
         id: `${i.id}:${n}`, repo, title: t.title.slice(0, LONGEST_TITLE), goal: cut(t.goal), notIncluded: cut(t.notIncluded), doneWhen: cut(t.doneWhen), status: 'draft', position: lastPlace(repo) + 1,
-        at: i.at, author: i.from.type === 'person' ? i.from.personId : null, workflow: null, startedAt: null, endedAt: null, report: null,
+        at: i.at, author: author.id, workflow: null, startedAt: null, endedAt: null, report: null,
       })
     })).includes(true)
   }
@@ -136,6 +142,12 @@ export function createQueue({ store, items, states, send, now = () => new Date()
     /** Call when messages or the states of agents have changed. */
     look(changed: Item[] = []): void {
       collect(changed)
+      try {
+        saveAgreements(store, changed)
+      } catch (error) {
+        // The queue must go on. The agreement is read again after a restart.
+        console.error('An agreement between projects couldn’t be saved:', error)
+      }
       follow()
       giveNext()
       onChange()

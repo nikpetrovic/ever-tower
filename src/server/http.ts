@@ -22,6 +22,7 @@ import { IMAGES } from './images.ts'
 import { addWorkflows } from './workflowRoutes.ts'
 import type { Workflows } from './workflows.ts'
 import { projectsOf } from './config.ts'
+import { addGroups, groupStates } from './groups.ts'
 import type { Queue } from './queue.ts'
 import { addQueue } from './queueRoutes.ts'
 import { fileNameOf, isReserved, overlapsClaude, writeRole } from './roleFolders.ts'
@@ -476,11 +477,12 @@ export function buildServer(deps: Deps): FastifyInstance {
   addMessages(app, deps)
   addItems(app, deps)
   if (queue) addQueue(app, { store, queue, changed: queue.changed })
+  addGroups(app, { store, states: collector.states })
   if (workflows) addWorkflows(app, { store, helperFor: collector.helperFor })
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? store.config().repos.map((r) => r.name).filter((n) => projectsOf(store.config()).includes(n)) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(), ...(workflows && { workflows: workflows.list() }), ...(queue && { queue: queue.state() }),
+      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? store.config().repos.map((r) => r.name).filter((n) => projectsOf(store.config()).includes(n)) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(), ...(workflows && { workflows: workflows.list() }), ...(queue && { queue: queue.state(), groups: groupStates(store) }),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)
