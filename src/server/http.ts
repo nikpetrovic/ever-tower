@@ -7,6 +7,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { toolOf } from '../shared/asks.ts'
 import { isChat } from '../shared/chat.ts'
+import { TOOLS } from '../shared/tools.ts'
 import { hasSignal, SIGNAL } from '../shared/signal.ts'
 import { canSuggest } from '../shared/suggest.ts'
 import type { Conversation, TowerEvent, TowerState } from '../shared/types.ts'
@@ -17,6 +18,8 @@ import { addCandidates } from './candidates.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
 import type { SignalService } from './signal.ts'
+import { folderProblem, saveFolder, toFolder } from './places.ts'
+import type { Places } from './places.ts'
 import type { Suggester } from './suggest.ts'
 import { fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
 import { isFixed, isSameRole } from '../shared/roles.ts'
@@ -35,7 +38,7 @@ const IMAGES = {
   'image/webp': { extension: 'webp', matches: (b: Buffer) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
 }
 
-interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService }
+interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -404,8 +407,24 @@ function addSignal(app: FastifyInstance, signal: SignalService): void {
   })
 }
 
+const newFolder = z.object({ tool: z.enum(TOOLS), dir: z.string().trim().min(1, 'Please enter a folder').max(1000, 'The path is too long') })
+
+/** The user chooses where a tool keeps its files. */
+function addPlaces(app: FastifyInstance, { file, restart }: NonNullable<Deps['settings']>): void {
+  app.put('/api/places', (request, reply) => {
+    const { tool, dir } = newFolder.parse(request.body)
+    const folder = toFolder(dir)
+    const problem = folderProblem(tool, folder)
+    if (problem) return refuse(reply, 400, problem)
+    saveFolder(file, tool, folder)
+    // The answer has to be out before the server ends.
+    if (restart) reply.raw.once('finish', restart)
+    return reply.send({ restarts: restart !== null })
+  })
+}
+
 export function buildServer(deps: Deps): FastifyInstance {
-  const { config, store, collector, employer, signal } = deps
+  const { config, store, collector, employer, signal, places, settings } = deps
   const photosDir = join(config.dataDir, 'photos')
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
 
@@ -417,7 +436,8 @@ export function buildServer(deps: Deps): FastifyInstance {
     return refuse(reply, status, status >= 500 ? 'Something went wrong in ever-tower. See its terminal for details.' : error.message)
   })
   addProtection(app, config)
-  addLiveEvents(app, [collector, ...(signal ? [signal] : [])])
+  addLiveEvents(app, [collector, ...(signal ? [signal] : []), ...(places ? [places] : [])])
+  if (settings) addPlaces(app, settings)
   if (signal) addSignal(app, signal)
   addConversations(app, deps)
   addPeople(app, deps, photosDir)
@@ -427,7 +447,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), warnings: collector.warnings(),
+      people: store.people(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

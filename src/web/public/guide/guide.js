@@ -27,3 +27,9 @@ for (const pre of document.querySelectorAll('pre')) {
   pre.replaceWith(box)
   box.append(pre, button)
 }
+
+// Opened as a file, there is no EverTower to go back to.
+if (location.protocol === 'file:') {
+  document.querySelector('.back').remove()
+  document.querySelector('a.brand').removeAttribute('href')
+}

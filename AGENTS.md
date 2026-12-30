@@ -21,7 +21,7 @@ A local live dashboard of AI agent sessions and the messages between them. The u
 
 - `src/server/`: `tail` (new lines of a file) → `transcript` and `inbox` (parse) → `store` (SQLite, raw facts) → `join` (one item per message) → `collector` (polls files and status) → `http` (page, API, live events). `agentFiles` reads the instructions of roles, `roleCheck` decides whether an agent can have a role and what to do otherwise, and `rolesInUse` applies that to open sessions. A session belongs to a person and has a tool; a person's own `tool` only says where new sessions are expected (054). `history` tells whether a session can still be continued; if not, a successor takes over (056). `outbox` saves and sends the user's messages, and `courier` runs the helper session that delivers them. `main` starts it.
 - `pi/ever-tower.ts`: the add-on that runs inside pi. The user copies it to `~/.pi/agent/extensions/`, so it needs nothing from this repo. `piLink` talks to it, and `pi` reads pi's session files.
-- `copilot/ever-tower/extension.mjs`: the add-on that runs inside GitHub Copilot, in plain JavaScript because Copilot can't load anything else. The user installs it with `npm run setup:copilot`; EverTower itself never writes to `~/.copilot`. `piLink` talks to it too, and `copilot` reads the session files. Agents in Copilot can only be workers (058).
+- `copilot/ever-tower/extension.mjs`: the add-on that runs inside GitHub Copilot, in plain JavaScript because Copilot can't load anything else. The user installs both add-ons with `npm run setup`; EverTower itself never writes to `~/.copilot` or `~/.pi`. `places` says on the page where EverTower looks and what is missing (079). `piLink` talks to it too, and `copilot` reads the session files. Agents in Copilot can only be workers (058).
 - `src/shared/`: types, and pure logic used by the page (`select`, `mask`, `profile`, `short`, `tags`, `labels`).
 - `src/web/public/guide/`: the installation guide, plain HTML so that it also opens as a file before EverTower runs. Update it whenever a step of the installation, an add-on or the settings file changes (060).
 - `src/web/`: the React page. Photos are in `src/web/public/faces/`. The picture of the Signal account is in `assets/signal/`.
@@ -31,7 +31,7 @@ A local live dashboard of AI agent sessions and the messages between them. The u
 ## Commands
 
 - `npm run audit <type> <project>` starts an auditor in a terminal. Only the user starts one, there or on the page.
-- `npm start`, or `npm run dev` for the page with live reload (needs `npm start` running too)
+- `npm start`, which builds the page if needed, or `npm run dev` for the server and the page with live reload (`npm run dev:page` is the page alone, beside a running EverTower)
 - `npm test`, `npm test -- --coverage`, `npm run typecheck`
 - `npm run build && npm run test:e2e` (uses the installed Chrome)
 

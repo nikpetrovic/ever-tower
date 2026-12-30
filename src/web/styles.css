@@ -443,10 +443,17 @@ input:disabled { background: var(--panel); color: var(--soft); }
 /* The first start */
 .welcome { max-width: 640px; padding: 28px 24px; overflow: auto; line-height: 1.5; }
 .welcome h2 { margin: 24px 0 8px; font-size: 16px; }
-.welcome ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--strong-line); border-radius: 8px; }
-.welcome li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
-.welcome li + li { border-top: 1px solid var(--strong-line); }
-.welcome li > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.welcome .sessions { margin: 0; padding: 0; list-style: none; border: 1px solid var(--strong-line); border-radius: 8px; }
+.welcome .sessions li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+.welcome .sessions li + li, .places li + li { border-top: 1px solid var(--strong-line); }
+.welcome .sessions li > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .welcome small { display: block; color: var(--soft); }
 .welcome .hint { margin-top: 20px; color: var(--soft); }
 .sidebar section > .hint { margin: 0; padding: 4px 10px; color: var(--soft); }
+.places { margin: 0; padding: 0; list-style: none; border: 1px solid var(--strong-line); border-radius: 8px; }
+.places li { padding: 12px 14px; }
+.places h3 { margin: 0 0 4px; font-size: 14px; }
+.places p { margin: 0; }
+.places pre { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: var(--chosen); user-select: all; }
+.places .where { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--soft); overflow-wrap: anywhere; }
+.places input { flex: 1; min-width: 220px; padding: 5px 8px; border: 1px solid var(--strong-line); border-radius: 6px; font: inherit; }

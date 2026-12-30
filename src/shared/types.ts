@@ -245,7 +245,19 @@ export interface SignalState {
   undelivered: number
 }
 
+/** Where EverTower looks for the agents of a tool, and what it finds. */
+export interface Place {
+  tool: Tool
+  dir: string
+  /** "missing" is the folder, "noProgram" Claude Code itself. */
+  state: 'ready' | 'missing' | 'noProgram' | 'noAnswer' | 'noAddOn' | 'oldAddOn'
+  /** It is running, but no session answers. */
+  unreached?: true
+}
+
 export interface TowerState {
+  /** Missing in tests that don't need it. */
+  places?: Place[]
   /** Missing when EverTower runs without Signal. */
   signal?: SignalState
   /** Also those who are former, for the sake of their messages. */
@@ -269,5 +281,6 @@ export type TowerEvent =
   | { type: 'states'; states: PersonState[] }
   | { type: 'running'; running: RunningAgent[] }
   | { type: 'warnings'; warnings: string[] }
+  | { type: 'places'; places: Place[] }
   | { type: 'signal'; signal: SignalState }
   | { type: 'conversations'; conversations: Conversation[] }

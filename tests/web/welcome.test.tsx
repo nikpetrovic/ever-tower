@@ -23,7 +23,7 @@ it('offers the sessions that are open on this computer when there is nobody yet'
 it('says how to begin when no agent is running', () => {
   show({})
   expect(screen.getByRole('heading', { name: 'Welcome to EverTower' })).toBeTruthy()
-  expect(screen.getByText(/No agent is running/)).toBeTruthy()
+  expect(screen.getByText(/doesn’t see an open session yet/)).toBeTruthy()
 })
 it('shows no groups of people who aren’t here', () => {
   show({})
@@ -32,4 +32,26 @@ it('shows no groups of people who aren’t here', () => {
   render(<Tower state={towerState()} connected reload={async () => {}} />)
   expect(screen.getByRole('button', { name: 'Liaisons' })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: 'Welcome to EverTower' })).toBeNull()
+})
+
+it('says for every tool where it looks and what is missing', () => {
+  show({ places: [{ tool: 'claude', dir: '/h/.claude', state: 'noProgram' }, { tool: 'pi', dir: '/h/.pi', state: 'noAddOn', unreached: true }, { tool: 'copilot', dir: '/h/.copilot', state: 'ready', unreached: true }] })
+  const row = (name: string) => screen.getByRole('listitem', { name })
+  expect(row('Claude Code').textContent).toMatch(/isn’t installed.*Looks in \/h\/.claude/)
+  expect(row('pi').textContent).toMatch(/pi is running, but.*npm run setup/)
+  expect(row('GitHub Copilot').textContent).toContain('restart Copilot')
+  expect(screen.getByRole('button', { name: /Agents on this computer.*pi and GitHub Copilot: setup needed/ })).toBeTruthy()
+})
+it('lets the user choose another folder', async () => {
+  const answers = [new Response(JSON.stringify({ message: 'There is no folder /x' }), { status: 400 }), new Response(JSON.stringify({ restarts: true }))]
+  const fetcher = vi.fn(async (..._: unknown[]) => answers.shift()!)
+  vi.stubGlobal('fetch', fetcher)
+  show({ places: [{ tool: 'pi', dir: '/h/.pi', state: 'missing' }] })
+  fireEvent.click(screen.getByRole('button', { name: 'Change the folder of pi' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Folder of pi' }), { target: { value: '/x' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Use this folder' }))
+  expect((await screen.findByRole('alert')).textContent).toBe('There is no folder /x')
+  fireEvent.click(screen.getByRole('button', { name: 'Use this folder' }))
+  expect(await screen.findByText(/EverTower restarts and looks there/)).toBeTruthy()
+  expect(fetcher.mock.lastCall).toEqual(['/api/places', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ tool: 'pi', dir: '/x' }) })])
 })

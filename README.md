@@ -12,7 +12,6 @@ In short: it needs Node 24 or newer and Claude Code. The first start is empty an
 
 ```bash
 npm install
-npm run build
 npm start
 ```
 
@@ -65,7 +64,7 @@ Text that looks like a password or key is covered until you click it.
 Copilot sessions that you start in a terminal can appear in EverTower too. Set it up once, in this folder:
 
 ```
-npm run setup:copilot
+npm run setup
 ```
 
 It updates Copilot if it is too old, copies EverTower's add-on into `~/.copilot/extensions/` and switches Copilot's add-ons on, which GitHub still calls experimental. Then type `copilot` in a project. The first time, Copilot asks whether to launch the extension `user:ever-tower`: choose "always allow" for the folder above your projects.
@@ -85,7 +84,7 @@ EverTower can also show pi sessions that you start yourself: their closing repli
 Closing replies appear without any setup. For the status and for sending messages, pi needs a small add-on:
 
 ```bash
-cp pi/ever-tower.ts ~/.pi/agent/extensions/
+npm run setup
 ```
 
 Then type `/reload` in each open pi session. The add-on also applies the role you give an agent: it adds the instructions to every turn and blocks all tools the role doesn't name. New sessions load it by themselves. It listens on a file in `~/.ever-tower/pi/` that only you can open, never on the network. Copy it again after an update of EverTower that changes it. To remove it, delete the copy.

@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DEFAULTS, loadConfig, repoForPath } from '../../src/server/config.ts'
+import { defaults, loadConfig, repoForPath } from '../../src/server/config.ts'
 
 const people = [
   { id: 'aw', repo: 'ever-admin', role: 'worker', name: 'A', photo: '/a.jpg' },
@@ -33,9 +33,9 @@ describe('config', () => {
     expect(() => loadConfig('/nowhere/config.json')).toThrow(/ENOENT/)
   })
   it('starts empty without a settings file, which only needs what differs', () => {
-    const c = loadConfig('/nowhere/config.json', DEFAULTS)
+    const c = loadConfig('/nowhere/config.json', defaults({}))
     expect(c).toMatchObject({ port: 4317, dataDir: '/nowhere/data', repos: [], people: [], pi: { people: [] } })
-    expect(loadConfig(configFile({ port: 4400 }), DEFAULTS)).toMatchObject({ port: 4400, claudeDir: c.claudeDir, people: [] })
+    expect(loadConfig(configFile({ port: 4400 }), defaults({}))).toMatchObject({ port: 4400, claudeDir: c.claudeDir, people: [] })
   })
   it('keeps the user’s own projects and people out of the repo', () => {
     const root = join(import.meta.dirname, '../..')

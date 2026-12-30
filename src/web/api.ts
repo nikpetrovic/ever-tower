@@ -1,3 +1,4 @@
+import type { Tool } from '../shared/tools.ts'
 import type { Assignment, Conversation, NewRole, Obstacle, Outgoing, Person, Role, SessionChoices, TowerState } from '../shared/types.ts'
 
 /** The server's answer when something can't be done, with what to do instead when it knows. */
@@ -30,6 +31,10 @@ export async function loadSuggestion(itemId: string): Promise<string | null> {
   const { text } = await (await check(await fetch(`/api/items/${encodeURIComponent(itemId)}/suggestion`, { method: 'POST' }))).json() as { text: string | null }
   return text
 }
+
+/** Whether EverTower starts again by itself. */
+export const chooseFolder = async (tool: Tool, dir: string): Promise<{ restarts: boolean }> =>
+  (await check(await fetch('/api/places', json('PUT', { tool, dir })))).json() as Promise<{ restarts: boolean }>
 
 export async function createRole(role: Omit<Role, 'id'>): Promise<void> {
   await check(await fetch('/api/roles', json('POST', role)))

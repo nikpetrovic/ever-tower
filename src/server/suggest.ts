@@ -7,7 +7,7 @@ import { fixedReply, wantsSecret } from '../shared/suggest.ts'
 import type { Tool } from '../shared/tools.ts'
 import type { Item } from '../shared/types.ts'
 import { HELPER_NAME } from './courier.ts'
-import { sessionIdOf } from './pi.ts'
+import { piSessionsDir, sessionIdOf } from './pi.ts'
 
 /**
  * A suggested reply is written by the tool in which the asking agent runs, so the text only goes to a provider that has it already.
@@ -109,7 +109,7 @@ function modelIn(line: string): PiModel | null {
 /** The model a pi session used last, from its file. Null when it isn't known. */
 export const createPiModels = (piDir: string) => (sessionId: string): PiModel | null => {
   try {
-    const dir = join(piDir, 'agent/sessions')
+    const dir = piSessionsDir(piDir)
     const file = readdirSync(dir, { recursive: true, encoding: 'utf8' }).find((f) => f.endsWith('.jsonl') && sessionIdOf(f) === sessionId)
     const found = file ? endOfFile(join(dir, file)).split('\n').toReversed().map(modelIn).find((m) => m !== null) : undefined
     return found && PLAIN_NAME.test(found.provider) && PLAIN_NAME.test(found.model) ? found : null
