@@ -52,7 +52,7 @@ export const drawWithCopilot: Draw = async (prompt, signal) => {
     if (picture) return { picture }
     if (error && 'killed' in error && error.killed) return { problem: 'Copilot took too long.' }
     const reason = withoutSecrets(said).replace(/\s+/g, ' ')
-    return { problem: `Copilot made no picture. Its plan or your company may not allow it.${reason ? ` It said: “${reason.length > LONGEST_REASON ? `${reason.slice(0, LONGEST_REASON)}…` : reason}”` : ''}` }
+    return { problem: `Copilot’s Free and Student plans can’t create images, and a company can switch them off.${reason ? ` Copilot said: “${reason.length > LONGEST_REASON ? `${reason.slice(0, LONGEST_REASON)}…` : reason}”` : ''}` }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -521,7 +521,7 @@ test('creates new photos with Copilot, which someone new can have, and says quie
   await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 7000 })
   const dialog = page.getByRole('dialog', { name: 'Agent details' })
   await dialog.getByRole('button', { name: 'Create new photos' }).click()
-  await expect(dialog).toContainText('It said: “Not in your plan.”', { timeout: 7000 })
+  await expect(dialog).toContainText('Copilot said: “Not in your plan.”', { timeout: 7000 })
   const before = await dialog.getByRole('radio').count()
   copilot(`sleep 0.2; cp "${join(process.cwd(), 'src/web/public/faces/tom.jpg')}" portrait.png`)
   await dialog.getByRole('button', { name: 'Try again' }).click()
@@ -529,7 +529,12 @@ test('creates new photos with Copilot, which someone new can have, and says quie
   await expect(dialog.getByRole('radio')).toHaveCount(before + 3, { timeout: 10_000 })
   await expect(dialog.getByRole('button', { name: 'Create new photos' })).toBeVisible({ timeout: 7000 })
   await dialog.getByRole('radio').first().check({ force: true })
+  if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await page.screenshot({ path: join(process.env.SHOTS, 'new-photos-phone.png') }); await page.setViewportSize({ width: 1280, height: 800 }) }
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'new-photos.png') })
+  // On a narrow page the parts are below each other, and none is squeezed.
+  await page.setViewportSize({ width: 420, height: 800 })
+  expect((await dialog.getByLabel('Assignment').boundingBox())!.y).toBeLessThan((await dialog.getByLabel('Name').boundingBox())!.y)
+  await page.setViewportSize({ width: 1280, height: 800 })
   const name = await dialog.getByLabel('Name').inputValue()
   await dialog.getByRole('button', { name: 'Add to EverTower' }).click()
   const photo = page.locator('.sidebar .entry', { hasText: name }).locator('img')

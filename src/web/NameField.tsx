@@ -21,7 +21,7 @@ export function NameField({ id, value, onChange, photo, isMan, role, project, pe
     <>
       <label htmlFor={id}>Name</label>
       <input id={id} type="text" value={value} maxLength={80} onChange={(e) => onChange({ text: e.target.value, isOwn: true })} />
-      <p className="role hint name-ideas">
+      <p className="name-ideas">
         {isMan !== null
           ? <button type="button" className="quiet" onClick={() => suggest(isMan)}>Suggest another name</button>
           : <>
