@@ -8,7 +8,7 @@ import type { PiRole } from './piLink.ts'
 import type { Store } from './store.ts'
 
 /** A role as a helper of the worker: what the worker calls it, and why it wouldn't work. */
-export interface Helper { agent: string | null; obstacle: Obstacle | null; path: string | null; tools: string[] | null; print: string | null; /** What the add-on in pi needs to start it. */ inPi?: PiRole }
+export interface Helper { agent: string | null; obstacle: Obstacle | null; path: string | null; tools: string[] | null; print: string | null; text: string | null; /** What the add-on in pi needs to start it. */ inPi?: PiRole }
 /** With `print`, only the instructions that belong to it will do, in a tool that gets them from EverTower. */
 export type HelperFor = (repo: string, role: string, print?: string) => Helper
 interface Deps { store: Store; /** Seen from the session of the project's worker. */ helperFor: HelperFor; /** For the reports of auditors, with a folder for each project. */ reportsDir?: string; now?: () => Date }

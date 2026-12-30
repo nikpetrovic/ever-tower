@@ -13,7 +13,7 @@ const click = (name: string | RegExp) => userEvent.click(screen.getByRole('butto
 const step = (role: string, o: Partial<StepState> = {}): StepState => ({ id: `s-${role}`, role, task: `Do ${role}.`, when: { every: 1 }, then: role === 'worker' ? 'next' : 'worker', obstacle: null, last: null, isDue: true, ...o })
 const flow = (steps: StepState[], o: Partial<WorkflowState> = {}): WorkflowState => ({ id: 'w1', repo: 'ever-news', name: 'Software', isDefault: true, steps, ...o })
 const awake: PersonState[] = [{ personId: 'news-worker', status: 'idle', sessions: ['sam'] }]
-const HELPERS: HelperRole[] = [{ name: 'tester', obstacle: null }, { name: 'reviewer', obstacle: null }, { name: 'writer', obstacle: { reason: 'Run the setup first.', ways: [] } }]
+const HELPERS: HelperRole[] = [{ name: 'tester', obstacle: null, print: 'new tester', text: 'Be careful.' }, { name: 'reviewer', obstacle: null, print: 'new reviewer', text: 'Be careful.' }, { name: 'writer', obstacle: { reason: 'Run the setup first.', ways: [] }, print: 'new writer', text: 'Be careful.' }]
 let fetched: ReturnType<typeof vi.fn<(url: string, request?: RequestInit) => Promise<Response>>>
 const requests = (method: string) => fetched.mock.calls.filter(([, r]) => r?.method === method).map(([url, r]) => ({ url, body: r!.body ? JSON.parse(String(r!.body)) : null }))
 beforeEach(() => {
@@ -102,4 +102,16 @@ it('copies a workflow to another project with ids of its own, changes and delete
   expect(requests('PUT')[1]).toMatchObject({ url: '/api/workflows/w1', body: { steps: [{ id: 's-worker', role: 'worker' }] } })
   await click('Delete')
   expect(requests('DELETE').map((r) => r.url)).toEqual(['/api/workflows/w1'])
+})
+it('shows changed instructions, and uses them only after a click', async () => {
+  show({ workflows: [flow([step('worker'), step('tester', { print: 'old' }), step('reviewer', { print: 'new reviewer' })])] })
+  await click('Workflows')
+  await click('Edit')
+  expect(await screen.findByText(/instructions of the tester have changed/)).toBeTruthy()
+  expect(screen.getByText('Be careful.')).toBeTruthy()
+  await click('Save')
+  await click('Edit')
+  await userEvent.click(await screen.findByRole('button', { name: 'Accept the new instructions' }))
+  await click('Save')
+  expect(requests('PUT').map((r) => r.body.steps.map((s: StepState) => s.print))).toEqual([[undefined, 'old', 'new reviewer'], [undefined, 'new tester', 'new reviewer']])
 })

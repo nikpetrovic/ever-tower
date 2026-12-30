@@ -292,7 +292,7 @@ export interface StepState extends Step {
   tools?: string[] | null
 }
 /** Whether a role can be a helper of a project's worker. */
-export interface HelperRole { name: string; obstacle: Obstacle | null }
+export interface HelperRole { name: string; obstacle: Obstacle | null; /** Its instructions as they are now, and what stands for them. */ print: string | null; text: string | null }
 export interface WorkflowState extends Omit<Workflow, 'steps'> { steps: StepState[] }
 
 export interface TowerState {

@@ -10,7 +10,9 @@ import { roleOption, tintOf } from './PersonWindow.tsx'
 import { RoleIcon } from './RoleIcon.tsx'
 import { RunHelpers } from './RunHelpers.tsx'
 
-const plainStep = ({ id, role, task, when, then }: Step): Step => ({ id, role, task, when, then })
+const plainStep = ({ id, role, task, when, then, print }: Step): Step => ({ id, role, task, when, then, ...(print && { print }) })
+/** For another project, which may have its own instructions for the role. */
+const withoutPrint = ({ print, ...step }: Step): Step => step
 const newStep = (role: string): Step => ({ id: crypto.randomUUID(), role, task: '', when: { every: 1 }, then: leads(role) ? 'next' : 'worker' })
 const fresh = (repo: string, name: string, steps: Omit<Step, 'id'>[], isDefault: boolean): Workflow =>
   ({ id: crypto.randomUUID(), repo, name, isDefault, steps: steps.map((s) => ({ ...s, id: crypto.randomUUID() })) })
@@ -28,11 +30,13 @@ const AFTER_OPTIONS = Object.entries(AFTER_TEXT).map(([value, label]) => ({ valu
 interface EditorProps { step: Step; number: number; count: number; roles: HelperRole[]; onChange: (step: Step) => void; onMove: (by: -1 | 1) => void; onRemove: () => void }
 
 function StepEditor({ step, number, count, roles, onChange, onMove, onRemove }: EditorProps) {
-  const obstacle = roles.find((r) => r.name === step.role)?.obstacle
+  const helper = roles.find((r) => r.name === step.role)
+  const obstacle = helper?.obstacle
+  const isChanged = !leads(step.role) && step.print !== undefined && helper?.print != null && helper.print !== step.print
   // The step's own role is there from the start, before the list has arrived.
   const known = leads(step.role) || roles.some((r) => r.name === step.role) ? roles : [{ name: step.role, obstacle: null }, ...roles]
   const options = [roleOption('worker'), ...known.map((r) => roleOption(r.name, r.obstacle))]
-  const chooseRole = (role: string) => onChange({ ...step, role, then: leads(role) ? 'next' : leads(step.role) ? 'worker' : step.then })
+  const chooseRole = (role: string) => onChange({ ...withoutPrint(step), role, then: leads(role) ? 'next' : leads(step.role) ? 'worker' : step.then })
   return (
     <li className={`flow-step ${tintOf(step.role)}`} aria-label={`Step ${number}`}>
       <span className="role-badge"><RoleIcon role={step.role} size={24} /></span>
@@ -51,6 +55,13 @@ function StepEditor({ step, number, count, roles, onChange, onMove, onRemove }: 
           )}
           {!leads(step.role) && <Dropdown label={`Result of step ${number}`} value={step.then} options={AFTER_OPTIONS} onChange={(then) => onChange({ ...step, then: then as After })} />}
         </div>
+        {isChanged && (
+          <div className="obstacle" role="status">
+            <p><b>The instructions of the {step.role} have changed since you accepted them.</b></p>
+            <details><summary>Show the new instructions</summary><pre>{helper.text}</pre></details>
+            <button type="button" className="button" onClick={() => onChange({ ...step, print: helper.print! })}>Accept the new instructions</button>
+          </div>
+        )}
         {obstacle && <ObstacleBox obstacle={obstacle} />}
       </div>
     </li>
@@ -73,7 +84,10 @@ function Editor({ workflow, isNew, onCancel, onSaved }: { workflow: Workflow; is
     setError(null)
     try {
       const { id, ...body } = draft
-      await send('PUT', `/api/workflows/${id}`, body)
+      // A new step gets the instructions as they were when this window opened.
+      const printOf = (s: Step) => s.print ?? roles.find((r) => r.name === s.role)?.print
+      const steps = body.steps.map((s) => { const print = printOf(s); return print ? { ...s, print } : s })
+      await send('PUT', `/api/workflows/${id}`, { ...body, steps })
       await onSaved(id)
     } catch (e) {
       setError(messageOf(e))
@@ -176,7 +190,7 @@ export function WorkflowDialog({ workflows, projects, people, states, onClose, o
               </div>
               <ol className="flow">{chosen.steps.map((s) => <StepView key={s.id} step={s} />)}</ol>
               <RunHelpers workflow={chosen} people={people} states={states} />
-              {others.length > 0 && <div className="flow-copy"><Dropdown label="Copy to another project" placeholder="Copy to another project" value="" options={others.map((p) => ({ value: p, label: p }))} onChange={(p) => start(p, chosen.name, chosen.steps.map(plainStep))} /></div>}
+              {others.length > 0 && <div className="flow-copy"><Dropdown label="Copy to another project" placeholder="Copy to another project" value="" options={others.map((p) => ({ value: p, label: p }))} onChange={(p) => start(p, chosen.name, chosen.steps.map(plainStep).map(withoutPrint))} /></div>}
             </>}
             {project && <section className="flow-start" aria-label="New workflow">
               <h2>{chosen ? `Add another workflow to ${project}` : `${project} has no workflow`}</h2>

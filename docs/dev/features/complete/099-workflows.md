@@ -102,5 +102,5 @@ When a project has its own file for a role, that file is used, as for every role
 - `src/shared/workflows.ts` has the steps and templates, `src/server/workflows.ts` says what is due and what the worker is told, `src/server/workflowRoutes.ts` saves them. The window is `src/web/WorkflowDialog.tsx`.
 - The worker gets the whole workflow with its introduction, which is repeated only when it changes or after a day. Each other message has one line with the due steps. Urgent messages have none.
 - A task counts for "every few tasks" when files were changed or a helper ran before the closing reply. Changes made only with shell commands aren't seen, so such a task isn't counted.
-- In pi, the add-on has the tool `run_helper`. It starts a pi process of its own for each helper, with the same model. pi gets the instructions from EverTower, so after a change to them the workflow has to be saved again.
+- In pi, the add-on has the tool `run_helper`. It starts a pi process of its own for each helper, with the same model. pi gets the instructions from EverTower, so after a change to them the user has to accept the new ones in the workflow (EVRTWR-102-FIX).
 - "Run now" sends the worker a normal message, which is seen in the feed.
