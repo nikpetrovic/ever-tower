@@ -187,14 +187,17 @@ function stillCounts({ closings }: Facts, replies: Map<ReceiptRow, OutgoingRow>)
 /** A message to several agents at once says nothing about what one of them has asked. */
 const isPersonal = (o: Pick<OutgoingRow, 'audience' | 'answers' | 'also'>) => !o.also && (!o.audience || o.answers !== null)
 
-/** The conversation that an agent's words at a time belong to: where the user last wrote to that session. */
-function chatsOf({ typed }: Facts, replies: Map<ReceiptRow, OutgoingRow>): (sessionId: string, at: string) => string | undefined {
+/** Where the user last wrote to a session before a time: in a conversation, or in the session itself. */
+type LastWritten = (sessionId: string, at: string) => { chat?: string | undefined; typedAt?: string }
+/** An agent's words belong to the conversation where the user last wrote to that session. */
+function chatsOf({ typed }: Facts, replies: Map<ReceiptRow, OutgoingRow>): LastWritten {
   const written = Map.groupBy([...replies].filter(([, o]) => !o.removes).map(([r, o]) => ({ sessionId: r.sessionId, at: time(r.at), chat: o.chat })).toSorted((a, b) => a.at - b.at), (w) => w.sessionId)
-  const typedIn = Map.groupBy(typed, (t) => t.sessionId)
+  const typedIn = Map.groupBy(typed.toSorted((a, b) => time(a.at) - time(b.at)), (t) => t.sessionId)
   return (sessionId, at) => {
     const last = written.get(sessionId)?.findLast((w) => w.at <= time(at))
     // What the user typed in the console since then belongs to no conversation.
-    return last && typedIn.get(sessionId)?.some((t) => time(t.at) > last.at && time(t.at) <= time(at)) ? undefined : last?.chat
+    const typedAt = typedIn.get(sessionId)?.findLast((t) => time(t.at) > (last?.at ?? -Infinity) && time(t.at) <= time(at))?.at
+    return typedAt !== undefined ? { typedAt } : { chat: last?.chat }
   }
 }
 
@@ -202,7 +205,7 @@ function chatsOf({ typed }: Facts, replies: Map<ReceiptRow, OutgoingRow>): (sess
 function settledInChat({ closings }: Facts, replies: Map<ReceiptRow, OutgoingRow>, chatAt: ReturnType<typeof chatsOf>): (sessionId: string, at: string) => boolean {
   const shared = [...replies].filter(([, o]) => o.also)
   return (sessionId, at) => {
-    const chat = chatAt(sessionId, at)
+    const { chat } = chatAt(sessionId, at)
     return chat !== undefined && shared.some(([r, o]) => r.sessionId === sessionId && o.chat === chat && time(r.at) > time(at)
       && closings.some((c) => c.sessionId === sessionId && time(c.at) > time(r.at)))
   }
@@ -260,7 +263,7 @@ function answerItems(settling: OutgoingRow[], answers: Set<SendRow>, d: Director
   return sorted.map((s, index): Item => {
     const from = d.partyFor(s.sessionId)
     const isAfter = (at: string) => time(at) > time(s.at)
-    const chat = chatAt(s.sessionId, s.at)
+    const { chat } = chatAt(s.sessionId, s.at)
     const isFinished = isSettled(s.sessionId, s.at) || sorted.slice(index + 1).some((x) => isDeepStrictEqual(d.partyFor(x.sessionId), from))
       || settling.some((o) => from.type === 'person' && o.to === from.personId && (o.answers === s.toolUseId || (isPersonal(o) && isAfter(o.at))))
     return {
@@ -361,10 +364,10 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
   return facts.closings.flatMap((c): Item[] => {
     const personId = d.personForSession(c.sessionId)
     if (!personId) return []
-    const chat = isToYou(c) ? chatAt(c.sessionId, c.at) : undefined
+    const { chat, typedAt } = isToYou(c) ? chatAt(c.sessionId, c.at) : {}
     return [{
       id: c.recordId, kind: 'closing', via: 'closing', at: c.at, dateOnly: false, from: { type: 'person', personId }, to: isToYou(c) ? { type: 'you' } : null, sessionId: c.sessionId, ...otherTool(d.toolOf(c.sessionId)),
-      text: c.text, summary: null, delivery: null, edited: false, forYou: isAsking.has(c) ? stateOf(c) : null, outgoing: null, ...(chat && { chat }),
+      text: c.text, summary: null, delivery: null, edited: false, forYou: isAsking.has(c) ? stateOf(c) : null, outgoing: null, ...(chat && { chat }), ...(typedAt && { typedAt }),
     }]
   })
 }

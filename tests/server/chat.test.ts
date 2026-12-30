@@ -34,6 +34,13 @@ describe('a chat', () => {
     expect(items().map((i) => [i.text, i.chat])).toEqual([['Before.', undefined], ['How far are you?', 'chat1'], ['Half done.', 'chat1'], ['All done.', 'chat1'],
       ['And the rest?', undefined], ['The rest too.', undefined], ['Thanks', 'chat1'], ['On it.', undefined]])
   })
+  it('tells an answer to what was typed in the session from all others', () => {
+    write('m1', 1, 'How far are you?', 'chat1')
+    feed(fx.closing('Half done.', news(2)), fx.userTurn('Go on', news(3)), fx.closing('Working.', news(9)), fx.closing('Done.', news(12)))
+    write('m2', 13, 'Thanks')
+    feed(fx.closing('Welcome.', news(14)))
+    expect(items().filter((i) => i.kind === 'closing').map((i) => [i.text, i.typedAt])).toEqual([['Half done.', undefined], ['Working.', at(3)], ['Done.', at(3)], ['Welcome.', undefined]])
+  })
   it('also has what an agent sends to EverTower', () => {
     write('m1', 1, 'How far are you?', 'chat1')
     feed(fx.sent('EverTower', 'Half done.', { ...news(2), id: 't1' }))
