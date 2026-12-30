@@ -73,10 +73,6 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     const dirs = foldersSeen(dir)
     return { files: (dirs ?? [dir]).flatMap(read), problem: dirs ? null : `There are too many folders in ${dir}, so EverTower can’t tell what is in there.` }
   }
-  const inProject = (dir: string): AgentFile[] => {
-    const { files, problem } = seenFrom(dir)
-    return withProblem(withClashes(files, files), problem)
-  }
   const readFolder = (source: 'included' | 'own'): { files: AgentFile[]; /** Why something could be hidden in there. */ problem: string | null } => {
     const folder = folders?.[source]
     if (!folder || !existsSync(folder.dir)) return { files: [], problem: null }
@@ -98,12 +94,21 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     const files = [...own.files, ...theirs, ...included.files].flatMap((f) => withClashes([f], f.unlinked ? all.filter((x) => !isEarlier(x)) : all))
     return withProblem(files, own.problem ?? included.problem ?? seen.problem)
   }
-  /** In a project, its own file always comes first. */
-  const filesIn = (projects: string[]): AgentFile[] => {
-    const files = [...[...new Set(projects)].filter((dir) => dir !== personal).flatMap(inProject), ...shared()]
-    return files.filter((f, i) => files.findIndex((x) => isSameName(x.name, f.name)) === i)
+  const firstOfEach = (files: AgentFile[]): AgentFile[] => files.filter((f, i) => files.findIndex((x) => isSameName(x.name, f.name)) === i)
+  /** In a project, its own file always comes first, as long as it is certain that both have the same name. */
+  const filesFor = (path: string): AgentFile[] => {
+    const projects = new Set([agentsIn(path), agentsIn(repoForPath(store.config(), path)?.path ?? path)])
+    const levels = [...[...projects].filter((dir) => dir !== personal).map(seenFrom), { files: shared(), problem: null }]
+    // What can't be seen in the project could come before everything else.
+    const problem = levels.find((l) => l.problem)?.problem ?? null
+    const files = withProblem(levels.flatMap((l) => withClashes(l.files, l.files)), problem)
+    return firstOfEach(files.map((f) => {
+      const other = f.unclear ? undefined : files.find((x) => x.name !== f.name && isSameName(x.name, f.name))
+      return other ? { ...f, unclear: `the name differs from the one in ${other.path} only in upper and lower case. Rename one of them.` } : f
+    }))
   }
-  const filesFor = (path: string): AgentFile[] => filesIn([agentsIn(path), agentsIn(repoForPath(store.config(), path)?.path ?? path)])
+  /** Of several projects at once, only to say where the roles are. */
+  const filesOfAll = (projects: string[]): AgentFile[] => firstOfEach([...[...new Set(projects)].filter((dir) => dir !== personal).map(seenFrom).flatMap((l) => withProblem(withClashes(l.files, l.files), l.problem)), ...shared()])
   const pathOf = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.path ?? ''
   const repoLiaison = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.liaisonAgent
   const agentOf = (person: Member) => person.agent ?? (person.role === 'liaison' ? repoLiaison(person) : undefined) ?? null
@@ -276,7 +281,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     withFiles(roles: Role[]): Role[] {
       const { repos } = store.config()
       // The auditors come with EverTower, also when its folder isn't one of the projects.
-      const files = filesIn([...repos.map((r) => agentsIn(r.path)), agentsIn(towerDir)])
+      const files = filesOfAll([...repos.map((r) => agentsIn(r.path)), agentsIn(towerDir)])
       const names = (role: string) => (isSameRole(role, 'liaison') ? [...repos.flatMap((r) => r.liaisonAgent ?? `${r.name}-liaison`), 'liaison'] : [agentNameOf(role)]).concat(includedNameOf(role))
       const withFile = (r: Role): Role => {
         // In this order: what a project or the user has comes before what is included.
