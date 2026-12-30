@@ -149,6 +149,23 @@ describe('own roles', () => {
     chmodSync(sub, 0o700)
     expect(folderProblem('roles', own())).toBeNull()
   })
+  it('can’t hide behind a role of the same name', () => {
+    link()
+    for (const name of ['researcher', 'x']) writeFileSync(join(agents(), `${name}.md`), file(name))
+    const why = (name: string, agent: string) => inUse().check(name, session(agent))?.ways[0]!.steps[0]!.text ?? null
+    expect([why('researcher', 'researcher'), why('writer', 'tower-writer')]).toEqual([null, null])
+    writeFileSync(join(own(), 'odd.md'), file('tower-writer'))
+    expect(why('writer', 'tower-writer')).toMatch(/another role with this name/)
+    rmSync(join(own(), 'odd.md'))
+    // Nothing of the user's own is visible here, only that something can't be checked.
+    symlinkSync(root, join(own(), 'elsewhere'))
+    expect([why('researcher', 'researcher'), why('writer', 'tower-writer')]).toEqual([expect.stringMatching(/is a link/), expect.stringMatching(/is a link/)])
+    // A project's own file comes first in Claude Code, so nothing can take its place.
+    mkdirSync(join(root, 'project/.claude/agents'), { recursive: true })
+    writeFileSync(join(root, 'project/.claude/agents/researcher.md'), file('researcher'))
+    const there = session('researcher')
+    expect(inUse().check('researcher', { ...there, agent: { ...there.agent, path: join(root, 'project') } })).toBeNull()
+  })
   it('are not looked for in a folder with far too much in it', () => {
     for (let i = 0; i < 1001; i++) mkdirSync(join(own(), `d${i}`))
     expect(folderProblem('roles', own())).toMatch(/too many folders/)

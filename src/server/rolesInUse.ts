@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { agentNameOf, includedNameOf, isAuditor, isSameRole } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
@@ -54,26 +54,32 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     known.set(key, files)
     return files
   }
-  const readFolder = (source: 'included' | 'own'): AgentFile[] => {
+  const sameName = (path: string) => `there is another role with this name in ${path}. Rename one of them.`
+  const readFolder = (source: 'included' | 'own'): { files: AgentFile[]; /** Why something could be hidden in there. */ problem: string | null } => {
     const folder = folders?.[source]
-    if (!folder) return []
+    if (!folder || !existsSync(folder.dir)) return { files: [], problem: null }
     const unlinked = !isLinked(folder)
-    const { folders: dirs, problem } = existsSync(folder.dir) ? roleTree(folder.dir) : { folders: [], problem: null }
+    const { folders: dirs, problem } = roleTree(folder.dir)
     const files = dirs.flatMap((dir) => read([dir]))
-    return files.map((f) => {
-      const other = files.find((x) => x !== f && x.name === f.name)
-      return { ...f, source, ...(unlinked && { unlinked: true as const }), ...(other && { unclear: `there is another role with this name in ${other.path}. Rename one of them.` }), ...(problem && { unclear: problem }) }
-    })
+    return {
+      problem: unlinked ? null : problem,
+      files: files.map((f) => {
+        const other = files.find((x) => x !== f && x.name === f.name)
+        const unclear = problem ?? (other && sameName(other.path))
+        return { ...f, source, ...(unlinked && { unlinked: true as const }), ...(unclear && { unclear }) }
+      }),
+    }
   }
-  /** The first of a name counts. Which of two files Claude Code would take from its personal folder and a linked one isn't certain. */
+  /** Claude Code sees the personal folder and both linked ones as one, and which of two files it takes isn't certain. A project's own file always comes first. */
   const withFolders = (near: AgentFile[]): AgentFile[] => {
-    const own = readFolder('own').map((f) => {
-      const other = near.find((x) => x.name === f.name && x.path.startsWith(personal))
-      return other ? { ...f, unclear: `there is another role with this name in ${other.path}. Rename one of them.` } : f
+    const isPersonal = (f: AgentFile) => dirname(f.path) === personal
+    const [own, included] = [readFolder('own'), readFolder('included')]
+    const shared = [...own.files, ...near.filter(isPersonal), ...included.files].map((f) => {
+      const other = own.files.find((x) => x.name === f.name && x.path !== f.path) ?? (f.source === 'own' ? [...near.filter(isPersonal), ...included.files].find((x) => x.name === f.name) : undefined)
+      const unclear = f.unclear ?? own.problem ?? (other && sameName(other.path))
+      return unclear ? { ...f, unclear } : f
     })
-    const twice = own.filter((f) => near.some((x) => x.name === f.name && x.path.startsWith(personal)))
-    const others = near.filter((f) => !twice.some((x) => x.name === f.name))
-    const files = [...others, ...own, ...readFolder('included')]
+    const files = [...near.filter((f) => !isPersonal(f)), ...shared]
     return files.filter((f, i) => files.findIndex((x) => x.name === f.name) === i)
   }
   const filesFor = (path: string): AgentFile[] => withFolders(read([...new Set([agentsIn(path), agentsIn(repoForPath(store.config(), path)?.path ?? path), personal])]))
@@ -240,7 +246,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     }),
     /** Files the user has put into the folder for own roles become roles by themselves, once. */
     adopt(): void {
-      for (const { name, description, unclear } of readFolder('own')) {
+      for (const { name, description, unclear } of readFolder('own').files) {
         if (unclear || name.length > 40 || store.roles().some((r) => agentNameOf(r.name) === name.toLowerCase())) continue
         store.offerOwnRole({ id: `own:${name.toLowerCase()}`, name: name.replaceAll('-', ' '), description: description.slice(0, 500) })
       }
