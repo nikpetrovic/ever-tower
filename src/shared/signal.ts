@@ -96,7 +96,7 @@ const JOINED = /^\s*(?:&|\band\b)\s*/i
 export type Greeted<T> = { to: T[] } | { unclear: string }
 
 /** Whom a message speaks to directly: “Hey Max”, “Hi Max, how is it going?” or “Max, how is it going?”. Names later in the text are only mentioned. */
-export function greetedAt<T extends { name: string }>(text: string, people: T[]): Greeted<T> | null {
+export function greetedAt<T extends { name: string }>(text: string, people: T[], /** Those in the conversation. A first name means them first. */ here: T[] = []): Greeted<T> | null {
   const greeting = GREETING.exec(text.trimStart())?.[0] ?? ''
   const start = text.trimStart().slice(greeting.length)
   if (greeting === '' && start.startsWith('@')) return null
@@ -104,7 +104,9 @@ export function greetedAt<T extends { name: string }>(text: string, people: T[])
     const words = rest.replace(/^@/, '')
     const starts = (name: string) => words.toLowerCase().startsWith(name.toLowerCase()) && /^(?:$|\s|[,:;.!?]+(?:\s|$))/.test(words.slice(name.length))
     const whole = people.filter((p) => starts(p.name)).toSorted((a, b) => b.name.length - a.name.length)[0]
-    const fitting = whole ? [whole] : people.filter((p) => starts(p.name.split(' ')[0]!))
+    const byFirstName = (list: T[]) => list.filter((p) => starts(p.name.split(' ')[0]!))
+    const near = byFirstName(here)
+    const fitting = whole ? [whole] : near.length > 0 ? near : byFirstName(people)
     if (fitting.length === 0) return null
     const name = words.slice(0, (whole ? whole.name : fitting[0]!.name.split(' ')[0]!).length)
     return { name, fitting, rest: words.slice(name.length) }
