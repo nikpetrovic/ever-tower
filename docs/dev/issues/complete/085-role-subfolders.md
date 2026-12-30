@@ -7,3 +7,5 @@ Claude Code also reads roles in subfolders and behind links, but EverTower only 
 EverTower now looks at the same files as Claude Code: every folder and file has to be safe from other accounts, roles in subfolders are listed, and two with the same name count for nobody until one is renamed. A folder with more than 300 folders in it is refused.
 
 **Afterwards (EVRTWR-086-FIX, same day):** a second review found that the check skipped what it couldn't open, and looked only at the end of a link. Now nothing is skipped: a link inside the folder, or anything EverTower can't open, is refused, and roles that are already in use then count for nobody until that is solved. The limit is 1000 folders.
+
+**EVRTWR-087-FIX, same day:** something that can't be checked in the own folder could also hide a role with the name of a personal or an included one. Those then count for nobody too. A project's own file always comes first in Claude Code, so it isn't affected.
