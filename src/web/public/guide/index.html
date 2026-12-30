@@ -98,7 +98,7 @@ npm install</code></pre>
           <li>
             <p>Run the setup once:</p>
             <pre><code>npm run setup</code></pre>
-            <p>It updates Copilot if it is older than 1.0.129, copies EverTower’s add-on into <code>~/.copilot/extensions/</code>, and switches on add-ons, which GitHub calls experimental. If Copilot is missing, it tells you how to install it.</p>
+            <p>It updates Copilot if it is older than 1.0.129, copies EverTower’s add-on into <code>~/.copilot/extensions/</code>, links the roles into <code>~/.copilot/agents</code>, and switches on add-ons, which GitHub calls experimental. If Copilot is missing, it tells you how to install it.</p>
           </li>
           <li>
             <p>Start Copilot in one of your projects:</p>
@@ -112,7 +112,7 @@ npm install</code></pre>
           </li>
         </ol>
         <ul class="notes">
-          <li>Agents in Copilot can only be workers.</li>
+          <li>To give an agent a role, type <code>/agent</code> in its console and choose one, such as <code>tower-reviewer</code>. Or start it with <code>copilot --agent tower-reviewer</code>. Under <b>Roles</b> you see which ones Copilot can have: a liaison isn’t possible there, and a researcher can open web pages but has no search engine.</li>
           <li>With a paid plan that allows images, <b>Create new photos</b> gives you new invented people, where you choose a photo for someone. It uses your AI credits. Your company may have switched images off; EverTower then keeps offering the included photos.</li>
           <li>Sessions that were already open need a restart.</li>
           <li>Permission questions are answered in Copilot itself. EverTower shows “Waiting for you”.</li>
@@ -269,6 +269,7 @@ git stash pop</code></pre>
         <h3>Remove</h3>
         <p>Stop EverTower and delete the <code>ever-tower</code> folder. This also deletes your messages and people in <code>data</code>. If you installed the add-ons, remove them too:</p>
         <pre><code>rm -r ~/.copilot/extensions/ever-tower
+rm ~/.copilot/agents/ever-tower ~/.copilot/agents/ever-tower-own
 rm ~/.pi/agent/extensions/ever-tower.ts</code></pre>
         <p>Your agents and their sessions aren’t affected.</p>
       </section>

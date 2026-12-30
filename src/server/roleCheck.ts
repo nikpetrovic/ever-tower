@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { agentNameOf, includedNameOf, isSameRole } from '../shared/roles.ts'
-import { resumeCommand } from '../shared/tools.ts'
+import { resumeCommand, TOOL_NAMES } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
 import type { Obstacle, Way } from '../shared/types.ts'
+import { placeOf } from './agentFiles.ts'
 import type { AgentFile } from './agentFiles.ts'
-import type { PiRole } from './piLink.ts'
+import type { ActiveRole, PiRole } from './piLink.ts'
 
 /** What is known about an open session, as far as it matters for a role. */
 export interface SessionFacts {
@@ -16,6 +17,8 @@ export interface SessionFacts {
   /** The agent it was started with. Null for none, undefined when that isn't known yet. */
   startedWith: string | null | undefined
   liaisonAgent?: string
+  /** Only for an open session in Copilot. Nothing active is null, and an older add-on doesn't tell. */
+  copilot?: { active: ActiveRole | null | undefined }
   pi?: { /** False for an older add-on. */ takesRoles: boolean; tools: string[]; role: { name: string; print: string } | null }
 }
 
@@ -57,8 +60,8 @@ function noInstructions(role: string, session: SessionFacts): Obstacle {
   }
 }
 
-const notLinked = (role: string, problem?: string): Obstacle => ({
-  reason: `The instructions of the role “${role}” are there, but agents in Claude Code can’t use them yet.`,
+const notLinked = (role: string, problem?: string, tool: Tool = 'claude'): Obstacle => ({
+  reason: `The instructions of the role “${role}” are there, but agents in ${TOOL_NAMES[tool]} can’t use them yet.`,
   ways: [{ title: 'Run the setup', steps: [...(problem ? [{ text: `First solve this: ${problem}` }] : []), { text: 'Run this in a terminal. It only adds what is missing. This window then continues by itself.', command: inFolder(TOWER, 'npm run setup') }] }],
 })
 
@@ -120,14 +123,50 @@ function checkPi(role: string, session: SessionFacts, files: AgentFile[]): Obsta
   }
 }
 
-/** Its add-on could stop, and Copilot would go on without the role's limits. So there are no roles with limits there. */
+/** Copilot knows these by the names Claude Code uses, and ignores all others. */
+const COPILOT_TOOLS = ['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'WebSearch', 'WebFetch']
+/** Why Copilot can't keep to the limits of a role, or can't do its work. */
+export function problemInCopilot({ tools, denied }: AgentFile): string | null {
+  if (denied.length > 0) return 'The role forbids some tools with “disallowedTools”, and Copilot doesn’t keep to that. Name the allowed ones with “tools” instead.'
+  const missing = (tools ?? []).filter((t) => !COPILOT_TOOLS.includes(t))
+  if (missing.length > 0) return `Copilot doesn’t have what the role needs: ${list.format(missing)}.`
+  // There, one tool does both.
+  if (tools && tools.includes('Edit') !== tools.includes('Write')) return 'Copilot can’t tell changing a file from creating one, so the role needs both “Edit” and “Write”, or neither.'
+  return null
+}
+const isSameTools = (a: string[] | null, b: string[] | null) => (a && b ? a.length === b.length && a.every((t) => b.includes(t)) : a === b)
+
+/** Copilot itself says which role is active, from which file and with which tools. Only that counts. */
 function checkCopilot(role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null {
-  if (isWorker(role)) return null
+  const { path, sessionId, copilot } = session
+  const active = copilot?.active
+  const inSession = (name: string): Way => ({ title: 'Change it in the session', steps: [{ text: `Type /agent in its console and choose “${name}”. This window then continues by itself.` }] })
+  if (isWorker(role)) {
+    return active ? { reason: `The role “${active.name}” is active in this session, so it isn’t a standard worker.`, ways: [inSession('Default'), fresh(path, 'copilot')] } : null
+  }
   const file = fileFor(role, session, files)
   if (!file) return noInstructions(role, session)
+  if (file.unclear) return unclearLimits(role, file)
+  const problem = problemInCopilot(file)
+  if (problem) return { reason: `An agent in GitHub Copilot can’t be a ${role}. ${problem}`, ways: [{ title: 'Use Claude Code for it', steps: [{ text: 'Run this in a terminal. It then appears as a new agent.', command: inFolder(path, `claude --agent ${agentArgument(file.name)}`) }] }] }
+  if (file.notInCopilot === 'setup') return notLinked(role, file.copilotSetupProblem, 'copilot')
+  if (file.notInCopilot) return { reason: `Copilot doesn’t find the instructions of the role “${role}”: they are in a folder that only Claude Code reads.`, ways: [{ title: 'Move them', steps: [{ text: `Move ${file.path} into the folder for your own roles. Roles in the menu says at the bottom where that is.` }, { text: 'Run this in a terminal.', command: inFolder(TOWER, 'npm run setup') }] }] }
+  if (copilot && active === undefined) {
+    return { reason: 'The EverTower add-on in this Copilot session is too old to tell which role is active.', ways: [{ title: 'Update the add-on', steps: [{ text: 'Run this in a terminal.', command: inFolder(TOWER, 'npm run setup') }, { text: 'Type /exit in the console of the session, then open it again.', ...(SESSION_ID.test(sessionId) && { command: inFolder(path, resumeCommand('copilot', sessionId)) }) }] }] }
+  }
+  const isThisFile = active?.path != null && placeOf(active.path) === placeOf(file.path)
+  if (active && isThisFile && isSameTools(active.tools, file.tools)) return null
+  if (active && !isThisFile && isSameName(active.name, file.name)) {
+    return { reason: `Copilot uses another file for “${file.name}”: ${active.path ?? 'it doesn’t say which'}.`, ways: [{ title: 'Rename one of them', steps: [{ text: `Give it another file name and another “name:”. EverTower expects ${file.path}` }, { text: `Then type /agent in the console and choose “${file.name}”.` }] }] }
+  }
   return {
-    reason: `In GitHub Copilot, agents can only be workers. EverTower couldn’t guarantee what a ${role} may do there.`,
-    ways: [{ title: `Use Claude Code for a ${role}`, steps: [{ text: 'Run this in a terminal. It then appears as a new agent.', command: inFolder(session.path, `claude --agent ${agentArgument(file.name)}`) }] }],
+    reason: active && isThisFile ? `The tools in the file of the role “${role}” have changed since this session got it.`
+      : active ? `The role “${active.name}” is active in this session, not ${role}.` : `This session doesn’t have the role “${role}”.`,
+    ways: [
+      ...(copilot ? [inSession(file.name)] : []),
+      ...(SESSION_ID.test(sessionId) ? [{ title: 'Restart it, and keep its history', steps: [...(copilot ? [{ text: 'Type /exit in its console.' }] : []), { text: 'Run this in a terminal. This window then continues by itself.', command: inFolder(path, `${resumeCommand('copilot', sessionId)} --agent ${agentArgument(file.name)}`) }] }] : []),
+      fresh(path, `copilot --agent ${agentArgument(file.name)}`),
+    ],
   }
 }
 
@@ -148,7 +187,7 @@ export function piRoleFor(role: string, session: SessionFacts, files: AgentFile[
 
 /** Starts a new session. In pi, EverTower gives the role afterwards. */
 export const freshCommand = (tool: Tool, path: string, agent?: string, /** Another folder it may read. */ addDir?: string): string =>
-  inFolder(path, tool !== 'claude' ? tool : ['claude', ...(addDir ? ['--add-dir', quote(addDir)] : []), ...(agent ? ['--agent', agentArgument(agent)] : [])].join(' '))
+  inFolder(path, tool === 'pi' ? tool : tool === 'copilot' ? [tool, ...(agent ? ['--agent', agentArgument(agent)] : [])].join(' ') : ['claude', ...(addDir ? ['--add-dir', quote(addDir)] : []), ...(agent ? ['--agent', agentArgument(agent)] : [])].join(' '))
 
 /** Continues a session with everything it remembers. */
 export const restartCommand = (tool: Tool, sessionId: string, path: string): string | null =>

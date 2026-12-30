@@ -39,7 +39,7 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 
 export function createCollector({ config, store, towerDir, listAgents, listPi = async () => [], listCopilot = async () => [], setPiRole = async () => false }: Deps) {
   const joiner = createJoiner(store)
-  const roles = createRolesInUse({ store, claudeDir: config.claudeDir, ...(config.rolesDir && { folders: roleFolders(config.claudeDir, config.rolesDir) }), ...(towerDir && { towerDir }) })
+  const roles = createRolesInUse({ store, claudeDir: config.claudeDir, ...(config.rolesDir && { folders: roleFolders(config.claudeDir, config.rolesDir) }), ...(config.copilot && { copilot: { dir: config.copilot.dir, ...(config.rolesDir && { folders: roleFolders(config.copilot.dir, config.rolesDir) }) } }), ...(towerDir && { towerDir }) })
   const hasHistory = createHistory(config)
   const listeners = new Set<(e: TowerEvent) => void>()
   const projectsDir = join(config.claudeDir, 'projects')
@@ -212,7 +212,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   const openPi = (s: PiSession): OpenSession => ({ agent: inAddOn('pi')(s), startedWith: null, pi: s })
   /** Its name can be the user's first message. Until they say whose session it is, nothing of it is shown. */
   const inCopilot = (s: AddOnSession): RunningAgent => inAddOn('copilot')(addOnPersonFor('copilot', s) === null ? { ...s, name: null } : s)
-  const openCopilot = (s: AddOnSession): OpenSession => ({ agent: inCopilot(s), startedWith: null })
+  const openCopilot = (s: AddOnSession): OpenSession => ({ agent: inCopilot(s), startedWith: s.active?.name ?? null, copilot: { active: s.active } })
   const openClaude = (s: AgentSession): OpenSession => ({ agent: inClaude(s), startedWith: startedWith(inClaude(s)) })
   const openSession = (sessionId: string): OpenSession | null => {
     const pi = open.inPi.find((s) => s.sessionId === sessionId)
@@ -261,11 +261,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     // In pi, EverTower gives the role again when the session opens.
     if (tool === 'pi') return [{ tool, restart: plain }]
     const agent: RunningAgent = { sessionId: last.sessionId, name: p.name, project: basename(last.path), path: last.path, status: 'offline', ...(tool !== 'claude' && { tool }) }
-    if (tool === 'copilot') {
-      const reason = roles.check(p.role, { agent, startedWith: null })?.reason
-      return [reason ? { tool, problem: reason } : { tool, restart: plain }]
-    }
-    const problem = roles.problemOf(p, { agent, startedWith: startedWith(agent) }, last)
+    const problem = tool === 'copilot' ? roles.check(p.role, { agent, startedWith: null }) : roles.problemOf(p, { agent, startedWith: startedWith(agent) }, last)
     if (!problem) return [{ tool, restart: plain }]
     const withRole = problem.ways.flatMap((w) => w.steps).find((s) => s.command?.includes(` --resume ${last.sessionId} `))?.command
     return [withRole ? { tool, restart: withRole } : { tool, problem: problem.reason }]

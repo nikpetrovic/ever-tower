@@ -1,8 +1,8 @@
 /**
  * EverTower add-on for GitHub Copilot.
  *
- * Lets EverTower on this machine see the status of an open Copilot session and
- * pass on messages that the user wrote in EverTower. It never answers a
+ * Lets EverTower on this machine see the status and the role of an open Copilot
+ * session, and pass on messages that the user wrote in EverTower. It never answers a
  * permission request and changes nothing about what Copilot may do.
  * It listens on a socket file in a folder only the user can open. Nothing goes
  * over the network.
@@ -31,9 +31,19 @@ session.on('user_input.completed', ({ data }) => { questions.delete(data.request
 // Whatever was open is over by then, also when it was cancelled.
 session.on('session.idle', () => { questions.clear() })
 
+/** The role that is active now, with the file it comes from. Null for the standard agent, undefined when Copilot doesn't tell. */
+async function activeAgent() {
+  try {
+    const { agent } = await session.rpc.agent.getCurrent()
+    return agent && { name: agent.name, path: agent.path ?? null, tools: agent.tools ?? null }
+  } catch {
+    return undefined
+  }
+}
+
 async function status() {
   const { metadata, name, permissions } = session.rpc
-  const [activity, snapshot, title, pending] = await Promise.all([metadata.activity(), metadata.snapshot(), name.get(), permissions.pendingRequests()])
+  const [activity, snapshot, title, pending, agent] = await Promise.all([metadata.activity(), metadata.snapshot(), name.get(), permissions.pendingRequests(), activeAgent()])
   return {
     ok: true,
     cwd: snapshot.workingDirectory,
@@ -41,6 +51,7 @@ async function status() {
     name: title.name ?? null,
     busy: activity.hasActiveWork,
     waiting: questions.size > 0 || pending.items.length > 0,
+    agent,
   }
 }
 

@@ -124,10 +124,10 @@ const place = (tool: Tool, state: Place['state']): Place => ({ tool, dir: `/me/.
 const foot = (name: string) => dialog().getByRole('button', { name }).textContent
 const tools = () => within(details().getByRole('heading', { name: 'Agents on this computer' }).parentElement!).getAllByRole('listitem').map((l) => l.textContent)
 it('counts a role as ready with any tool that can have it, and doesn’t ask for a setup that wouldn’t help', async () => {
-  show({ roles: [included], places: [place('claude', 'noProgram'), place('pi', 'ready'), place('copilot', 'ready')] })
+  show({ roles: [{ ...included, copilot: { state: 'no', note: 'It lacks SendMessage.' } }], places: [place('claude', 'noProgram'), place('pi', 'ready'), place('copilot', 'ready')] })
   await click('Roles')
   expect(foot('writer')).toContain('Ready')
-  expect(tools()).toEqual(['pi: ready', 'GitHub Copilot: agents there can only be workers for now'])
+  expect(tools()).toEqual(['pi: ready', 'GitHub Copilot: not possibleIt lacks SendMessage.'])
   expect(details().queryByText(/Claude Code|npm run setup/)).toBeNull()
 })
 it('says for every tool what is missing, and what is in the way of the setup', async () => {
@@ -138,7 +138,18 @@ it('says for every tool what is missing, and what is in the way of the setup', a
   expect(details().getByText(/There is no folder \/me\/\.claude/)).toBeTruthy()
   expect(details().getAllByText('npm run setup')).toHaveLength(1)
 })
-it('doesn’t call a role ready where only Copilot is, or nothing', async () => {
+it('counts a role as ready in Copilot, once the links and the add-on are there', async () => {
+  const only = (state: 'ready' | 'setup', addOn: Place['state']) => { cleanup(); show({ roles: [{ ...included, copilot: { state } }], places: [place('claude', 'missing'), place('copilot', addOn)] }) }
+  only('ready', 'ready')
+  await click('Roles')
+  expect(foot('writer')).toContain('Ready')
+  for (const [state, addOn] of [['setup', 'ready'], ['ready', 'oldAddOn']] as const) {
+    only(state, addOn)
+    await click('Roles')
+    expect(foot('writer')).toContain('Needs setup')
+  }
+})
+it('doesn’t call a role ready where no tool can have it', async () => {
   show({ roles: [included], places: [place('claude', 'missing'), place('copilot', 'ready')] })
   await click('Roles')
   expect(foot('writer')).toContain('No agent for it here')

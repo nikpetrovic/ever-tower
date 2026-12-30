@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { isAlias, isMap, isNode, isScalar, LineCounter, parseDocument } from 'yaml'
 
@@ -19,6 +19,18 @@ export interface AgentFile {
   /** Why the setup couldn't change that now. */
   setupProblem?: string
   source?: 'included' | 'own'
+  /** Copilot doesn't find it: before the setup, or because it is only for Claude Code. */
+  notInCopilot?: 'setup' | 'elsewhere'
+  copilotSetupProblem?: string
+}
+
+/** Where a file really is, so that one found in two ways counts once. */
+export const placeOf = (path: string): string => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
 }
 
 const unquote = (text: string) => text.trim().replace(/^(["'])(.*)\1$/, '$2')

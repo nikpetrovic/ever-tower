@@ -7,6 +7,7 @@ import { loadSettings } from '../src/server/config.ts'
 import { addOnOf, folderProblem } from '../src/server/places.ts'
 import { linkFolder, overlapsClaude, roleFolders } from '../src/server/roleFolders.ts'
 import type { RoleFolder } from '../src/server/roleFolders.ts'
+import { TOOL_NAMES } from '../src/shared/tools.ts'
 
 const { claudeDir, rolesDir: chosen, pi, copilot } = loadSettings()
 if (chosen) mkdirSync(chosen, { recursive: true, mode: 0o700 })
@@ -28,19 +29,21 @@ function link(title: string, folder: RoleFolder, isOwn: boolean): void {
   }
 }
 
+/** Both tools read the same files, each through links of its own. */
+function linkRoles(tool: 'claude' | 'copilot', dir: string): void {
+  if (!rolesDir) return
+  const { included, own } = roleFolders(dir, rolesDir)
+  link('Roles that come with EverTower', included, false)
+  if (overlapsClaude(rolesDir, dir)) return console.log(`- Your own roles: nothing to do. ${TOOL_NAMES[tool]} finds ${rolesDir} by itself.`)
+  const problem = folderProblem('roles', rolesDir)
+  if (problem) console.log(`- Your own roles: not added. ${problem}`)
+  else link('Your own roles', own, true)
+}
+
 console.log('Claude Code:')
 const claudeProblem = folderProblem('claude', claudeDir)
 if (claudeProblem) console.log(`- not set up. ${claudeProblem}\n  You only need this for agents in Claude Code. ${ELSEWHERE}`)
-else if (rolesDir) {
-  const { included, own } = roleFolders(claudeDir, rolesDir)
-  link('Roles that come with EverTower', included, false)
-  if (overlapsClaude(rolesDir, claudeDir)) console.log(`- Your own roles: nothing to do. Claude Code finds ${rolesDir} by itself.`)
-  else {
-    const problem = folderProblem('roles', rolesDir)
-    if (problem) console.log(`- Your own roles: not added. ${problem}`)
-    else link('Your own roles', own, true)
-  }
-}
+else linkRoles('claude', claudeDir)
 
 console.log('\npi:')
 const piProblem = pi ? folderProblem('pi', pi.dir) : 'It is not in the settings.'
@@ -56,9 +59,16 @@ if (pi && !piProblem) {
 } else console.log(`- not set up. ${piProblem}\n  ${ELSEWHERE}`)
 
 console.log('\nGitHub Copilot:')
-if (!copilot || !isInstalled('copilot')) console.log('- not set up. The program "copilot" was not found. EverTower can’t connect Copilot inside VS Code, only this program in a terminal: brew install --cask copilot-cli')
+const hasCopilot = copilot !== undefined && isInstalled('copilot')
+if (!hasCopilot) console.log('- not set up. The program "copilot" was not found. EverTower can’t connect Copilot inside VS Code, only this program in a terminal: brew install --cask copilot-cli')
 else if (isSame(addOnOf('copilot', copilot.dir))) console.log('- Add-on: already up to date, nothing changed. If its sessions don’t appear, run: npm run setup:copilot')
 else {
   const { status } = spawnSync(process.execPath, [join(import.meta.dirname, 'setup-copilot.ts')], { stdio: 'inherit', env: { ...process.env, COPILOT_HOME: copilot.dir } })
   if (status !== 0) process.exitCode = 1
+}
+if (hasCopilot) {
+  // The folder is there once Copilot has been used.
+  const problem = folderProblem('copilot', copilot.dir)
+  if (problem) console.log(`- Roles: not added. ${problem}\n  Start Copilot once, then run this again.`)
+  else linkRoles('copilot', copilot.dir)
 }

@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
 import { agentNameOf, includedNameOf, isAuditor, isSameRole } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
@@ -6,19 +6,19 @@ import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
 import { isManIn } from '../shared/portraits.ts'
 import type { Lost, NewRole, Obstacle, Person, Returning, Role, RoleFile, RoleUpdate, RunningAgent, SessionChoices } from '../shared/types.ts'
-import { printOf, readAgentFiles } from './agentFiles.ts'
+import { placeOf, printOf, readAgentFiles } from './agentFiles.ts'
 import type { AgentFile } from './agentFiles.ts'
 import { repoForPath } from './config.ts'
 import type { Member } from './config.ts'
-import type { PiRole, PiSession } from './piLink.ts'
-import { checkRole, fileFor, freshCommand, isSameName, piRoleFor, restartCommand } from './roleCheck.ts'
+import type { ActiveRole, PiRole, PiSession } from './piLink.ts'
+import { checkRole, fileFor, freshCommand, isSameName, piRoleFor, problemInCopilot, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
 import { folderProblem } from './places.ts'
 import { foldersSeen, isLinked, roleTree, takenBy } from './roleFolders.ts'
 import type { RoleFolder, RoleFolders } from './roleFolders.ts'
 import type { Store } from './store.ts'
 
-interface Deps { store: Store; claudeDir: string; /** Where the auditors run. */ towerDir?: string; /** Roles outside of Claude Code's own folders. */ folders?: RoleFolders }
+interface Deps { store: Store; claudeDir: string; /** Where the auditors run. */ towerDir?: string; /** Roles outside of Claude Code's own folders. */ folders?: RoleFolders; /** The same roles, where Copilot finds them. */ copilot?: { dir: string; folders?: RoleFolders } }
 /** What is needed to start someone new. */
 export interface NewStart extends NewRole { agent: string | null; readingTools: string[]; /** Where the session runs. */ folder: string; /** Another folder it may read. */ addDir?: string }
 
@@ -26,7 +26,7 @@ const TOWER = resolve(import.meta.dirname, '../..')
 const noTower = (role: string, project: string): Obstacle => ({ reason: 'Auditors run in EverTower’s own folder, which isn’t one of the projects here.', ways: [{ title: 'Start one in a terminal', steps: [{ text: 'Run this in EverTower’s folder.', command: `npm run audit ${agentNameOf(role).replace(/-auditor$/, '')} ${basename(project)}` }] }] })
 /** Where someone would go on. */
 export interface LastPlace { sessionId: string; path: string }
-export interface OpenSession { agent: RunningAgent; startedWith: string | null | undefined; pi?: PiSession }
+export interface OpenSession { agent: RunningAgent; startedWith: string | null | undefined; pi?: PiSession; /** An open session in Copilot. */ copilot?: { active: ActiveRole | null | undefined } }
 
 const PENDING: Obstacle = { reason: 'The role isn’t applied in this session yet. EverTower tries again every few seconds.', ways: [{ title: 'If this stays', steps: [{ text: 'Type /reload in the pi session.' }] }] }
 
@@ -42,17 +42,8 @@ const readingToolsOf = (file: AgentFile | null) => READING_TOOLS.filter((t) => !
 
 const roleFile = (file: AgentFile): RoleFile => ({ path: file.path, tools: file.tools, instructions: file.instructions, print: printOf(file) })
 
-/** Where it really is, so that one file found in two ways counts once. */
-const placeOf = (path: string): string => {
-  try {
-    return realpathSync(path)
-  } catch {
-    return path
-  }
-}
-
 /** Answers whether people really have the roles EverTower shows. */
-export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }: Deps) {
+export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, copilot }: Deps) {
   const agentsIn = (path: string) => join(path, '.claude/agents')
   const personal = join(claudeDir, 'agents')
   /** What was read since the last `forget`, so that one look at everyone reads each folder once. */
@@ -75,8 +66,8 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     return { files: (dirs ?? [dir]).flatMap(read), problem: dirs ? null : `There are too many folders in ${dir}, so EverTower can’t tell what is in there.` }
   }
   /** What `npm run setup` would say instead of adding the link. */
-  const setupProblemOf = (folder: RoleFolder, isOwn: boolean): string | null => {
-    const problem = folderProblem('claude', claudeDir) ?? (isOwn ? folderProblem('roles', folder.dir) : null)
+  const setupProblemOf = (folder: RoleFolder, isOwn: boolean, tool: 'claude' | 'copilot' = 'claude', toolDir = claudeDir): string | null => {
+    const problem = folderProblem(tool, toolDir) ?? (isOwn ? folderProblem('roles', folder.dir) : null)
     const by = takenBy(folder, isOwn)
     return problem ?? (by === null ? null : by === folder.link ? `${by} is already something else.` : `${folder.link} leads to another EverTower: ${by}. If you don’t need that, remove this link.`)
   }
@@ -89,6 +80,14 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     const files = dirs.flatMap(read).map((f) => ({ ...f, source, ...(!isFound && { unlinked: true as const }), ...(setupProblem && { setupProblem }) }))
     return { files: withProblem(files, problem), problem: isFound ? problem : null }
   }
+  /** Copilot has links of its own, and doesn't read Claude Code's personal folder. */
+  const inCopilot = (f: AgentFile): AgentFile => {
+    if (!f.source) return { ...f, notInCopilot: 'elsewhere' }
+    const folder = copilot?.folders?.[f.source]
+    if (!folder || isLinked(folder)) return f
+    const problem = setupProblemOf(folder, f.source === 'own', 'copilot', copilot!.dir)
+    return { ...f, notInCopilot: 'setup', ...(problem && { copilotSetupProblem: problem }) }
+  }
   /** Claude Code sees the personal folder and all that is linked there as one. */
   const shared = (): AgentFile[] => {
     const [own, included, seen] = [readFolder('own'), readFolder('included'), seenFrom(personal)]
@@ -100,7 +99,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     const theirs = seen.files.filter((f) => !isOurs(f) && !isEarlier(f))
     const all = [...ours, ...seen.files]
     const files = [...own.files, ...theirs, ...included.files].flatMap((f) => withClashes([f], f.unlinked ? all.filter((x) => !isEarlier(x)) : all))
-    return withProblem(files, own.problem ?? included.problem ?? seen.problem)
+    return withProblem(files, own.problem ?? included.problem ?? seen.problem).map(inCopilot)
   }
   const firstOfEach = (files: AgentFile[]): AgentFile[] => files.filter((f, i) => files.findIndex((x) => isSameName(x.name, f.name)) === i)
   /** In a project, its own file always comes first, as long as it is certain that both have the same name. */
@@ -117,6 +116,12 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
   }
   /** Of several projects at once, only to say where the roles are. */
   const filesOfAll = (projects: string[]): AgentFile[] => firstOfEach([...[...new Set(projects)].filter((dir) => dir !== personal).map(seenFrom).flatMap((l) => withProblem(withClashes(l.files, l.files), l.problem)), ...shared()])
+  const copilotStateOf = (file: AgentFile): NonNullable<Role['copilot']> => {
+    const problem = problemInCopilot(file) ?? (file.notInCopilot === 'elsewhere' ? 'Its file is in a folder that only Claude Code reads. Move it into the folder for your own roles.' : null)
+    if (problem) return { state: 'no', note: problem }
+    if (file.notInCopilot) return { state: 'setup', ...(file.copilotSetupProblem && { note: `The setup can’t do it yet: ${file.copilotSetupProblem}` }) }
+    return { state: 'ready', ...(file.tools?.includes('WebSearch') && { note: 'It can open web pages there, but has no search engine.' }) }
+  }
   const pathOf = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.path ?? ''
   const repoLiaison = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.liaisonAgent
   const agentOf = (person: Member) => person.agent ?? (person.role === 'liaison' ? repoLiaison(person) : undefined) ?? null
@@ -125,9 +130,9 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     const path = last?.path ?? store.config().repos.find((r) => r.name === person.worksFrom)?.path ?? pathOf(person)
     return { startedWith: agentOf(person), agent: { sessionId: last?.sessionId ?? '?', name: person.name, project: basename(path), path, status: 'offline' } }
   }
-  const factsOf = ({ agent, startedWith, pi }: OpenSession): SessionFacts => {
+  const factsOf = ({ agent, startedWith, pi, copilot: inUse }: OpenSession): SessionFacts => {
     const repo = repoForPath(store.config(), agent.path)
-    return { tool: agent.tool ?? 'claude', sessionId: agent.sessionId, path: agent.path, project: repo?.name ?? agent.project, startedWith, ...(repo?.liaisonAgent && { liaisonAgent: repo.liaisonAgent }), ...(pi && { pi }) }
+    return { tool: agent.tool ?? 'claude', sessionId: agent.sessionId, path: agent.path, project: repo?.name ?? agent.project, startedWith, ...(repo?.liaisonAgent && { liaisonAgent: repo.liaisonAgent }), ...(pi && { pi }), ...(inUse && { copilot: inUse }) }
   }
   // A worker needs no file, and most people are workers.
   const filesOf = (role: string, session: OpenSession) => (isSameRole(role, 'worker') ? [] : filesFor(session.agent.path))
@@ -156,7 +161,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     return !files || checkRole(roleOf(person), factsOf(session), files) ? undefined : piRoleFor(roleOf(person), factsOf(session), files)
   }
 
-  /** They work in another tool now, but an old Copilot session is open again. There it can only be a worker. */
+  /** They work in another tool now, but an old Copilot session is open again, maybe without their role. */
   const hasLeftOpen = (person: Member, { agent }: OpenSession) => agent.tool === 'copilot' && person.tool !== 'copilot'
 
   return {
@@ -213,7 +218,8 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     problemOfChange(person: Member, role: string, open: OpenSession[], last: LastPlace | null, restart: string | undefined): Obstacle | null {
       if (person.tool === 'copilot') {
         const { agent } = asIfOpen(person, last)
-        return check(role, { startedWith: null, agent: { ...agent, tool: 'copilot' } })
+        const own = open.filter((s) => s.agent.tool === 'copilot')
+        return (own.length > 0 ? own : [{ startedWith: null, agent: { ...agent, tool: 'copilot' as const } }]).map((s) => check(role, s)).find((p) => p !== null) ?? null
       }
       const left = open.find((s) => hasLeftOpen(person, s) && check(role, s))
       if (left) return stillOpen(person, left)
@@ -233,7 +239,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
       const facts = factsOf(session)
       const listed: Pick<Role, 'name' | 'description'>[] = store.roles()
       // An agent with instructions of its own has a role, also when it isn't in the list yet.
-      const isNew = startedWith && !listed.some((r) => checkRole(r.name, facts, files) === null)
+      const isNew = startedWith && !agent.tool && !listed.some((r) => checkRole(r.name, facts, files) === null)
       const all = isNew ? [{ name: startedWith, description: files.find((f) => f.name === startedWith)?.description ?? '' }, ...listed] : listed
       const own = all.find((r) => checkRole(r.name, facts, files) === null)?.name
       const taken: Obstacle | null = canBeNew || !owner ? null : agent.tool
@@ -245,7 +251,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
       return {
         agent, owner: owner?.name ?? null,
         roles: all.map(({ name, description }) => {
-          const file = agent.tool === 'copilot' ? null : currentFile(name, session)
+          const file = currentFile(name, session)
           return { name, description, obstacle: checkRole(name, facts, files) ?? taken, ...(file && { file: roleFile(file) }) }
         }),
         successors: lost.map((p): Lost => {
@@ -294,7 +300,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
       const withFile = (r: Role): Role => {
         // In this order: what a project or the user has comes before what is included.
         const file = names(r.name).flatMap((n) => files.find((f) => f.name.toLowerCase() === n.toLowerCase()) ?? [])[0]
-        return { ...r, file: file?.path ?? null, ...(file?.unlinked && { needsSetup: true }), ...(file?.setupProblem && { setupProblem: file.setupProblem }), ...(file?.source && { source: file.source }) }
+        return { ...r, file: file?.path ?? null, ...(file?.unlinked && { needsSetup: true }), ...(file?.setupProblem && { setupProblem: file.setupProblem }), ...(file?.source && { source: file.source }), ...(file && copilot && { copilot: copilotStateOf(file) }) }
       }
       return roles.map((r) => (isSameRole(r.name, 'worker') ? r : withFile(r)))
     },

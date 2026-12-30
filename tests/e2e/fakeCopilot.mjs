@@ -21,6 +21,7 @@ globalThis.copilot = {
   rpc: {
     metadata: { activity: async () => ({ hasActiveWork: isWorking }), snapshot: async () => ({ workingDirectory: cwd }) },
     name: { get: async () => ({ name }) },
+    agent: { getCurrent: async () => ({ agent: null }) },
     permissions: { pendingRequests: async () => ({ items: [] }) },
   },
 }
