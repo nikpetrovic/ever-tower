@@ -3,7 +3,7 @@ import { connect, createServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { createCollector } from './collector.ts'
-import { loadConfig } from './config.ts'
+import { DEFAULTS, loadConfig } from './config.ts'
 import { createEmployer } from './employ.ts'
 import { createCourier, runClaude } from './courier.ts'
 import { buildServer } from './http.ts'
@@ -40,7 +40,8 @@ async function checkPort(port: number): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const config = loadConfig(resolve(process.argv[2] ?? join(import.meta.dirname, '../../ever-tower.config.json')))
+  const file = process.argv[2]
+  const config = file ? loadConfig(resolve(file)) : loadConfig(join(import.meta.dirname, '../../ever-tower.config.json'), DEFAULTS)
   await checkPort(config.port)
   const store = openStore(join(config.dataDir, 'tower.db'), config)
   const pi = config.pi && createPiLink(config.pi.linkDir)
@@ -73,7 +74,7 @@ async function main(): Promise<void> {
 
 main().catch((error: NodeJS.ErrnoException) => {
   const message = error.code === 'EADDRINUSE'
-    ? `Port ${(error as { port?: number }).port} is already in use. Is ever-tower already running? Otherwise change "port" in ever-tower.config.json.`
+    ? `Port ${(error as { port?: number }).port} is already in use. Is ever-tower already running? Otherwise put another one into ever-tower.config.json, such as { "port": 4400 }.`
     : `ever-tower could not start: ${error.message}`
   console.error(message)
   process.exit(1)

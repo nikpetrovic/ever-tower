@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createCollector } from '../../src/server/collector.ts'
-import { loadConfig } from '../../src/server/config.ts'
+import { DEFAULTS, loadConfig } from '../../src/server/config.ts'
 import type { Config } from '../../src/server/config.ts'
 import { copilotFile, parseCopilotLines } from '../../src/server/copilot.ts'
 import { buildServer } from '../../src/server/http.ts'
@@ -105,11 +105,10 @@ describe('the add-on for Copilot', () => {
 })
 
 it('Copilot’s files are read where the setup command puts the add-on', () => {
-  const file = join(import.meta.dirname, '../../ever-tower.config.json')
   vi.stubEnv('COPILOT_HOME', '')
-  expect(loadConfig(file).copilot?.dir).toBe(join(homedir(), '.copilot'))
+  expect(loadConfig('/nowhere/config.json', DEFAULTS).copilot?.dir).toBe(join(homedir(), '.copilot'))
   vi.stubEnv('COPILOT_HOME', '/x/other')
-  expect(loadConfig(file).copilot?.dir).toBe('/x/other')
+  expect(loadConfig('/nowhere/config.json', DEFAULTS).copilot?.dir).toBe('/x/other')
   vi.unstubAllEnvs()
 })
 

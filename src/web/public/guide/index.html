@@ -18,7 +18,6 @@
         <ol>
           <li><a href="#need">What you need</a></li>
           <li><a href="#get">Get EverTower</a></li>
-          <li><a href="#projects">Name your projects</a></li>
           <li><a href="#start">Start it</a></li>
         </ol>
         <h2>Connect your agents</h2>
@@ -31,6 +30,7 @@
         <h2>Later</h2>
         <ul>
           <li><a href="#update">Update</a></li>
+          <li><a href="#settings">Change the settings</a></li>
           <li><a href="#background">Run without a terminal</a></li>
           <li><a href="#backup">Back up your data</a></li>
           <li><a href="#problems">When something goes wrong</a></li>
@@ -67,44 +67,13 @@ npm install</code></pre>
         <p>All commands below run in this <code>ever-tower</code> folder, unless the guide says otherwise.</p>
       </section>
 
-      <section id="projects" class="step">
-        <h2>Name your projects</h2>
-        <p>The file <code>ever-tower.config.json</code> says which projects you have and who works there. For your own projects, change <code>repos</code> and <code>people</code>. A complete example with one project:</p>
-        <pre><code id="example">{
-  "port": 4317,
-  "claudeDir": "~/.claude",
-  "dataDir": "data",
-  "repos": [
-    { "name": "my-app", "path": "../my-app" }
-  ],
-  "people": [
-    {
-      "id": "my-app-worker",
-      "repo": "my-app",
-      "role": "worker",
-      "name": "Tom W App",
-      "photo": "/faces/tom.jpg"
-    }
-  ],
-  "pi": { "dir": "~/.pi", "linkDir": "~/.ever-tower/pi", "people": [] },
-  "copilot": { "dir": "~/.copilot", "linkDir": "~/.ever-tower/copilot" }
-}</code></pre>
-        <ul>
-          <li><b>Every project needs at least one person.</b> Without one, EverTower doesn’t start.</li>
-          <li><b><code>repo</code></b> of a person is the <code>name</code> of their project.</li>
-          <li><b><code>path</code></b> starts from the <code>ever-tower</code> folder. <code>../my-app</code> is the folder next to it.</li>
-          <li><b>Photos</b> are in <code>src/web/public/faces/</code>. You can change them on the page later.</li>
-        </ul>
-        <p>You add everyone else on the page, without this file.</p>
-      </section>
-
       <section id="start" class="step">
         <h2>Start it</h2>
         <pre><code>npm run build
 npm start</code></pre>
         <p>Then open <a href="http://localhost:4317">http://localhost:4317</a>. <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal stops EverTower.</p>
         <p>EverTower has no password. Other user accounts on the same computer can open it too while it runs, so use it only on a computer you don’t share.</p>
-        <p class="done">You see the people from the settings file on the left. When an agent runs that EverTower doesn’t know, a blue button at the top says so.</p>
+        <p class="done">EverTower welcomes you and lists the agents that are running on this computer. Click <b>Connect</b> next to one to add it.</p>
       </section>
 
       <h2 class="part">Connect your agents</h2>
@@ -113,9 +82,9 @@ npm start</code></pre>
         <h3>Claude Code</h3>
         <p>Nothing to set up. Start <code>claude</code> in one of your projects:</p>
         <ul>
-          <li>A session of someone from the settings file appears under their name.</li>
-          <li>Any other session appears as a new agent. Click the blue button, choose a role, a name and a photo, then <b>Add to EverTower</b>.</li>
-          <li>Or start one from the page, with <b>+ New candidate</b>.</li>
+          <li>A session of someone you have added appears under their name.</li>
+          <li>Any other session appears as a new agent. Click <b>Connect</b>, or later the blue button at the top, and choose a role, a name and a photo, then <b>Add to EverTower</b>.</li>
+          <li>Once EverTower knows a project, you can also start one from the page, with <b>+ New candidate</b>.</li>
         </ul>
         <p>Roles other than worker need an agent file, such as <code>~/.claude/agents/researcher.md</code>. If one is missing, the page says what to do.</p>
       </section>
@@ -209,9 +178,43 @@ cp pi/ever-tower.ts ~/.pi/agent/extensions/</code></pre>
 npm install
 npm run build
 npm start</code></pre>
+        <p class="warning"><b>From a version before 30 December 2026:</b> the settings file used to be part of EverTower, and this update removes it. To keep its projects and people, copy <code>ever-tower.config.json</code> somewhere else first, and put it back after <code>git pull</code>.</p>
         <p>The add-ons are copies, so renew them after an update, if you use them. Then restart open Copilot sessions, and type <code>/reload</code> in pi.</p>
         <pre><code>npm run setup:copilot
 cp pi/ever-tower.ts ~/.pi/agent/extensions/</code></pre>
+      </section>
+
+      <section id="settings">
+        <h3>Change the settings</h3>
+        <p>You don’t need this to begin. EverTower works without a settings file, and you add people on the page. To use another port, for example, create the file <code>ever-tower.config.json</code> in the <code>ever-tower</code> folder. It only needs what you want to change:</p>
+        <pre><code>{ "port": 4400 }</code></pre>
+        <p>You can also name projects and people there. This example has everything that can be set:</p>
+        <pre><code id="example">{
+  "port": 4317,
+  "claudeDir": "~/.claude",
+  "dataDir": "data",
+  "repos": [
+    { "name": "my-app", "path": "../my-app" }
+  ],
+  "people": [
+    {
+      "id": "my-app-worker",
+      "repo": "my-app",
+      "role": "worker",
+      "name": "Tom W App",
+      "photo": "/faces/tom.jpg"
+    }
+  ],
+  "pi": { "dir": "~/.pi", "linkDir": "~/.ever-tower/pi", "people": [] },
+  "copilot": { "dir": "~/.copilot", "linkDir": "~/.ever-tower/copilot" }
+}</code></pre>
+        <ul>
+          <li><b>Every project needs at least one person.</b> Without one, EverTower doesn’t start.</li>
+          <li><b><code>repo</code></b> of a person is the <code>name</code> of their project.</li>
+          <li><b><code>path</code></b> starts from the <code>ever-tower</code> folder. <code>../my-app</code> is the folder next to it.</li>
+          <li><b>Photos</b> are in <code>src/web/public/faces/</code>. You can change them on the page later.</li>
+        </ul>
+        <p>The file stays on this computer: Git ignores it. Restart EverTower after a change.</p>
       </section>
 
       <section id="background">
@@ -224,7 +227,7 @@ cp pi/ever-tower.ts ~/.pi/agent/extensions/</code></pre>
 
       <section id="backup">
         <h3>Back up your data</h3>
-        <p>Messages, people, conversations and uploaded photos are in the <code>data</code> folder. Stop EverTower first, then copy it:</p>
+        <p>Messages, people, conversations and uploaded photos are in the <code>data</code> folder. If you have a settings file, copy that too. Stop EverTower first, then copy it:</p>
         <pre><code>cp -R data ~/ever-tower-backup</code></pre>
         <p class="warning"><b>Keep the copy private.</b> It isn’t encrypted, and it holds the full text of all messages, including passwords that the page covers.</p>
         <p>To use it on another computer, install EverTower there and put the copy in its place as <code>data</code>, before the first start. The agents’ own sessions aren’t in it: they stay with Claude Code, Copilot and pi.</p>
@@ -234,9 +237,9 @@ cp pi/ever-tower.ts ~/.pi/agent/extensions/</code></pre>
         <h3>When something goes wrong</h3>
         <dl>
           <dt>“… needs someone in people”</dt>
-          <dd>A project in <code>repos</code> has nobody in <code>people</code>. See <a href="#projects">Name your projects</a>.</dd>
+          <dd>A project in <code>repos</code> has nobody in <code>people</code>. See <a href="#settings">Change the settings</a>.</dd>
           <dt>“Port 4317 is already in use”</dt>
-          <dd>EverTower is probably running already: open <a href="http://localhost:4317">http://localhost:4317</a>. Otherwise change <code>port</code> in the settings file, and use that number in the address.</dd>
+          <dd>EverTower is probably running already: open <a href="http://localhost:4317">http://localhost:4317</a>. Otherwise <a href="#settings">set another port</a>, and use that number in the address.</dd>
           <dt>“The page is not built yet”</dt>
           <dd>Run <code>npm run build</code>, then start EverTower again.</dd>
           <dt>“Can’t read the agents’ status: spawn claude ENOENT”</dt>
@@ -245,11 +248,11 @@ cp pi/ever-tower.ts ~/.pi/agent/extensions/</code></pre>
           <dd>Claude Code hasn’t been used on this computer yet. Start <code>claude</code> in a project and write a first message.</dd>
           <dt>“Your local changes … would be overwritten by merge”</dt>
           <dd>
-            <p>The update changes a file that you changed too, usually the settings file. This puts your changes aside, updates, and brings them back:</p>
+            <p>The update changes a file that you changed too. This puts your changes aside, updates, and brings them back:</p>
             <pre><code>git stash
 git pull
 git stash pop</code></pre>
-            <p>If Git then reports a conflict, open the file and keep your own projects and people.</p>
+            <p>If Git then reports a conflict, open the file and choose which lines to keep.</p>
           </dd>
           <dt>A project’s agents never appear</dt>
           <dd>Check its <code>path</code> in the settings file. EverTower doesn’t warn about a folder that doesn’t exist.</dd>

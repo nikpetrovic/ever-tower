@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve, sep } from 'node:path'
 import { z } from 'zod'
@@ -43,8 +43,8 @@ const schema = z.object({
   port: z.number().int().min(1).max(65535),
   claudeDir: text,
   dataDir: text,
-  repos: z.array(z.object({ name: text, path: text, liaisonAgent: text.optional() })).min(1),
-  people: z.array(z.object({ id: text, repo: text, role: text, name: text, photo: text, character: text.optional(), agent: text.optional() })),
+  repos: z.array(z.object({ name: text, path: text, liaisonAgent: text.optional() })).default([]),
+  people: z.array(z.object({ id: text, repo: text, role: text, name: text, photo: text, character: text.optional(), agent: text.optional() })).default([]),
   pi: z.object({ dir: text, linkDir: text, people: z.array(z.object({ path: text, person: text })) }).optional(),
   copilot: z.object({ dir: text, linkDir: text }).optional(),
 })
@@ -63,8 +63,18 @@ function checkPeople(file: string, repos: RepoConfig[], people: Member[], inPi: 
   }
 }
 
-export function loadConfig(file: string): Config {
-  const parsed = schema.safeParse(JSON.parse(readFileSync(file, 'utf8')))
+/** What applies on a computer where nobody has written a settings file. */
+export const DEFAULTS: Partial<z.input<typeof schema>> = {
+  port: 4317, claudeDir: '~/.claude', dataDir: 'data',
+  pi: { dir: '~/.pi', linkDir: '~/.ever-tower/pi', people: [] },
+  copilot: { dir: '~/.copilot', linkDir: '~/.ever-tower/copilot' },
+}
+
+/** With defaults, the file is optional and only needs what differs from them. */
+export function loadConfig(file: string, defaults?: typeof DEFAULTS): Config {
+  const written: unknown = defaults && !existsSync(file) ? {} : JSON.parse(readFileSync(file, 'utf8'))
+  const isObject = typeof written === 'object' && written !== null && !Array.isArray(written)
+  const parsed = schema.safeParse(isObject ? { ...defaults, ...written } : written)
   if (!parsed.success) throw new Error(`${file}: ${z.prettifyError(parsed.error)}`)
   const toPath = (p: string) => (p === '~' || p.startsWith('~/') ? resolve(homedir(), p.slice(2)) : resolve(dirname(file), p))
   const { repos, people, port, claudeDir, dataDir, pi, copilot } = parsed.data
