@@ -7,15 +7,15 @@ import { addOnOf, folderProblem } from '../src/server/places.ts'
 
 const { pi, copilot } = loadSettings()
 const isInstalled = (program: string) => spawnSync(program, ['--version'], { stdio: 'ignore' }).status === 0
-const hasPi = pi !== undefined && folderProblem('pi', pi.dir) === null
+const piProblem = pi ? folderProblem('pi', pi.dir) : 'It is not in the settings.'
 const hasCopilot = copilot !== undefined && isInstalled('copilot')
 
-if (hasPi) {
+if (pi && !piProblem) {
   const { from, to } = addOnOf('pi', pi.dir)
   mkdirSync(dirname(to), { recursive: true })
   copyFileSync(from, to)
   console.log(`pi: done. The add-on is in ${to}\nNow type /reload in every open pi session. New ones load it by themselves.`)
-} else console.log(`pi: not found in ${pi?.dir ?? 'the settings'}. If it is somewhere else, choose its folder in EverTower under "Agents on this computer", then run this again.`)
+} else console.log(`pi: not set up. ${piProblem}\nIf it is somewhere else, choose its folder in EverTower under "Agents on this computer", then run this again.`)
 
 if (hasCopilot) {
   console.log('\nGitHub Copilot:')

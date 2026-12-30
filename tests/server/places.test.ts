@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -87,6 +87,21 @@ describe('choosing a folder', () => {
     expect(piSessionsDir('/x/.pi')).toBe('/x/.pi/agent/sessions')
     expect(toFolder(' ~/a ')).toBe(join(homedir(), 'a'))
   })
+  it('refuses one that someone else could change, because programs in it run as the user', () => {
+    const dir = join(root, 'claude')
+    mkdirSync(join(dir, 'agents'), { recursive: true })
+    writeFileSync(join(dir, 'settings.json'), '{}')
+    expect(folderProblem('claude', dir)).toBeNull()
+    expect(folderProblem('claude', dir, process.getuid!() + 1)).toMatch(/other accounts/)
+    for (const [path, open, usual] of [[dir, 0o777, 0o755], [join(dir, 'settings.json'), 0o666, 0o644], [join(dir, 'agents'), 0o777, 0o755], [root, 0o777, 0o700]] as const) {
+      chmodSync(path, open)
+      expect(folderProblem('claude', dir), path).toMatch(/other accounts/)
+      chmodSync(path, usual)
+    }
+    expect(folderProblem('claude', dir)).toBeNull()
+    symlinkSync(dir, join(root, 'link'))
+    expect(toFolder(join(root, 'link'))).toBe(realpathSync(dir))
+  })
   it('changes only that in the settings file', () => {
     const file = join(root, 'settings.json')
     saveFolder(file, 'claude', '/c')
@@ -116,7 +131,7 @@ describe('choosing a folder', () => {
     mkdirSync(join(root, 'cop/session-state'), { recursive: true })
     expect((await put(join(root, 'cop'))).json()).toEqual({ restarts: true })
     await vi.waitFor(() => expect(restart).toHaveBeenCalledTimes(1))
-    expect(readFileSync(file, 'utf8')).toContain(join(root, 'cop'))
+    expect(readFileSync(file, 'utf8')).toContain(realpathSync(join(root, 'cop')))
     await app.close()
   })
 })

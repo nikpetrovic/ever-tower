@@ -5,7 +5,7 @@ import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtemp
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { piConfig, testConfig } from '../config.ts'
 import * as fx from '../fixtures.ts'
@@ -1189,7 +1189,7 @@ test('shows where it looks for agents, and restarts to look in a folder that the
   await pi.getByRole('textbox').fill(join(root, 'elsewhere'))
   await pi.getByRole('button', { name: 'Use this folder' }).click()
   await expect(pi).toContainText('npm run setup', { timeout: 20_000 })
-  await expect(pi).toContainText(join(root, 'elsewhere'))
+  await expect(pi).toContainText(`${basename(root)}/elsewhere`)
   expect(output.match(/is running at/g)).toHaveLength(2)
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'places.png') })
   await page.goto(`http://localhost:${port}/guide/index.html`)
