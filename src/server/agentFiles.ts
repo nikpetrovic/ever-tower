@@ -16,6 +16,8 @@ export interface AgentFile {
   unclear?: string
   /** Claude Code doesn't find it yet. */
   unlinked?: true
+  /** Why the setup couldn't change that now. */
+  setupProblem?: string
   source?: 'included' | 'own'
 }
 

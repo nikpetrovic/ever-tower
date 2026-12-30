@@ -23,15 +23,24 @@ export function isLinked({ dir, link }: RoleFolder): boolean {
   }
 }
 
+/** What is in the place of a link and isn't EverTower's to replace: something else, or a link to another EverTower. */
+export function takenBy({ link }: RoleFolder, isOwn: boolean): string | null {
+  const found = lstatSync(link, { throwIfNoEntry: false })
+  if (!found) return null
+  if (!found.isSymbolicLink()) return link
+  const before = resolve(dirname(link), readlinkSync(link))
+  return !isOwn && existsSync(before) ? before : null
+}
+
 export type Linked = { state: 'new' | 'there' } | { state: 'moved'; before: string } | { state: 'taken'; by: string }
 /** Only for the setup, which the user runs. Never touches anything but a link of this name, and leaves one that leads to another EverTower. */
 export function linkFolder(folder: RoleFolder, isOwn: boolean): Linked {
   const { dir, link } = folder
   const found = lstatSync(link, { throwIfNoEntry: false })
-  if (found && !found.isSymbolicLink()) return { state: 'taken', by: link }
+  const by = isLinked(folder) ? null : takenBy(folder, isOwn)
+  if (by) return { state: 'taken', by }
   if (isLinked(folder)) return { state: 'there' }
   const before = found && resolve(dirname(link), readlinkSync(link))
-  if (before && !isOwn && existsSync(before)) return { state: 'taken', by: before }
   if (before) unlinkSync(link)
   mkdirSync(dirname(link), { recursive: true })
   symlinkSync(dir, link, 'junction')

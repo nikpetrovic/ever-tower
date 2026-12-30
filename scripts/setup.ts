@@ -30,7 +30,7 @@ function link(title: string, folder: RoleFolder, isOwn: boolean): void {
 
 console.log('Claude Code:')
 const claudeProblem = folderProblem('claude', claudeDir)
-if (claudeProblem) console.log(`- not set up. ${claudeProblem}\n  ${ELSEWHERE}`)
+if (claudeProblem) console.log(`- not set up. ${claudeProblem}\n  You only need this for agents in Claude Code. ${ELSEWHERE}`)
 else if (rolesDir) {
   const { included, own } = roleFolders(claudeDir, rolesDir)
   link('Roles that come with EverTower', included, false)

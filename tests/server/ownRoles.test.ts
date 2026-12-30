@@ -54,12 +54,22 @@ describe('roles that come with EverTower', () => {
   })
   it('only work in Claude Code once they are linked, but in pi at once', async () => {
     expect(await role('writer')).toMatchObject({ file: join(REPO, 'roles/tower-writer.md'), needsSetup: true, source: 'included' })
-    expect(inUse().check('reviewer', session('tower-reviewer'))).toMatchObject({ reason: expect.stringMatching(/doesn’t find/), ways: [{ steps: [{ command: expect.stringMatching(/npm run setup$/) }] }] })
+    expect(inUse().check('reviewer', session('tower-reviewer'))).toMatchObject({ reason: expect.stringMatching(/can’t use them yet/), ways: [{ steps: [{ command: expect.stringMatching(/npm run setup$/) }] }] })
     expect(inUse().check('reviewer', session(null, 'pi'))).toBeNull()
     link()
     expect(await role('writer')).not.toHaveProperty('needsSetup')
     expect(inUse().check('reviewer', session('tower-reviewer'))).toBeNull()
     expect(inUse().check('reviewer', session(null))!.ways.at(-1)!.steps[0]!.command).toContain('claude --agent tower-reviewer')
+  })
+  it('say what is in the way when the setup couldn’t link them', async () => {
+    mkdirSync(join(root, 'second/roles'), { recursive: true })
+    symlinkSync(join(root, 'second/roles'), join(agents(), 'ever-tower'))
+    expect((await role('writer'))!.setupProblem).toContain(`leads to another EverTower: ${join(root, 'second/roles')}`)
+    expect(inUse().check('writer', session('x'))!.ways[0]!.steps[0]!.text).toMatch(/First solve this/)
+    rmSync(join(agents(), 'ever-tower'))
+    expect(await role('writer')).not.toHaveProperty('setupProblem')
+    rmSync(join(root, '.claude'), { recursive: true })
+    expect((await role('writer'))!.setupProblem).toMatch(/There is no folder/)
   })
   it('never take the place of a file the user has', async () => {
     link()
@@ -205,7 +215,7 @@ describe('own roles', () => {
       expect(why('pilot')).toEqual(twice)
       expect(inUse().check('gone', session('gone'))!.reason).toMatch(/instructions/)
       put(join(own(), 'gone.md'), 'gone')
-      expect(inUse().check('gone', session('gone'))!.reason).toMatch(/doesn’t find/)
+      expect(inUse().check('gone', session('gone'))!.reason).toMatch(/can’t use them yet/)
     })
     it('also when a project’s differs only in upper and lower case, or something in the project can’t be seen', () => {
       const project = join(root, 'project')

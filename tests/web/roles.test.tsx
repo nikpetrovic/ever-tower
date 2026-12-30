@@ -2,7 +2,8 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { TowerState } from '../../src/shared/types.ts'
+import type { Tool } from '../../src/shared/tools.ts'
+import type { Place, TowerState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
 import { testConfig } from '../config.ts'
 import { towerState } from '../items.ts'
@@ -117,4 +118,32 @@ it('lets the user choose the folder for own roles by clicking', async () => {
   expect(await dialog().findByText(/EverTower restarts.*npm run setup/)).toBeTruthy()
   expect(fetched.mock.lastCall![0]).toBe('/api/places')
   expect(JSON.parse(String(fetched.mock.lastCall![1].body))).toEqual({ tool: 'roles', dir: '/me/roles' })
+})
+const included = { id: 'w', name: 'writer', description: 'Writes.', file: '/app/tower-writer.md', source: 'included', needsSetup: true } as const
+const place = (tool: Tool, state: Place['state']): Place => ({ tool, dir: `/me/.${tool}`, state })
+const foot = (name: string) => dialog().getByRole('button', { name }).textContent
+const tools = () => within(details().getByRole('heading', { name: 'Agents on this computer' }).parentElement!).getAllByRole('listitem').map((l) => l.textContent)
+it('counts a role as ready with any tool that can have it, and doesn’t ask for a setup that wouldn’t help', async () => {
+  show({ roles: [included], places: [place('claude', 'noProgram'), place('pi', 'ready'), place('copilot', 'ready')] })
+  await click('Roles')
+  expect(foot('writer')).toContain('Ready')
+  expect(tools()).toEqual(['pi: ready', 'GitHub Copilot: agents there can only be workers for now'])
+  expect(details().queryByText(/Claude Code|npm run setup/)).toBeNull()
+})
+it('says for every tool what is missing, and what is in the way of the setup', async () => {
+  show({ roles: [{ ...included, setupProblem: 'There is no folder /me/.claude' }], places: [place('claude', 'ready'), place('pi', 'oldAddOn')] })
+  await click('Roles')
+  expect(foot('writer')).toContain('Needs setup')
+  expect(tools()).toEqual(['Claude Code: needs the setup once', 'pi: needs the setup once'])
+  expect(details().getByText(/There is no folder \/me\/\.claude/)).toBeTruthy()
+  expect(details().getAllByText('npm run setup')).toHaveLength(1)
+})
+it('doesn’t call a role ready where only Copilot is, or nothing', async () => {
+  show({ roles: [included], places: [place('claude', 'missing'), place('copilot', 'ready')] })
+  await click('Roles')
+  expect(foot('writer')).toContain('No agent for it here')
+  cleanup()
+  show({ roles: [included], places: [place('claude', 'missing')] })
+  await click('Roles')
+  expect(details().getByText(/No program for agents was found/)).toBeTruthy()
 })

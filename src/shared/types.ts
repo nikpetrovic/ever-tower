@@ -42,6 +42,8 @@ export interface Role {
   file?: string | null
   /** Claude Code doesn't find it before the user has run the setup. */
   needsSetup?: true
+  /** Why the setup couldn't change that now. */
+  setupProblem?: string
   /** Whose file it is, when it is neither in a project nor in Claude Code's folder. */
   source?: 'included' | 'own'
 }

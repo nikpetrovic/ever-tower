@@ -13,7 +13,8 @@ import type { Member } from './config.ts'
 import type { PiRole, PiSession } from './piLink.ts'
 import { checkRole, fileFor, freshCommand, isSameName, piRoleFor, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
-import { foldersSeen, isLinked, roleTree } from './roleFolders.ts'
+import { folderProblem } from './places.ts'
+import { foldersSeen, isLinked, roleTree, takenBy } from './roleFolders.ts'
 import type { RoleFolder, RoleFolders } from './roleFolders.ts'
 import type { Store } from './store.ts'
 
@@ -73,12 +74,19 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
     const dirs = foldersSeen(dir)
     return { files: (dirs ?? [dir]).flatMap(read), problem: dirs ? null : `There are too many folders in ${dir}, so EverTower can’t tell what is in there.` }
   }
+  /** What `npm run setup` would say instead of adding the link. */
+  const setupProblemOf = (folder: RoleFolder, isOwn: boolean): string | null => {
+    const problem = folderProblem('claude', claudeDir) ?? (isOwn ? folderProblem('roles', folder.dir) : null)
+    const by = takenBy(folder, isOwn)
+    return problem ?? (by === null ? null : by === folder.link ? `${by} is already something else.` : `${folder.link} leads to another EverTower: ${by}. If you don’t need that, remove this link.`)
+  }
   const readFolder = (source: 'included' | 'own'): { files: AgentFile[]; /** Why something could be hidden in there. */ problem: string | null } => {
     const folder = folders?.[source]
     if (!folder || !existsSync(folder.dir)) return { files: [], problem: null }
     const isFound = isLinked(folder)
     const { folders: dirs, problem } = roleTree(folder.dir)
-    const files = dirs.flatMap(read).map((f) => ({ ...f, source, ...(!isFound && { unlinked: true as const }) }))
+    const setupProblem = isFound ? null : setupProblemOf(folder, source === 'own')
+    const files = dirs.flatMap(read).map((f) => ({ ...f, source, ...(!isFound && { unlinked: true as const }), ...(setupProblem && { setupProblem }) }))
     return { files: withProblem(files, problem), problem: isFound ? problem : null }
   }
   /** Claude Code sees the personal folder and all that is linked there as one. */
@@ -286,7 +294,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }
       const withFile = (r: Role): Role => {
         // In this order: what a project or the user has comes before what is included.
         const file = names(r.name).flatMap((n) => files.find((f) => f.name.toLowerCase() === n.toLowerCase()) ?? [])[0]
-        return { ...r, file: file?.path ?? null, ...(file?.unlinked && { needsSetup: true }), ...(file?.source && { source: file.source }) }
+        return { ...r, file: file?.path ?? null, ...(file?.unlinked && { needsSetup: true }), ...(file?.setupProblem && { setupProblem: file.setupProblem }), ...(file?.source && { source: file.source }) }
       }
       return roles.map((r) => (isSameRole(r.name, 'worker') ? r : withFile(r)))
     },

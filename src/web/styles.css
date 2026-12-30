@@ -358,6 +358,7 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .role-ready { color: #1c6b34; }
 .role-ready::before { content: "✓ "; }
 .role-missing { color: #9a4a00; }
+.role-tools { margin: 0; padding: 0; list-style: none; }
 .role-faces { display: flex; align-items: center; color: var(--soft); }
 .role-faces img { margin-left: -6px; border: 2px solid #fff; border-radius: 50%; object-fit: cover; }
 .role-details { padding: 24px; border-left: 1px solid var(--line); background: var(--panel); overflow: auto; overflow-wrap: anywhere; }
