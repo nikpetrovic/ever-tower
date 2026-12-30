@@ -57,9 +57,9 @@ function noInstructions(role: string, session: SessionFacts): Obstacle {
   }
 }
 
-const notLinked = (role: string): Obstacle => ({
-  reason: `Claude Code doesn’t find the instructions of the role “${role}” yet.`,
-  ways: [{ title: 'Run the setup', steps: [{ text: 'Run this in a terminal. It only adds what is missing. This window then continues by itself.', command: inFolder(TOWER, 'npm run setup') }] }],
+const notLinked = (role: string, problem?: string): Obstacle => ({
+  reason: `The instructions of the role “${role}” are there, but agents in Claude Code can’t use them yet.`,
+  ways: [{ title: 'Run the setup', steps: [...(problem ? [{ text: `First solve this: ${problem}` }] : []), { text: 'Run this in a terminal. It only adds what is missing. This window then continues by itself.', command: inFolder(TOWER, 'npm run setup') }] }],
 })
 
 /** In Claude Code too: it skips a setting it doesn't know, and the agent then has every tool. */
@@ -78,7 +78,7 @@ function checkClaude(role: string, session: SessionFacts, files: AgentFile[]): O
   const file = fileFor(role, session, files)
   if (!file) return noInstructions(role, session)
   if (file.unclear) return unclearLimits(role, file)
-  if (file.unlinked) return notLinked(role)
+  if (file.unlinked) return notLinked(role, file.setupProblem)
   if (startedWith !== null && isSameName(file.name, startedWith)) return null
   const restart: Way = {
     title: 'Restart it, and keep its history',
