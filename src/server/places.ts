@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { OtherTool, Tool } from '../shared/tools.ts'
@@ -97,16 +97,38 @@ export function createPlaces({ config, claude, isReached, programs = listProgram
   }
 }
 
+const [GROUP_WRITES, OTHERS_WRITE, STICKY] = [0o020, 0o002, 0o1000]
+/** What the tools run or obey. */
+const POWERFUL = ['settings.json', 'settings.local.json', 'config.json', 'agents', 'hooks', 'commands', 'skills', 'plugins', 'extensions']
+
+/** Whether only this user, or the system, can change something. On Linux, users often have a group of their own. */
+function isPrivate(path: string, uid: number, isAbove = false): boolean {
+  const info = statSync(path, { throwIfNoEntry: false })
+  if (!info) return true
+  if (info.uid !== uid && !(isAbove && info.uid === 0)) return false
+  // In a sticky folder, such as the one for temporary files, nobody can replace what belongs to others.
+  if (isAbove && (info.mode & STICKY) !== 0) return true
+  return (info.mode & OTHERS_WRITE) === 0 && ((info.mode & GROUP_WRITES) === 0 || info.gid === uid || (isAbove && info.uid === 0))
+}
+/** Whoever can change the folder, or replace it from above, could have programs run as this user. */
+function isSafe(dir: string, uid: number): boolean {
+  const above = (path: string): string[] => (dirname(path) === path ? [] : [dirname(path), ...above(dirname(path))])
+  return [dir, ...POWERFUL.map((name) => join(dir, name))].every((path) => isPrivate(path, uid)) && above(realpathSync(dir)).every((path) => isPrivate(path, uid, true))
+}
+
 /** Why a folder can't be used for a tool, in words for the user, or null. */
-export function folderProblem(tool: Tool, dir: string): string | null {
+export function folderProblem(tool: Tool, dir: string, uid = process.getuid?.()): string | null {
   if (!isFolder(dir)) return `There is no folder ${dir}`
+  const own = tool === 'pi' ? piAgentDir(dir) : dir
+  if (uid !== undefined && isFolder(own) && ![dir, own].every((path) => isSafe(path, uid))) return `EverTower can’t use ${dir}, because other accounts on this computer could change something in it, and agents would then run it as you.`
   return isUsedBy(tool, dir) ? null : `This doesn’t look like the folder of ${TOOL_NAMES[tool]}. It should contain ${SIGNS[tool].slice(0, 2).map((s) => `“${s}”`).join(' or ')}.`
 }
 
-/** People may write "~", and may copy a path with spaces around it. */
+/** People may write "~", and may copy a path with spaces around it. A link counts as what it leads to now. */
 export const toFolder = (typed: string): string => {
   const path = typed.trim()
-  return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(2)) : resolve('/', path)
+  const folder = path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(2)) : resolve('/', path)
+  return existsSync(folder) ? realpathSync(folder) : folder
 }
 
 /** Puts a folder into the settings file, and leaves everything else there as it is. */
