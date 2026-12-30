@@ -66,7 +66,7 @@ test.beforeEach(async () => {
   chmodSync(join(root, 'bin/signal-cli'), 0o755)
   mkdirSync(join(root, 'signal'))
   writeFileSync(join(root, 'config.json'), JSON.stringify({
-    ...testConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: testConfig.repos.map((r) => ({ ...r, path: repo(r.name) })),
+    ...testConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: testConfig.repos.map((r) => ({ ...r, path: repo(r.name) })), rolesDir: join(root, 'roles'),
   }))
   append('ever-news', 'nl', fx.agentSetting('ever-news-liaison', 'nl'), fx.userTurn('start', { sessionId: 'nl', cwd: repo('ever-news') }))
   append('ever-admin', 'al', fx.agentSetting('ever-admin-liaison', 'al'), fx.agentName('ever-admin-liaison', 'al'), fx.userTurn('start', { sessionId: 'al', cwd: repo('ever-admin') }))
@@ -730,8 +730,11 @@ test('defines a role once and keeps it', async ({ page }) => {
   await dialog.getByRole('button', { name: '+ New role' }).click()
   await dialog.getByLabel('Name').fill('editor')
   await dialog.getByLabel('Description').fill('Corrects texts.')
+  await dialog.getByLabel('Instructions').fill('Correct the text.')
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'new-role.png') })
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog.getByRole('region', { name: 'Your own roles' })).toContainText('Corrects texts.')
+  expect(readFileSync(join(root, 'roles/editor.md'), 'utf8')).toContain('Correct the text.')
   await page.reload()
   await page.getByRole('button', { name: 'Roles' }).click()
   await dialog.getByRole('searchbox').fill('texts edi')

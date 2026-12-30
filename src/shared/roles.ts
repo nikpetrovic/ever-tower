@@ -30,6 +30,20 @@ export const isFixed = (role: Role): boolean => role.id === 'worker' || role.id 
 /** The agent whose instructions belong to a role: "security auditor" is "security-auditor". */
 export const agentNameOf = (role: string): string => role.trim().toLowerCase().replace(/\s+/g, '-')
 
+/** A role that comes with EverTower. Its name differs, so that it never competes with a file the user has. */
+export const includedNameOf = (role: string): string => `tower-${agentNameOf(role)}`
+
+const READ = ['Read', 'Grep', 'Glob']
+const WEB = ['WebSearch', 'WebFetch']
+/** What the user can allow an own role. Without tools, everything. */
+export const ROLE_ACCESS = {
+  read: { label: 'Read files', tools: READ },
+  web: { label: 'Read files and search the web', tools: [...READ, ...WEB] },
+  write: { label: 'Read and change files, and search the web', tools: [...READ, ...WEB, 'Edit', 'Write'] },
+  all: { label: 'Everything, also run commands', tools: null },
+} as const
+export type RoleAccess = keyof typeof ROLE_ACCESS
+
 /** They run in EverTower's own folder, where their instructions are, and look at another project from there. */
 export const isAuditor = (role: string): boolean => /\bauditor$/i.test(role.trim())
 

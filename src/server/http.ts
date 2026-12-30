@@ -18,11 +18,13 @@ import { addCandidates } from './candidates.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
 import type { SignalService } from './signal.ts'
+import { fileNameOf, isReserved, overlapsClaude, writeRole } from './roleFolders.ts'
 import { folderProblem, listFolders, saveFolder, toFolder } from './places.ts'
 import type { Places } from './places.ts'
 import type { Suggester } from './suggest.ts'
 import { fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
-import { isFixed, isSameRole } from '../shared/roles.ts'
+import { isFixed, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
+import type { RoleAccess } from '../shared/roles.ts'
 import { addPerson, changeRole, comesBack, continueIn, succeed } from './roster.ts'
 import type { Store } from './store.ts'
 
@@ -127,11 +129,25 @@ const UPLOADED = /^\/photos\/[0-9a-f-]{36}\.(?:png|jpg|webp)$/
 const NEEDS_MAN = 'A technical role needs a man’s photo'
 const isFitting = (photo: string, role: string) => PORTRAITS.every((p) => p.photo !== photo || fitsRole(p, role))
 
-function addRoles(app: FastifyInstance, { store }: Deps): void {
+function addRoles(app: FastifyInstance, { store, collector, config }: Deps): void {
   const newRole = z.object({
     name: z.string().trim().min(1, 'Please enter a name').max(40, 'The name is too long'),
     description: z.string().trim().max(500, 'The description is too long'),
   })
+  const newText = z.object({ instructions: z.string().trim().min(1).max(20_000, 'The instructions are too long'), access: z.enum(Object.keys(ROLE_ACCESS) as [RoleAccess, ...RoleAccess[]]) })
+  /** Saves the instructions as a file, if there are any. Gives the reason when that isn't possible. */
+  const saveText = (name: string, description: string, body: unknown): string | null => {
+    if (typeof body !== 'object' || body === null || !('instructions' in body)) return null
+    const role = newText.parse(body)
+    const file = fileNameOf(name)
+    if (!config.rolesDir) return 'EverTower has no folder for own roles. Set “rolesDir” in the settings file.'
+    if (!file) return 'Please use only plain letters, digits and spaces in the name, because it becomes the name of a file'
+    if (isReserved(name)) return `“${name}” is already the name of an agent that Claude Code or EverTower brings along. Please choose another name.`
+    const taken = [config.rolesDir, join(config.claudeDir, 'agents')].map((dir) => join(dir, file)).find((path) => existsSync(path))
+    if (taken) return `There are instructions with this name already: ${taken}`
+    writeRole(config.rolesDir, name, description, role)
+    return null
+  }
   const find = (id: string) => store.roles().find((r) => r.id === id)
   const havingRole = (role: string) => store.people().filter((p) => isCurrent(p) && isSameRole(p.role, role)).map((p) => p.name)
   const isTaken = (role: string, id?: string) => store.roles().some((r) => r.id !== id && isSameRole(r.name, role))
@@ -139,6 +155,8 @@ function addRoles(app: FastifyInstance, { store }: Deps): void {
   app.post('/api/roles', (request, reply) => {
     const role = { id: randomUUID(), ...newRole.parse(request.body) }
     if (isTaken(role.name)) return refuse(reply, 409, `The role “${role.name}” exists already`)
+    const problem = saveText(role.name, role.description, request.body)
+    if (problem) return refuse(reply, 409, problem)
     store.saveRole(role)
     return reply.code(201).send(role)
   })
@@ -155,6 +173,8 @@ function addRoles(app: FastifyInstance, { store }: Deps): void {
       const having = havingRole(before.name)
       if (having.length > 0) return refuse(reply, 409, `Still the role of ${having.join(', ')}, whose instructions go by this name`)
     }
+    const problem = collector.rolesWithFiles().find((r) => r.id === role.id)?.file ? null : saveText(role.name, role.description, request.body)
+    if (problem) return refuse(reply, 409, problem)
     store.saveRole(role)
     return reply.send(role)
   })
@@ -164,7 +184,7 @@ function addRoles(app: FastifyInstance, { store }: Deps): void {
     if (isFixed(role)) return refuse(reply, 400, `EverTower needs the role “${role.name}”`)
     const having = havingRole(role.name)
     if (having.length > 0) return refuse(reply, 409, `Still the role of ${having.join(', ')}`)
-    store.deleteRole(role.id)
+    store.deleteRole(role)
     return reply.code(204).send()
   })
 }
@@ -407,10 +427,10 @@ function addSignal(app: FastifyInstance, signal: SignalService): void {
   })
 }
 
-const newFolder = z.object({ tool: z.enum(TOOLS), dir: z.string().trim().min(1, 'Please enter a folder').max(1000, 'The path is too long') })
+const newFolder = z.object({ tool: z.enum([...TOOLS, 'roles']), dir: z.string().trim().min(1, 'Please enter a folder').max(1000, 'The path is too long') })
 
 /** The user chooses where a tool keeps its files. */
-function addPlaces(app: FastifyInstance, { file, restart }: NonNullable<Deps['settings']>): void {
+function addPlaces(app: FastifyInstance, { file, restart }: NonNullable<Deps['settings']>, claudeDir: string): void {
   app.get('/api/folders', (request, reply) => {
     const { tool, dir } = newFolder.parse(request.query)
     try {
@@ -424,6 +444,7 @@ function addPlaces(app: FastifyInstance, { file, restart }: NonNullable<Deps['se
     const folder = toFolder(dir)
     const problem = folderProblem(tool, folder)
     if (problem) return refuse(reply, 400, problem)
+    if (tool === 'roles' && overlapsClaude(folder, claudeDir)) return refuse(reply, 400, 'Claude Code finds the roles in there by itself. Please choose another folder for your own.')
     saveFolder(file, tool, folder)
     // The answer has to be out before the server ends.
     if (restart) reply.raw.once('finish', restart)
@@ -445,7 +466,7 @@ export function buildServer(deps: Deps): FastifyInstance {
   })
   addProtection(app, config)
   addLiveEvents(app, [collector, ...(signal ? [signal] : []), ...(places ? [places] : [])])
-  if (settings) addPlaces(app, settings)
+  if (settings) addPlaces(app, settings, config.claudeDir)
   if (signal) addSignal(app, signal)
   addConversations(app, deps)
   addPeople(app, deps, photosDir)
@@ -455,7 +476,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(),
+      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

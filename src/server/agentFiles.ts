@@ -14,6 +14,9 @@ export interface AgentFile {
   path: string
   /** Set when the limits can't be told for sure, with the line and the reason. Nobody may get the role then. */
   unclear?: string
+  /** Claude Code doesn't find it yet. */
+  unlinked?: true
+  source?: 'included' | 'own'
 }
 
 const unquote = (text: string) => text.trim().replace(/^(["'])(.*)\1$/, '$2')

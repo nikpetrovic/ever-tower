@@ -80,13 +80,16 @@ npm install</code></pre>
 
       <section id="claude">
         <h3>Claude Code</h3>
-        <p>Nothing to set up. Start <code>claude</code> in one of your projects:</p>
+        <p>Start <code>claude</code> in one of your projects:</p>
         <ul>
           <li>A session of someone you have added appears under their name.</li>
           <li>Any other session appears as a new agent. Click <b>Connect</b>, or later the blue button at the top, and choose a role, a name and a photo, then <b>Add to EverTower</b>.</li>
           <li>Once EverTower knows a project, you can also start one from the page, with <b>+ New candidate</b>.</li>
         </ul>
-        <p>Roles other than worker need an agent file, such as <code>~/.claude/agents/researcher.md</code>. If one is missing, the page says what to do.</p>
+        <p>EverTower comes with ready-made roles, such as researcher, writer and reviewer. So that Claude Code finds them, run this once:</p>
+        <pre><code>npm run setup</code></pre>
+        <p>It adds two links in <code>~/.claude/agents</code>: one to EverTower’s roles, and one to the folder for your own. You can run it as often as you like. It never changes roles or settings that are already there, and a role file of your own always comes first.</p>
+        <p>To write a role yourself, open <b>Roles</b> and click <b>+ New role</b>. There you also choose the folder for your own roles.</p>
       </section>
 
       <section id="copilot">
@@ -177,7 +180,7 @@ npm install</code></pre>
 npm install
 npm start</code></pre>
         <p class="warning"><b>From a version before 30 December 2026:</b> the settings file used to be part of EverTower, and this update removes it. To keep its projects and people, copy <code>ever-tower.config.json</code> somewhere else first, and put it back after <code>git pull</code>.</p>
-        <p>The add-ons are copies, so renew them after an update, if you use them. Then restart open Copilot sessions, and type <code>/reload</code> in pi.</p>
+        <p>The add-ons are copies, so run the setup again after an update. It only changes what is out of date. Then restart open Copilot sessions, and type <code>/reload</code> in pi.</p>
         <pre><code>npm run setup</code></pre>
       </section>
 
@@ -203,7 +206,8 @@ npm start</code></pre>
     }
   ],
   "pi": { "dir": "~/.pi", "linkDir": "~/.ever-tower/pi", "people": [] },
-  "copilot": { "dir": "~/.copilot", "linkDir": "~/.ever-tower/copilot" }
+  "copilot": { "dir": "~/.copilot", "linkDir": "~/.ever-tower/copilot" },
+  "rolesDir": "~/.ever-tower/roles"
 }</code></pre>
         <ul>
           <li><b>Every project needs at least one person.</b> Without one, EverTower doesn’t start.</li>

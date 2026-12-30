@@ -368,6 +368,11 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .role-people { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .role-people li { display: flex; align-items: center; gap: 10px; }
 .role-actions { display: flex; gap: 16px; margin-top: 22px; }
+.role-window footer { max-height: 55%; padding: 12px 24px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; overflow: auto; overflow-wrap: anywhere; }
+.role-window footer p { margin: 0; }
+.role-window .folder-choice li, .role-window .folder-choice ul { padding: 0; }
+.role-details pre { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: var(--chosen); user-select: all; }
+.role-details .new-agents { margin-top: 10px; }
 @media (max-width: 760px) {
   .role-window { height: 100%; }
   .role-panes { grid-template-columns: 1fr; overflow: auto; }

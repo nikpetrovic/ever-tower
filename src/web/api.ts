@@ -1,5 +1,5 @@
-import type { Tool } from '../shared/tools.ts'
-import type { Assignment, Conversation, FolderList, NewRole, Obstacle, Outgoing, Person, Role, SessionChoices, TowerState } from '../shared/types.ts'
+import type { FolderKind } from '../shared/tools.ts'
+import type { RoleInput, Assignment, Conversation, FolderList, NewRole, Obstacle, Outgoing, Person, Role, SessionChoices, TowerState } from '../shared/types.ts'
 
 /** The server's answer when something can't be done, with what to do instead when it knows. */
 export class Refusal extends Error {
@@ -32,14 +32,14 @@ export async function loadSuggestion(itemId: string): Promise<string | null> {
   return text
 }
 
-export const loadFolders = async (tool: Tool, dir: string): Promise<FolderList> =>
+export const loadFolders = async (tool: FolderKind, dir: string): Promise<FolderList> =>
   (await check(await fetch(`/api/folders?${new URLSearchParams({ tool, dir })}`))).json() as Promise<FolderList>
 
 /** Whether EverTower starts again by itself. */
-export const chooseFolder = async (tool: Tool, dir: string): Promise<{ restarts: boolean }> =>
+export const chooseFolder = async (tool: FolderKind, dir: string): Promise<{ restarts: boolean }> =>
   (await check(await fetch('/api/places', json('PUT', { tool, dir })))).json() as Promise<{ restarts: boolean }>
 
-export async function createRole(role: Omit<Role, 'id'>): Promise<void> {
+export async function createRole(role: RoleInput): Promise<void> {
   await check(await fetch('/api/roles', json('POST', role)))
 }
 

@@ -1,5 +1,5 @@
 import { basename, join, resolve } from 'node:path'
-import { agentNameOf, isAuditor, isSameRole } from '../shared/roles.ts'
+import { agentNameOf, includedNameOf, isAuditor, isSameRole } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
@@ -12,9 +12,11 @@ import type { Member } from './config.ts'
 import type { PiRole, PiSession } from './piLink.ts'
 import { checkRole, fileFor, freshCommand, piRoleFor, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
+import { isLinked } from './roleFolders.ts'
+import type { RoleFolders } from './roleFolders.ts'
 import type { Store } from './store.ts'
 
-interface Deps { store: Store; claudeDir: string; /** Where the auditors run. */ towerDir?: string }
+interface Deps { store: Store; claudeDir: string; /** Where the auditors run. */ towerDir?: string; /** Roles outside of Claude Code's own folders. */ folders?: RoleFolders }
 /** What is needed to start someone new. */
 export interface NewStart extends NewRole { agent: string | null; readingTools: string[]; /** Where the session runs. */ folder: string; /** Another folder it may read. */ addDir?: string }
 
@@ -39,7 +41,7 @@ const readingToolsOf = (file: AgentFile | null) => READING_TOOLS.filter((t) => !
 const roleFile = (file: AgentFile): RoleFile => ({ path: file.path, tools: file.tools, instructions: file.instructions, print: printOf(file) })
 
 /** Answers whether people really have the roles EverTower shows. */
-export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
+export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders }: Deps) {
   const agentsIn = (path: string) => join(path, '.claude/agents')
   const personal = join(claudeDir, 'agents')
   /** What was read since the last `forget`, so that one look at everyone reads each folder once. */
@@ -51,7 +53,24 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
     known.set(key, files)
     return files
   }
-  const filesFor = (path: string): AgentFile[] => read([...new Set([agentsIn(path), agentsIn(repoForPath(store.config(), path)?.path ?? path), personal])])
+  const readFolder = (source: 'included' | 'own'): AgentFile[] => {
+    const folder = folders?.[source]
+    if (!folder) return []
+    const unlinked = !isLinked(folder)
+    return read([folder.dir]).map((f) => ({ ...f, source, ...(unlinked && { unlinked: true as const }) }))
+  }
+  /** The first of a name counts. Which of two files Claude Code would take from its personal folder and a linked one isn't certain. */
+  const withFolders = (near: AgentFile[]): AgentFile[] => {
+    const own = readFolder('own').map((f) => {
+      const other = near.find((x) => x.name === f.name && x.path.startsWith(personal))
+      return other ? { ...f, unclear: `there is another role with this name in ${other.path}. Rename one of them.` } : f
+    })
+    const twice = own.filter((f) => near.some((x) => x.name === f.name && x.path.startsWith(personal)))
+    const others = near.filter((f) => !twice.some((x) => x.name === f.name))
+    const files = [...others, ...own, ...readFolder('included')]
+    return files.filter((f, i) => files.findIndex((x) => x.name === f.name) === i)
+  }
+  const filesFor = (path: string): AgentFile[] => withFolders(read([...new Set([agentsIn(path), agentsIn(repoForPath(store.config(), path)?.path ?? path), personal])]))
   const pathOf = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.path ?? ''
   const repoLiaison = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.liaisonAgent
   const agentOf = (person: Member) => person.agent ?? (person.role === 'liaison' ? repoLiaison(person) : undefined) ?? null
@@ -213,13 +232,25 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER }: Deps) {
       const file = currentFile(name, session)
       return { name, description, obstacle: isPossible ? check(name, { ...session, startedWith: file?.name ?? null }) : noTower(name, project), folder: path, ...(path !== project && { addDir: project }), tools: file ? file.tools : null, agent: file?.name ?? null, readingTools: readingToolsOf(file) }
     }),
+    /** Files the user has put into the folder for own roles become roles by themselves, once. */
+    adopt(): void {
+      for (const { name, description, unclear } of readFolder('own')) {
+        if (unclear || name.length > 40 || store.roles().some((r) => agentNameOf(r.name) === name.toLowerCase())) continue
+        store.offerOwnRole({ id: `own:${name.toLowerCase()}`, name: name.replaceAll('-', ' '), description: description.slice(0, 500) })
+      }
+    },
     /** The roles, each with the place of its instructions. */
     withFiles(roles: Role[]): Role[] {
       const { repos } = store.config()
       // The auditors come with EverTower, also when its folder isn't one of the projects.
-      const files = read([...new Set([personal, ...repos.map((r) => agentsIn(r.path)), agentsIn(towerDir)])])
-      const names = (role: string) => (isSameRole(role, 'liaison') ? [...repos.flatMap((r) => r.liaisonAgent ?? `${r.name}-liaison`), 'liaison'] : [agentNameOf(role)])
-      return roles.map((r) => (isSameRole(r.name, 'worker') ? r : { ...r, file: files.find((f) => names(r.name).some((n) => n.toLowerCase() === f.name.toLowerCase()))?.path ?? null }))
+      const files = withFolders(read([...new Set([personal, ...repos.map((r) => agentsIn(r.path)), agentsIn(towerDir)])]))
+      const names = (role: string) => (isSameRole(role, 'liaison') ? [...repos.flatMap((r) => r.liaisonAgent ?? `${r.name}-liaison`), 'liaison'] : [agentNameOf(role)]).concat(includedNameOf(role))
+      const withFile = (r: Role): Role => {
+        // In this order: what a project or the user has comes before what is included.
+        const file = names(r.name).flatMap((n) => files.find((f) => f.name.toLowerCase() === n.toLowerCase()) ?? [])[0]
+        return { ...r, file: file?.path ?? null, ...(file?.unlinked && { needsSetup: true }), ...(file?.source && { source: file.source }) }
+      }
+      return roles.map((r) => (isSameRole(r.name, 'worker') ? r : withFile(r)))
     },
     restart: restartCommand,
   }

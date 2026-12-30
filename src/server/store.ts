@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { chmodSync, closeSync, mkdirSync, openSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { DEFAULT_ROLES, FIRST_ROLE_IDS, isSameRole } from '../shared/roles.ts'
+import { agentNameOf, DEFAULT_ROLES, FIRST_ROLE_IDS, isSameRole } from '../shared/roles.ts'
 import type { AgentFile } from './agentFiles.ts'
 import type { Assignment, Conversation, Outgoing, Person, Role } from '../shared/types.ts'
 import type { Config } from './config.ts'
@@ -322,7 +322,16 @@ export function openStore(file: string, config: Config) {
       if (before) run('UPDATE added SET role = ? WHERE role = ?', role.name, before.name)
       current = null
     },
-    deleteRole: (id: string): void => { run('DELETE FROM roles WHERE id = ?', id) },
+    /** A deleted one doesn't come back by itself, although its file stays. */
+    deleteRole: ({ id, name }: Role): void => {
+      run('DELETE FROM roles WHERE id = ?', id)
+      run('INSERT OR IGNORE INTO offered_roles VALUES (?)', `own:${agentNameOf(name)}`)
+    },
+    offerOwnRole(role: Role): void {
+      if (get('SELECT id FROM offered_roles WHERE id = ?', role.id)) return
+      run('INSERT INTO offered_roles VALUES (?)', role.id)
+      store.saveRole(role)
+    },
     /** Only for people the user has added. */
     setRoleOf: (person: string, role: string): boolean => {
       const isChanged = run('UPDATE added SET role = ? WHERE id = ? AND removed = 0', role, person)

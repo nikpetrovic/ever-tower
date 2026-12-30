@@ -1,0 +1,120 @@
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { FastifyInstance } from 'fastify'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { parseAgentFile, readAgentFiles } from '../../src/server/agentFiles.ts'
+import { createCollector } from '../../src/server/collector.ts'
+import type { Config } from '../../src/server/config.ts'
+import { buildServer } from '../../src/server/http.ts'
+import { createOutbox } from '../../src/server/outbox.ts'
+import { folderProblem } from '../../src/server/places.ts'
+import { roleFolders } from '../../src/server/roleFolders.ts'
+import { createRolesInUse } from '../../src/server/rolesInUse.ts'
+import type { OpenSession } from '../../src/server/rolesInUse.ts'
+import { openStore } from '../../src/server/store.ts'
+import type { Store } from '../../src/server/store.ts'
+import { DEFAULT_ROLES, includedNameOf } from '../../src/shared/roles.ts'
+import type { Role, TowerState } from '../../src/shared/types.ts'
+import { testConfig } from '../config.ts'
+
+const REPO = resolve(import.meta.dirname, '../..')
+let root: string, config: Config, store: Store, app: FastifyInstance
+const own = () => join(root, 'own')
+const agents = () => join(root, '.claude/agents')
+const link = () => { symlinkSync(join(REPO, 'roles'), join(agents(), 'ever-tower')); symlinkSync(own(), join(agents(), 'ever-tower-own')) }
+const file = (name: string, text = 'Do it.') => `---\nname: ${name}\ndescription: About ${name}\ntools: Read\n---\n${text}\n`
+const call = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, payload?: object) => app.inject({ method, url, headers: { host: 'localhost:4317' }, ...(payload && { payload }) })
+const roles = async () => (await call('GET', '/api/state')).json<TowerState>().roles
+const role = async (name: string) => (await roles()).find((r) => r.name === name)
+const inUse = () => createRolesInUse({ store, claudeDir: config.claudeDir, folders: roleFolders(config.claudeDir, own()) })
+const session = (startedWith: string | null, tool?: 'pi'): OpenSession => ({ startedWith, agent: { sessionId: 'abc', name: 's', project: 'x', path: root, status: 'idle', ...(tool && { tool }) }, ...(tool && { pi: { sessionId: 'abc', cwd: root, name: null, busy: false, takesRoles: true, tools: ['read', 'grep', 'find', 'ls', 'bash'], role: null } as OpenSession['pi'] }) } as OpenSession)
+
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'own-roles-')))
+  mkdirSync(agents(), { recursive: true })
+  mkdirSync(own())
+  config = { ...testConfig, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), rolesDir: own() }
+  store = openStore(join(root, 'data/tower.db'), config)
+  const collector = createCollector({ config, store, listAgents: async () => '[]' })
+  const outbox = createOutbox({ store, courier: { deliver: async () => new Map() } as never, states: collector.states, wake: async () => ({ ok: true, name: '' }), onChange: () => {} } as never)
+  app = buildServer({ config, store, collector, outbox, settings: { file: join(root, 'settings.json'), restart: null } } as never)
+})
+afterEach(async () => { await app.close(); store.close() })
+
+describe('roles that come with EverTower', () => {
+  it('have instructions and limits that can be told for sure', () => {
+    const files = readAgentFiles([join(REPO, 'roles')])
+    expect(files.map((f) => f.name)).toEqual(['liaison', 'researcher', 'reviewer', 'writer'].map(includedNameOf))
+    for (const f of files) {
+      expect([f.name, f.unclear, f.tools !== null && f.tools.length > 0]).toEqual([f.name, undefined, true])
+      expect(DEFAULT_ROLES.some((r) => includedNameOf(r.name) === f.name)).toBe(true)
+    }
+    expect(files.filter((f) => f.tools!.some((t) => t === 'Edit' || t === 'Write')).map((f) => f.name)).toEqual(['tower-writer'])
+  })
+  it('only work in Claude Code once they are linked, but in pi at once', async () => {
+    expect(await role('writer')).toMatchObject({ file: join(REPO, 'roles/tower-writer.md'), needsSetup: true, source: 'included' })
+    expect(inUse().check('reviewer', session('tower-reviewer'))).toMatchObject({ reason: expect.stringMatching(/doesn’t find/), ways: [{ steps: [{ command: expect.stringMatching(/npm run setup$/) }] }] })
+    expect(inUse().check('reviewer', session(null, 'pi'))).toBeNull()
+    link()
+    expect(await role('writer')).not.toHaveProperty('needsSetup')
+    expect(inUse().check('reviewer', session('tower-reviewer'))).toBeNull()
+    expect(inUse().check('reviewer', session(null))!.ways.at(-1)!.steps[0]!.command).toContain('claude --agent tower-reviewer')
+  })
+  it('never take the place of a file the user has', async () => {
+    link()
+    writeFileSync(join(agents(), 'writer.md'), file('writer'))
+    expect((await role('writer'))!.file).toBe(join(agents(), 'writer.md'))
+    expect(inUse().check('writer', session('writer'))).toBeNull()
+  })
+})
+
+describe('own roles', () => {
+  const critic = { name: 'Film critic', description: 'Says: "good" or bad', instructions: 'Watch films.\n---\nThen write.', access: 'read' }
+  it('are saved as a file that says the same, and never over another one', async () => {
+    expect((await call('POST', '/api/roles', critic)).statusCode).toBe(201)
+    const path = join(own(), 'film-critic.md')
+    expect(parseAgentFile(readFileSync(path, 'utf8'), path)).toMatchObject({ name: 'film-critic', description: critic.description, instructions: critic.instructions, tools: ['Read', 'Grep', 'Glob'] })
+    expect(await role('Film critic')).toMatchObject({ file: path, needsSetup: true, source: 'own' })
+    writeFileSync(join(own(), 'taken.md'), 'mine')
+    writeFileSync(join(agents(), 'home.md'), 'mine')
+    for (const name of ['taken', 'home', '../evil', 'x/y', 'žaba', 'Plan', 'General purpose', 'tower writer']) expect((await call('POST', '/api/roles', { ...critic, name })).statusCode, name).toBe(409)
+    expect(readFileSync(join(own(), 'taken.md'), 'utf8')).toBe('mine')
+    expect(readdirSync(own()).toSorted()).toEqual(['film-critic.md', 'taken.md'])
+    expect(await role('taken')).toBeUndefined()
+  })
+  it('can get instructions later, but only while they have none', async () => {
+    const { id } = (await call('POST', '/api/roles', { name: 'pilot', description: '' })).json<Role>()
+    expect((await role('pilot'))!.file).toBeNull()
+    const text = { name: 'pilot', description: 'Flies', instructions: 'Fly.', access: 'all' }
+    expect((await call('PATCH', `/api/roles/${id}`, text)).statusCode).toBe(200)
+    await call('PATCH', `/api/roles/${id}`, { ...text, instructions: 'Crash.' })
+    const path = join(own(), 'pilot.md')
+    expect(parseAgentFile(readFileSync(path, 'utf8'), path)).toMatchObject({ instructions: 'Fly.', tools: null })
+  })
+  it('appear by themselves when a file is put into the folder, but not again after they were deleted', async () => {
+    writeFileSync(join(own(), 'film-critic.md'), file('film-critic'))
+    const found = await role('film critic')
+    expect(found).toMatchObject({ description: 'About film-critic', source: 'own' })
+    expect((await call('DELETE', `/api/roles/${encodeURIComponent(found!.id)}`)).statusCode).toBe(204)
+    expect(await role('film critic')).toBeUndefined()
+    expect(existsSync(join(own(), 'film-critic.md'))).toBe(true)
+  })
+  it('count for nobody while two files have the same name', () => {
+    link()
+    for (const dir of [own(), agents()]) writeFileSync(join(dir, 'writer.md'), file('writer'))
+    expect(inUse().check('writer', session('writer'))!.ways[0]!.steps[0]!.text).toMatch(/another role with this name/)
+  })
+  it('can be somewhere else, but not where Claude Code looks anyway or where others can write', async () => {
+    const other = join(root, 'other')
+    mkdirSync(other)
+    expect((await call('PUT', '/api/places', { tool: 'roles', dir: agents() })).statusCode).toBe(400)
+    expect((await call('PUT', '/api/places', { tool: 'roles', dir: root })).statusCode).toBe(400)
+    expect((await call('PUT', '/api/places', { tool: 'roles', dir: other })).json()).toEqual({ restarts: false })
+    expect(JSON.parse(readFileSync(join(root, 'settings.json'), 'utf8'))).toEqual({ rolesDir: other })
+    writeFileSync(join(other, 'x.md'), '')
+    expect(folderProblem('roles', other)).toBeNull()
+    chmodSync(join(other, 'x.md'), 0o666)
+    expect(folderProblem('roles', other)).toMatch(/other accounts/)
+  })
+})

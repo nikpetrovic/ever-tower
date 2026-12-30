@@ -1,3 +1,4 @@
+import type { RoleAccess } from './roles.ts'
 import type { ChangedLine } from './diff.ts'
 import type { OtherTool, Tool } from './tools.ts'
 /** "waiting" needs the user in its console. "standby" has stopped until someone writes to it, as a liaison does between messages. */
@@ -39,7 +40,16 @@ export interface Role {
   description: string
   /** Where its instructions are. Null when there are none, so nobody can get it. Missing for a worker, who needs none. */
   file?: string | null
+  /** Claude Code doesn't find it before the user has run the setup. */
+  needsSetup?: true
+  /** Whose file it is, when it is neither in a project nor in Claude Code's folder. */
+  source?: 'included' | 'own'
 }
+/** What the user writes for a role of their own. */
+export interface RoleText { instructions: string; access: RoleAccess }
+
+/** With instructions when the user has written some. */
+export type RoleInput = Pick<Role, 'name' | 'description'> & Partial<RoleText>
 
 /** Why something can't be done, and what the user can do instead. */
 export interface Obstacle { reason: string; ways: Way[] }
@@ -279,6 +289,8 @@ export interface TowerState {
   yourPhoto: string | null
   running: RunningAgent[]
   roles: Role[]
+  /** Where the user's own roles are saved. Missing when that isn't set. */
+  rolesDir?: string
   /** Names of all projects someone can be started in. */
   projects: string[]
   conversations: Conversation[]
