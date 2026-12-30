@@ -2,26 +2,28 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isManIn, isUploaded, portraitsFor, suggestName } from '../shared/portraits.ts'
 import { isAuditor, isSameRole } from '../shared/roles.ts'
-import type { NewRole, Obstacle, Person } from '../shared/types.ts'
+import type { PortraitState, NewRole, Obstacle, Person } from '../shared/types.ts'
 import { loadNewRoles, meetCandidate, Refusal } from './api.ts'
 import { Modal } from './Modal.tsx'
 import { ObstacleBox } from './Obstacle.tsx'
 import { keepOwn, NameField } from './NameField.tsx'
 import type { TypedName } from './NameField.tsx'
 import { PhotoChoice } from './PhotoChoice.tsx'
+import { useCreated } from './useCreated.ts'
 
 /** Most often someone is needed who finds something out. */
 const FIRST_CHOICE = 'researcher'
 
-interface Props { projects: string[]; /** Also former ones. */ people: Person[]; usedPhotos: string[]; seed?: string | undefined; /** Someone who can't come back. Role and project are theirs. */ succeeds?: Person | undefined; onClose: () => void; onMet: (person: Person) => Promise<void> }
+interface Props { projects: string[]; /** Also former ones. */ people: Person[]; usedPhotos: string[]; seed?: string; portraits?: PortraitState | undefined; /** Someone who can't come back. Role and project are theirs. */ succeeds?: Person | undefined; onClose: () => void; onMet: (person: Person) => Promise<void> }
 
 /** Starts someone the user wants to get to know. */
-export function CandidateDialog({ projects, people, usedPhotos, seed = '', succeeds, onClose, onMet }: Props) {
+export function CandidateDialog({ projects, people, usedPhotos, seed = '', portraits, succeeds, onClose, onMet }: Props) {
   // The same start keeps its ID, so that trying again can't start two agents.
   const [id] = useState(() => crypto.randomUUID())
   const [project, setProject] = useState(succeeds?.repo ?? projects[0] ?? '')
   const [saidIsMan, setSaidIsMan] = useState<boolean | null>(null)
   const [known, setKnown] = useState<{ project: string; roles: NewRole[] } | null>(null)
+  const created = useCreated(portraits)
   const [chosenRole, setRole] = useState<string | null>(null)
   const [chosenPhoto, setPhoto] = useState<string | null>(null)
   const [typedName, setTypedName] = useState<TypedName | null>(null)
@@ -39,7 +41,7 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
   const roles = known?.project === project ? known.roles : []
   const role = succeeds ? roles.find((r) => isSameRole(r.name, succeeds.role)) : roles.find((r) => r.name === chosenRole) ?? roles.find((r) => r.name === FIRST_CHOICE && !r.obstacle) ?? roles.find((r) => !r.obstacle)
   const isMan = succeeds ? isManIn(succeeds.photo) ?? saidIsMan : null
-  const free = portraitsFor(role?.name ?? '', people, usedPhotos, isMan, seed)
+  const free = portraitsFor(role?.name ?? '', people, usedPhotos, isMan, seed, created.photos)
   const photo = free.length === 0 || (chosenPhoto !== null && isUploaded(chosenPhoto)) || free.some((p) => p.photo === chosenPhoto) ? chosenPhoto : free[0]!.photo
   const portrait = free.find((p) => p.photo === photo)
   const name = typedName?.text ?? (portrait && role ? suggestName(portrait, role.name, project) : '')
@@ -87,7 +89,7 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
         {role && isAuditor(role.name) && <p className="role hint">Works from EverTower’s own folder, where the instructions are, and can read the project from there.</p>}
         {role?.obstacle ? <ObstacleBox obstacle={role.obstacle} /> : (
           <>
-            <PhotoChoice photos={free.map((p) => ({ photo: p.photo, label: p.firstName }))} needsNew={free.length === 0} chosen={photo} onChoose={(next) => { setPhoto(next); setTypedName(keepOwn) }} />
+            <PhotoChoice created={{ ...created, create: () => { setPhoto(photo); created.create() } }} photos={free.map((p) => ({ photo: p.photo, label: p.firstName }))} needsNew={free.length === 0} chosen={photo} onChoose={(next) => { setPhoto(next); setTypedName(keepOwn) }} />
             <NameField id="candidate-name" value={name} onChange={setTypedName} isMan={portrait?.isMan ?? isMan} role={role?.name ?? ''} {...{ photo, project, people, seed }} />
           </>
         )}

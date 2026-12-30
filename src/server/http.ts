@@ -18,11 +18,13 @@ import { addCandidates } from './candidates.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
 import type { SignalService } from './signal.ts'
+import { IMAGES } from './images.ts'
+import type { PortraitMaker } from './portraitMaker.ts'
 import { fileNameOf, isReserved, overlapsClaude, writeRole } from './roleFolders.ts'
 import { folderProblem, listFolders, saveFolder, toFolder } from './places.ts'
 import type { Places } from './places.ts'
 import type { Suggester } from './suggest.ts'
-import { fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
+import { createdIsMan, fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
 import { isFixed, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
 import type { RoleAccess } from '../shared/roles.ts'
 import { addPerson, changeRole, comesBack, continueIn, succeed } from './roster.ts'
@@ -34,13 +36,7 @@ const MAX_PHOTO_BYTES = 2 * 1024 * 1024
 const KEEP_ALIVE_MS = 25_000
 const CONTENT_POLICY = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-const IMAGES = {
-  'image/png': { extension: 'png', matches: (b: Buffer) => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) },
-  'image/jpeg': { extension: 'jpg', matches: (b: Buffer) => b.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) },
-  'image/webp': { extension: 'webp', matches: (b: Buffer) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' },
-}
-
-interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
+interface Deps { /** Without it, no photos can be created. */ portraits?: PortraitMaker; config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -127,7 +123,7 @@ const PHOTO_TAKEN = 'This photo is already someone’s, or was. Please choose an
 /** Only names EverTower gives itself. */
 const UPLOADED = /^\/photos\/[0-9a-f-]{36}\.(?:png|jpg|webp)$/
 const NEEDS_MAN = 'A technical role needs a man’s photo'
-const isFitting = (photo: string, role: string) => PORTRAITS.every((p) => p.photo !== photo || fitsRole(p, role))
+const isFitting = (photo: string, role: string) => PORTRAITS.every((p) => p.photo !== photo || fitsRole(p, role)) && fitsRole({ isMan: createdIsMan(photo) ?? true }, role)
 
 function addRoles(app: FastifyInstance, { store, collector, config }: Deps): void {
   const newRole = z.object({
@@ -189,7 +185,7 @@ function addRoles(app: FastifyInstance, { store, collector, config }: Deps): voi
   })
 }
 
-function addPeople(app: FastifyInstance, { store, collector, outbox, employer }: Deps, photosDir: string): void {
+function addPeople(app: FastifyInstance, { store, collector, outbox, employer, portraits }: Deps, photosDir: string): void {
   const isPerson = isPersonIn(store)
   const knownRole = z.string().refine((role) => store.roles().some((r) => r.name === role), 'Unknown role')
   const someone = z.object({
@@ -198,7 +194,7 @@ function addPeople(app: FastifyInstance, { store, collector, outbox, employer }:
     print: z.string().optional(),
     name,
     role: z.string().trim().min(1).max(40, 'The name of the role is too long'),
-    photo: z.string().refine((photo) => PORTRAITS.some((p) => p.photo === photo) || (UPLOADED.test(photo) && existsSync(join(photosDir, basename(photo)))), 'Please choose one of the photos'),
+    photo: z.string().refine((photo) => PORTRAITS.some((p) => p.photo === photo) || ((UPLOADED.test(photo) || createdIsMan(photo) !== null) && existsSync(join(photosDir, basename(photo)))), 'Please choose one of the photos'),
   })
   const newPerson = someone.extend({ assignment: assignment.optional() }).refine(({ role, photo }) => isFitting(photo, role), NEEDS_MAN)
   const newSuccessor = someone.omit({ role: true }).extend({ /** Someone who is lost. */ succeeds: z.string(), /** Only needed when no photo tells. */ isMan: z.boolean().optional() })
@@ -327,6 +323,14 @@ function addPeople(app: FastifyInstance, { store, collector, outbox, employer }:
     const photo = savePhoto(request.headers['content-type'], request.body)
     return photo ? reply.send(store.updatePerson(request.params.id, { photo })) : refuse(reply, 415, NO_PICTURE)
   })
+  if (portraits) {
+    app.get('/api/portraits', () => portraits.state())
+    app.post('/api/portraits', (_request, reply) => {
+      portraits.start()
+      return reply.code(202).send(portraits.state())
+    })
+    app.addHook('onClose', () => portraits.stop())
+  }
   /** For someone who isn't there yet. */
   app.post<{ Body: Buffer }>('/api/photos', { bodyLimit: MAX_PHOTO_BYTES }, (request, reply) => {
     const photo = Buffer.isBuffer(request.body) ? savePhoto(request.headers['content-type'], request.body) : null
@@ -476,7 +480,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(),
+      people: store.people(), ...(deps.portraits && { portraits: deps.portraits.state() }), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

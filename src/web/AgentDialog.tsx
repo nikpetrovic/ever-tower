@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { fitsRole, isManIn, isUploaded, portraitsFor, suggestName } from '../shared/portraits.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
-import type { Assignment, Lost, Obstacle, Person, Returning, RoleFile, RunningAgent, SessionChoices } from '../shared/types.ts'
+import type { PortraitState, Assignment, Lost, Obstacle, Person, Returning, RoleFile, RunningAgent, SessionChoices } from '../shared/types.ts'
 import { addPerson, continueAs } from './api.ts'
 import { AssignmentFields } from './Assignment.tsx'
 import { StatusTag } from './Consoles.tsx'
@@ -12,13 +12,14 @@ import { ObstacleBox } from './Obstacle.tsx'
 import { keepOwn, NameField } from './NameField.tsx'
 import type { TypedName } from './NameField.tsx'
 import { PhotoChoice } from './PhotoChoice.tsx'
+import { useCreated } from './useCreated.ts'
 import { toolsText } from './RoleChange.tsx'
 import { useChoices } from './useChoices.ts'
 
 const SOMEONE_NEW = ''
 const FIRST_CHOICE = 'worker'
 
-interface Props { agent: RunningAgent; /** Also former ones. */ people: Person[]; usedPhotos: string[]; seed?: string | undefined; onClose: () => void; onAdded: () => Promise<void> }
+interface Props { agent: RunningAgent; /** Also former ones. */ people: Person[]; usedPhotos: string[]; seed?: string; portraits?: PortraitState | undefined; onClose: () => void; onAdded: () => Promise<void> }
 
 /** The role the agent already has, unless the user wants another one. */
 function suggestRole({ roles }: SessionChoices): string {
@@ -63,8 +64,9 @@ const TakesOver = ({ from: { name, role } }: { from: Lost }) => (
 )
 
 /** What is known about an open session, and who it could be. Only what really works can be chosen and added. */
-export function AgentDialog({ agent: first, people, usedPhotos, seed = '', onClose, onAdded }: Props) {
+export function AgentDialog({ agent: first, people, usedPhotos, seed = '', portraits, onClose, onAdded }: Props) {
   const { choices, isClosed, error: loadError } = useChoices(first.sessionId)
+  const created = useCreated(portraits)
   const [chosenWho, setWho] = useState<string | null>(null)
   const [saidIsMan, setSaidIsMan] = useState<boolean | null>(null)
   const [chosenRole, setChosenRole] = useState<string | null>(null)
@@ -84,7 +86,7 @@ export function AgentDialog({ agent: first, people, usedPhotos, seed = '', onClo
   const role = lost?.role ?? chosenRole ?? (choices ? suggestRole(choices) : FIRST_CHOICE)
   const isMan = lost ? lost.isMan ?? saidIsMan : null
   const knowsGender = !lost || isMan !== null
-  const free = portraitsFor(role, people, usedPhotos, isMan, seed)
+  const free = portraitsFor(role, people, usedPhotos, isMan, seed, created.photos)
   // Whoever was removed can come back, with the same photo.
   const before = !lost && choices?.before && (isManIn(choices.before.photo) !== false || fitsRole({ isMan: false }, role)) ? choices.before : undefined
   const photos = [...(before ? [{ photo: before.photo, label: before.name }] : []), ...free.map((p) => ({ photo: p.photo, label: p.firstName }))]
@@ -167,7 +169,7 @@ export function AgentDialog({ agent: first, people, usedPhotos, seed = '', onClo
                 ))}
               </fieldset>
             )}
-            {choices && knowsGender && <PhotoChoice photos={photos} needsNew={free.length === 0} chosen={chosenPhoto} onChoose={choosePhoto} />}
+            {choices && knowsGender && <PhotoChoice created={{ ...created, create: () => { setPhoto(chosenPhoto); created.create() } }} photos={photos} needsNew={free.length === 0} chosen={chosenPhoto} onChoose={choosePhoto} />}
             {before && <p className="role hint">{before.photo === chosenPhoto ? `${before.name} comes back, with all earlier messages.` : before.isTheirs ? `This was ${before.name}’s session, so the earlier messages come back too.` : `The first photo is ${before.name}’s, who was removed. Choose it only if this is ${before.name} again.`}</p>}
             <NameField id="agent-name" value={name} onChange={setTypedName} photo={chosenPhoto} isMan={portrait?.isMan ?? isMan} {...{ role, people, seed }} project={agent.project} />
             {!lost && <AssignmentFields value={{ topic, text }} isOptional onChange={setAssignment} />}
