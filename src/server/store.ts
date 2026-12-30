@@ -93,6 +93,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS approved_roles (person TEXT PRIMARY KEY, role TEXT, file TEXT);
   CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT, description TEXT);
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS installation (id INTEGER PRIMARY KEY CHECK (id = 1), seed TEXT);
   CREATE TABLE IF NOT EXISTS signal_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT);
   CREATE TABLE IF NOT EXISTS signal_messages (key TEXT PRIMARY KEY, kind TEXT, chat TEXT, at TEXT, text TEXT, state TEXT, reason TEXT, stamps TEXT, item TEXT);
   CREATE INDEX IF NOT EXISTS signal_states ON signal_messages (state);
@@ -280,6 +281,11 @@ export function openStore(file: string, config: Config) {
       UNION ALL SELECT at FROM receipts WHERE session = ?1 UNION ALL SELECT at FROM sends WHERE session = ?1 UNION ALL SELECT at FROM touches WHERE session = ?1)`, session)?.at ?? null,
     /** Names of people who were removed and may come back. */
     removedNames: (): { id: string; name: string }[] => all<{ id: string; name: string }>('SELECT a.id, COALESCE(p.name, a.name) AS name FROM added a LEFT JOIN people p ON p.id = a.id WHERE a.removed = 1'),
+    /** Random, and kept, so that every installation suggests its own names and photos. */
+    seed: (): string => {
+      run('INSERT OR IGNORE INTO installation VALUES (1, ?)', randomUUID())
+      return get<{ seed: string }>('SELECT seed FROM installation')!.seed
+    },
     usedPhotos: (): string[] => all<{ photo: string }>('SELECT photo FROM used_photos ORDER BY rowid').map((p) => p.photo),
     /** Who has or had this photo. */
     photoOwner: (photo: string): string | null => get<{ person: string }>('SELECT person FROM used_photos WHERE photo = ?', photo)?.person ?? null,

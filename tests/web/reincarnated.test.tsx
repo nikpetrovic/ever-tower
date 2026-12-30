@@ -2,6 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MEN, WOMEN } from '../../src/shared/names.ts'
 import { PORTRAITS } from '../../src/shared/portraits.ts'
 import type { Lost, Person, PersonState, RunningAgent, SessionChoices, TowerState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
@@ -47,6 +48,33 @@ describe('taking over from someone who can’t come back', () => {
     expect(dialog().getByLabelText<HTMLInputElement>('Name').value).toBe('Clara R News')
     await userEvent.click(dialog().getByRole('button', { name: 'Take over from Marina R News' }))
     expect(posted()).toEqual([{ sessionId: 's1', name: 'Clara R News', photo: '/faces/clara.jpg', succeeds: 'm', isMan: false }])
+  })
+  it('suggests other names of the same gender, but never replaces a typed one', async () => {
+    await open({ seed: 'one' })
+    const name = await dialog().findByLabelText<HTMLInputElement>('Name')
+    const first = name.value
+    await userEvent.click(dialog().getByRole('button', { name: 'Suggest another name' }))
+    expect(name.value).not.toBe(first)
+    expect(WOMEN).toContain(name.value.split(' ')[0])
+    const [, second] = dialog().getAllByRole<HTMLInputElement>('radio', { name: /^[A-Z]/ })
+    await userEvent.click(second!)
+    expect(name.value).toBe(`${second!.getAttribute('aria-label')} R News`)
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Vera')
+    await userEvent.click(dialog().getAllByRole('radio', { name: /^[A-Z]/ })[2]!)
+    expect(name.value).toBe('Vera')
+  })
+  it('takes an own photo while there are others, and suggests a name for it', async () => {
+    answer = choicesFor(session, {}, {})
+    await open({ seed: 'one' })
+    await userEvent.upload(await dialog().findByLabelText('Your own photo'), new File(['x'], 'x.jpg', { type: 'image/jpeg' }))
+    await dialog().findByAltText('The new photo')
+    // A worker has a technical role.
+    expect(dialog().queryByRole('button', { name: 'Suggest a woman’s name' })).toBeNull()
+    await userEvent.click(dialog().getByRole('button', { name: 'Suggest a man’s name' }))
+    expect(MEN).toContain(dialog().getByLabelText<HTMLInputElement>('Name').value.split(' ')[0])
+    await userEvent.click(dialog().getByRole('button', { name: 'Add to EverTower' }))
+    expect(posted()[0]).toMatchObject({ photo: '/photos/new.jpg' })
   })
   it('can still be someone new', async () => {
     await open()

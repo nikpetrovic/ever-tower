@@ -455,7 +455,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(),
+      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), projects: employer ? store.config().repos.map((r) => r.name) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

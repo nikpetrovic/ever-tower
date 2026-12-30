@@ -5,6 +5,7 @@ import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtemp
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { piConfig, testConfig } from '../config.ts'
@@ -70,6 +71,11 @@ test.beforeEach(async () => {
   append('ever-news', 'nl', fx.agentSetting('ever-news-liaison', 'nl'), fx.userTurn('start', { sessionId: 'nl', cwd: repo('ever-news') }))
   append('ever-admin', 'al', fx.agentSetting('ever-admin-liaison', 'al'), fx.agentName('ever-admin-liaison', 'al'), fx.userTurn('start', { sessionId: 'al', cwd: repo('ever-admin') }))
   inbox('# Inbox\n\n## Needs the user\n\n- 2026-01-01 First question\n', new Date('2026-01-01T00:00:00').toISOString())
+  // Names and photos are random on a real installation. An empty seed keeps the ones these tests know.
+  mkdirSync(join(root, 'data'), { mode: 0o700 })
+  const db = new DatabaseSync(join(root, 'data/tower.db'))
+  db.exec("CREATE TABLE installation (id INTEGER PRIMARY KEY CHECK (id = 1), seed TEXT); INSERT INTO installation VALUES (1, '')")
+  db.close()
   await startTower()
 })
 test.afterEach(async () => {

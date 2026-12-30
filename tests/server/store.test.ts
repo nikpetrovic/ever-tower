@@ -64,3 +64,10 @@ describe('a database from before messages to everyone', () => {
     store.close()
   })
 })
+
+it('gives every installation a seed of its own, and keeps it', () => {
+  const [a, b] = [0, 1].map(() => mkdtempSync(join(tmpdir(), 'tower-seed-')))
+  const seedIn = (dataDir: string) => openStore(join(dataDir, 'tower.db'), testConfig).seed()
+  expect(seedIn(a!)).toBe(seedIn(a!))
+  expect(seedIn(a!)).not.toBe(seedIn(b!))
+})

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
-import { expect, it } from 'vitest'
-import { isManIn, PORTRAITS, portraitsFor, suggestName } from '../../src/shared/portraits.ts'
+import { describe, expect, it } from 'vitest'
+import { MEN, WOMEN } from '../../src/shared/names.ts'
+import { isManIn, namesFor, PORTRAITS, portraitsFor, suggestName } from '../../src/shared/portraits.ts'
 import { testConfig } from '../config.ts'
 
 it('offers men for technical roles, women for liaisons, and both for others', () => {
@@ -28,4 +29,27 @@ it('has every photo', () => {
 it('suggests a name like the others', () => {
   const [leo] = PORTRAITS
   expect([suggestName(leo!, 'worker', 'ever-tower'), suggestName(leo!, 'liaison', 'eversoft'), suggestName(leo!, '', 'a/my_book')]).toEqual(['Leo W Tower', 'Leo L Eversoft', 'Leo Book'])
+})
+describe('on every installation', () => {
+  const [a, b] = ['one', 'two'].map((seed) => portraitsFor('researcher', [], [], null, seed))
+  it('has other names and another order, but always the same ones for itself', () => {
+    expect(a!.map((p) => p.firstName)).not.toEqual(b!.map((p) => p.firstName))
+    expect(a!.map((p) => p.photo)).not.toEqual(b!.map((p) => p.photo))
+    expect(portraitsFor('researcher', [], [], null, 'one')).toEqual(a)
+  })
+  it('gives every photo a name of its own that fits', () => {
+    for (const seed of Array.from({ length: 50 }, (_, i) => `s${i}`)) {
+      const all = portraitsFor('researcher', [], [], null, seed)
+      expect(new Set(all.map((p) => p.firstName)).size).toBe(PORTRAITS.length)
+      expect(all.every((p) => (p.isMan ? MEN : WOMEN).includes(p.firstName))).toBe(true)
+    }
+    expect(MEN.filter((n) => WOMEN.includes(n))).toEqual([])
+    expect([new Set(MEN).size, new Set(WOMEN).size]).toEqual([MEN.length, WOMEN.length])
+  })
+  it('skips names that someone has, and has some for own photos too', () => {
+    const [first] = a!
+    const taken = { ...testConfig.people[0]!, name: `${first!.firstName} W News` }
+    expect(portraitsFor('researcher', [taken], [], null, 'one').map((p) => p.firstName)).not.toContain(first!.firstName)
+    expect(namesFor('/photos/x.jpg', false, [], 'one').every((n) => WOMEN.includes(n))).toBe(true)
+  })
 })
