@@ -16,6 +16,8 @@ const CODE_TRIES = 5
 const MOST_ACCEPTED = 5
 /** A message from the phone that is older was written for another moment: the computer was asleep, or off. */
 const TOO_LATE_MS = 60 * 60_000
+/** Who answers sooner is still being read in the session. */
+const QUICK_ANSWER_MS = 60_000
 const LONGEST_TEXT = 10_000
 const FIRST_RETRY_MS = 5000
 const LONGEST_RETRY_MS = 5 * 60_000
@@ -187,7 +189,15 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
       return copy ? [{ ...copy, item: item.id }] : []
     })
     const added = copies.filter(({ key, text, item }) => add({ key, kind: 'copy', chat: chat.id, text, item, state: 'waiting' }))
-    if (added.length > 0) void pump()
+    const announced = among.filter((i) => i.at > since && announce(i, chat, nameOf))
+    if (added.length + announced.length > 0) void pump()
+  }
+  /** An answer in the session itself stays there, so the phone only hears that there is one. */
+  const announce = ({ id, from, to, at, typedAt, tool }: Item, { members }: Conversation, nameOf: (id: string) => string): boolean => {
+    if (typedAt === undefined || from.type !== 'person' || to?.type !== 'you' || !members.includes(from.personId)) return false
+    const time = Date.parse(at)
+    if (time - Date.parse(typedAt) < QUICK_ANSWER_MS || now() - time > TOO_LATE_MS) return false
+    return add({ key: `answered:${id}`, kind: 'notice', chat: '', text: `EverTower: ${nameOf(from.personId)} has answered you in the session. Read it in ${tool ? '' : 'the Claude app or in '}EverTower.`, state: 'waiting' })
   }
 
   /** The session of a member that gets a message: where the work is, or the one that is woken. */

@@ -469,6 +469,48 @@ describe('with agents', () => {
     await arrives(closing('news-worker', 'Did it', { chat: 'c1', at: later() }))
     expect(texts()).toEqual(['You, in EverTower: Do it', `${nameOf('news-worker')}: Did it`])
   })
+  describe('an answer in the session itself', () => {
+    const typed = (id: string, o: Partial<Item> = {}, minutes = 5) => {
+      const typedAt = later()
+      return closing('news-worker', 'All done, the secret plan is ready', { id, typedAt, at: later(minutes * 60_000), ...o })
+    }
+    it('is announced on the phone once, without its text', async () => {
+      const answer = typed('a')
+      await arrives(answer)
+      signal.itemsChanged([answer])
+      await flush()
+      expect(texts()).toEqual([`EverTower: ${nameOf('news-worker')} has answered you in the session. Read it in the Claude app or in EverTower.`])
+      await signal.stop()
+      signal = create()
+      signal.start()
+      await flush()
+      expect(sent).toHaveLength(1)
+      expect(signal.items()).toEqual([])
+    })
+    it('names the Claude app only for Claude Code', async () => {
+      await arrives(typed('a', { tool: 'pi' }))
+      expect(texts()[0]).toMatch(/in the session\. Read it in EverTower\.$/)
+    })
+    it('is not announced when it came quickly, is old, or is from someone else', async () => {
+      await arrives(typed('quick', {}, 0.5))
+      await arrives({ ...typed('other'), from: { type: 'person', personId: 'admin-worker' } })
+      await arrives(closing('news-worker', 'To another agent', { at: later() }))
+      const old = typed('old')
+      now += 61 * 60_000
+      await arrives(old)
+      await arrives(typed('before', { at: '2026-01-01T00:00:00.000Z' }))
+      expect(sent).toEqual([])
+    })
+    it('is not announced without a phone', async () => {
+      await signal.disconnect()
+      await arrives(typed('a'))
+      expect(sent).toEqual([])
+    })
+    it('comes as a whole when it belongs to the conversation', async () => {
+      await arrives(closing('news-worker', 'Here', { chat: 'c1', at: later() }))
+      expect(texts()).toEqual([`${nameOf('news-worker')}: Here`])
+    })
+  })
   describe('choosing whom to talk to', () => {
     const now_ = () => store.conversations().find((c) => c.members.includes('signal') && !c.closed)!
     it('creates the conversation, moves there, and tells the page and the phone', async () => {

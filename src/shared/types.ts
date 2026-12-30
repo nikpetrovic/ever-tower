@@ -168,6 +168,8 @@ export interface Item {
   aside?: true
   /** The conversation it was written in, for the user's messages there and the replies to them. */
   chat?: string
+  /** Only for closing replies to what the user typed in that session itself: when that was. */
+  typedAt?: string
   /** Null unless the user wrote it in EverTower. */
   outgoing: Outgoing | null
   /** Only on the page: a message to everyone stands for the copies its receivers got. */
