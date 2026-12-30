@@ -36,7 +36,7 @@ export const placeOf = (path: string): string => {
 const unquote = (text: string) => text.trim().replace(/^(["'])(.*)\1$/, '$2')
 
 /** A comma inside brackets belongs to the tool, as in "Bash(git log, git diff)". */
-const splitList = (text: string): string[] => text.replace(/^\[(.*)\]$/, '$1').split(/,(?![^(]*\))/).map(unquote).filter(Boolean)
+export const splitList = (text: string): string[] => text.replace(/^\[(.*)\]$/, '$1').split(/,(?![^(]*\))/).map(unquote).filter(Boolean)
 
 const LIMITS = ['tools', 'disallowedTools']
 const PLAIN_FIELD = /^(?!(?:tools|disallowedTools)\s*:)([\w-]+):[ \t]+([^\s"'|>[{&*!#].*)$/gm

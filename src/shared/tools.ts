@@ -2,7 +2,7 @@
 export type OtherTool = 'pi' | 'copilot'
 export type Tool = 'claude' | OtherTool
 /** What the user can choose a folder for. */
-export type FolderKind = Tool | 'roles'
+export type FolderKind = Tool | 'roles' | 'workflows'
 
 export const TOOL_NAMES: Readonly<Record<Tool, string>> = { claude: 'Claude Code', pi: 'pi', copilot: 'GitHub Copilot' }
 export const TOOLS = Object.keys(TOOL_NAMES) as Tool[]

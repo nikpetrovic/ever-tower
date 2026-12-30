@@ -36,6 +36,8 @@ export interface Config {
   copilot?: CopilotConfig
   /** The user's own roles. Without it, the roles that come with EverTower aren't offered either. */
   rolesDir?: string
+  /** Where files with workflows are found. Without one, a folder in `dataDir`. */
+  workflowsDir?: string
   /** Sessions that were given to someone, in any tool. This comes before every other rule. Null when that person was removed: then it is nobody's. */
   owners?: Record<string, string | null>
 }
@@ -50,6 +52,7 @@ const schema = z.object({
   pi: z.object({ dir: text, linkDir: text, people: z.array(z.object({ path: text, person: text })) }).optional(),
   copilot: z.object({ dir: text, linkDir: text }).optional(),
   rolesDir: text.optional(),
+  workflowsDir: text.optional(),
 })
 
 function checkPeople(file: string, repos: RepoConfig[], people: Member[], inPi: string[]): void {
@@ -86,7 +89,7 @@ export function loadConfig(file: string, defaults?: Partial<z.input<typeof schem
   const parsed = schema.safeParse(isObject ? { ...defaults, ...written } : written)
   if (!parsed.success) throw new Error(`${file}: ${z.prettifyError(parsed.error)}`)
   const toPath = (p: string) => (p === '~' || p.startsWith('~/') ? resolve(homedir(), p.slice(2)) : resolve(dirname(file), p))
-  const { repos, people, port, claudeDir, dataDir, pi, copilot, rolesDir } = parsed.data
+  const { repos, people, port, claudeDir, dataDir, pi, copilot, rolesDir, workflowsDir } = parsed.data
   const inPi = pi?.people.map((p) => p.person) ?? []
   checkPeople(file, repos, people, inPi)
   return {
@@ -98,6 +101,7 @@ export function loadConfig(file: string, defaults?: Partial<z.input<typeof schem
     ...(pi && { pi: { dir: toPath(pi.dir), linkDir: toPath(pi.linkDir), people: pi.people.map((p) => ({ ...p, path: toPath(p.path) })) } }),
     ...(copilot && { copilot: { dir: toPath(copilot.dir), linkDir: toPath(copilot.linkDir) } }),
     ...(rolesDir && { rolesDir: toPath(rolesDir) }),
+    ...(workflowsDir && { workflowsDir: toPath(workflowsDir) }),
   }
 }
 

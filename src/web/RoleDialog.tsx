@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { agentNameOf, isFixed, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
 import type { RoleAccess } from '../shared/roles.ts'
@@ -6,15 +6,26 @@ import { readinessOf, toolsFor } from '../shared/roleTools.ts'
 import type { Readiness } from '../shared/roleTools.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Person, Place, Role, RoleInput } from '../shared/types.ts'
-import { chooseFolder, createRole, send } from './api.ts'
-import { FolderChoice } from './FolderChoice.tsx'
+import { canBeReplaced, canBeUsed, combined } from '../shared/importChoices.ts'
+import type { RoleContent, RoleDetails } from '../shared/imports.ts'
+import type { Tool } from '../shared/tools.ts'
+import { createRole, loadRoleDetails, send } from './api.ts'
+import { FolderFooter } from './FolderFooter.tsx'
+import { MergeFields } from './MergeFields.tsx'
+import type { MergeResult } from './MergeFields.tsx'
+import { Changes, RoleFields, UsedBy } from './RoleFields.tsx'
 import { groupOf, matches, ROLE_GROUPS } from '../shared/roleGroups.ts'
 import type { RoleGroup } from '../shared/roleGroups.ts'
 import { Modal } from './Modal.tsx'
 import { Face } from './people.tsx'
 import { Dropdown } from './Dropdown.tsx'
-import { TINTS } from './PersonWindow.tsx'
+import { roleOption, TINTS } from './PersonWindow.tsx'
 import { RoleIcon } from './RoleIcon.tsx'
+
+const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
+const replacementOf = ({ id, print }: RoleDetails, { description, instructions, tools }: RoleContent) => ({ id, before: print, description, instructions, tools })
+const saveRoles = (create: RoleContent[], replace: ReturnType<typeof replacementOf>[]) => send('POST', '/api/imports/roles', { create, replace })
 
 interface FormProps { role: Role | null; /** Instructions can be written here, because there are none yet. */ canWrite: boolean; onSave: (role: RoleInput) => void; onCancel: () => void }
 
@@ -50,33 +61,95 @@ function RoleForm({ role, canWrite, onSave, onCancel }: FormProps) {
   )
 }
 
-/** Where own roles are saved, and how to have them somewhere else. */
-function OwnFolder({ dir }: { dir: string }) {
-  const [isChoosing, setChoosing] = useState(false)
+/** Changes the instructions of an own role. */
+function InstructionsForm({ id, onSaved, onCancel }: { id: string; onSaved: () => Promise<void>; onCancel: () => void }) {
+  const [details, setDetails] = useState<RoleDetails | null>(null)
+  const [content, setContent] = useState<RoleContent | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [said, setSaid] = useState<{ text: string; isError: boolean } | null>(null)
-  const save = async (chosen: string) => {
+  useEffect(() => {
+    let isGone = false
+    loadRoleDetails(id).then((d) => { if (!isGone) { setDetails(d); setContent(d) } }, (e: unknown) => { if (!isGone) setError(messageOf(e)) })
+    return () => { isGone = true }
+  }, [id])
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!details || !content) return
     setBusy(true)
     try {
-      const { restarts } = await chooseFolder('roles', chosen)
-      setChoosing(false)
-      setSaid({ text: `Saved. ${restarts ? 'EverTower restarts.' : 'Restart EverTower.'} Then run “npm run setup” once, so that all your agents find your roles there. Files in the old folder stay where they are.`, isError: false })
+      await saveRoles([], [replacementOf(details, content)])
+      await onSaved()
     } catch (e) {
-      setSaid({ text: e instanceof Error ? e.message : String(e), isError: true })
-    } finally {
+      setError(messageOf(e))
       setBusy(false)
     }
   }
   return (
-    <footer>
-      {isChoosing
-        ? <FolderChoice tool="roles" from={dir} busy={busy} onChoose={(d) => void save(d)} onCancel={() => { setChoosing(false); setSaid(null) }} />
-        : <p>Your own roles are saved in <code>{dir}</code> <button type="button" className="quiet" onClick={() => { setSaid(null); setChoosing(true) }}>Change folder</button></p>}
-      {said && <p className={said.isError ? 'error' : 'role'} role={said.isError ? 'alert' : 'status'}>{said.text}</p>}
-    </footer>
+    <form className="role-form" onSubmit={(e) => void save(e)}>
+      {details && content && <>
+        <RoleFields content={content} canRename={false} onChange={setContent} />
+        <Changes before={details.instructions} after={content.instructions} />
+        <UsedBy details={details} />
+        {details.versions.length > 0 && <section className="role-versions"><h3>Earlier versions</h3><ul>{details.versions.map((v) => <li key={v.id}>{day.format(new Date(v.at))} <button type="button" className="quiet" onClick={() => setContent({ ...v, name: details.name })}>Put into the fields</button></li>)}</ul></section>}
+      </>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="primary" disabled={busy || !content?.instructions.trim()}>Save</button>
+      </div>
+    </form>
   )
 }
 
+/** Makes one role of two that are already here. */
+function MergeForm({ role, roles, ai, onSaved, onCancel }: { role: Role; roles: Role[]; ai: Tool | null; onSaved: () => Promise<void>; onCancel: () => void }) {
+  const [pair, setPair] = useState<{ a: RoleDetails; b: RoleDetails } | null>(null)
+  const [result, setResult] = useState<MergeResult | null>(null)
+  const [other, setOther] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const wanted = useRef('')
+  const choose = async (id: string) => {
+    wanted.current = id
+    setOther(id)
+    setPair(null)
+    setError(null)
+    try {
+      const [a, b] = await Promise.all([loadRoleDetails(role.id), loadRoleDetails(id)])
+      if (wanted.current !== id) return
+      setPair({ a, b })
+      setResult({ content: combined(a, b), into: 'new', contradictions: [] })
+    } catch (e) {
+      if (wanted.current === id) setError(messageOf(e))
+    }
+  }
+  // Only one of them can be the one that changes: the chosen one first.
+  const target = pair && (pair.a.canChange ? pair.a : pair.b)
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!target || !result) return
+    setBusy(true)
+    try {
+      await (result.into === 'new' ? saveRoles([result.content], []) : saveRoles([], [replacementOf(target, result.content)]))
+      await onSaved()
+    } catch (e) {
+      setError(messageOf(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <form className="role-form" onSubmit={(e) => void save(e)}>
+      <label htmlFor="merge-with">With</label>
+      <Dropdown id="merge-with" placeholder="Choose a role" value={other} options={canBeUsed(roles).filter((r) => r.id !== role.id).map((r) => ({ ...roleOption(r.name), value: r.id }))} onChange={(id) => void choose(id)} />
+      {pair && result && <MergeFields key={other} a={pair.a} b={pair.b} details={target} ai={ai} result={result} onChange={setResult} />}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="primary" disabled={busy || !pair || !result?.content.name.trim() || !result.content.instructions.trim()}>Save</button>
+      </div>
+    </form>
+  )
+}
 
 const FOR_TOOL = { ready: 'ready', setup: 'needs the setup once', no: 'not possible' } as const
 
@@ -95,9 +168,9 @@ function ToolsOf({ role, places }: { role: Role; places: Place[] | undefined }) 
   )
 }
 
-interface DetailsProps { places: Place[] | undefined; role: Role; people: Person[]; canWrite: boolean; onEdit: () => void; onDelete: () => void }
+interface DetailsProps { places: Place[] | undefined; role: Role; people: Person[]; canWrite: boolean; /** Missing when it isn't possible. */ onInstructions?: (() => void) | undefined; onMerge?: (() => void) | undefined; onEdit: () => void; onDelete: () => void }
 
-function Details({ places, role, people, canWrite, onEdit, onDelete }: DetailsProps) {
+function Details({ places, role, people, canWrite, onInstructions, onMerge, onEdit, onDelete }: DetailsProps) {
   const { name, description, file, source } = role
   return (
     <>
@@ -110,10 +183,12 @@ function Details({ places, role, people, canWrite, onEdit, onDelete }: DetailsPr
       {file === null && canWrite && <button type="button" className="new-agents" onClick={onEdit}>Write instructions</button>}
       {file && <p className="role"><code>{file}</code></p>}
       {source === 'included' && <p className="role">Comes with EverTower.</p>}
-      {source === 'own' && <p className="role">Your own role. Edit the file to change the instructions. It stays when you delete the role here.</p>}
+      {source === 'own' && <p className="role">Your own role. The file stays when you delete the role here.</p>}
       {file === undefined && <p className="role">A standard agent. It needs no instructions.</p>}
       {file && <ToolsOf role={role} places={places} />}
       <div className="role-actions">
+        {onInstructions && <button type="button" className="quiet" onClick={onInstructions}>Change instructions</button>}
+        {onMerge && <button type="button" className="quiet" onClick={onMerge}>Merge with another role</button>}
         <button type="button" className="quiet" aria-label={`Edit ${name}`} onClick={onEdit}>Edit</button>
         {!isFixed(role) && <button type="button" className="quiet" aria-label={`Delete ${name}`} onClick={onDelete}>Delete</button>}
       </div>
@@ -138,10 +213,10 @@ const Card = ({ readiness, role: { name, description }, people, isChosen, onChoo
   </li>
 )
 
-interface Props { places?: Place[] | undefined; roles: Role[]; people: Person[]; /** Missing when own roles have no folder. */ rolesDir?: string | undefined; onClose: () => void; onSaved: () => Promise<void> }
+interface Props { /** Who would combine instructions. */ ai?: Tool | null; canMerge?: boolean; places?: Place[] | undefined; roles: Role[]; people: Person[]; /** Missing when own roles have no folder. */ rolesDir?: string | undefined; onClose: () => void; onSaved: () => Promise<void> }
 
 /** All roles as cards, in groups. The chosen one is beside them. */
-export function RoleDialog({ places, roles, people, rolesDir, onClose, onSaved }: Props) {
+export function RoleDialog({ ai = null, canMerge = false, places, roles, people, rolesDir, onClose, onSaved }: Props) {
   const [search, setSearch] = useState('')
   const [chosenId, setChosenId] = useState<string | null>(null)
   /** The role in the form: its id, "new" or none. */
@@ -151,7 +226,9 @@ export function RoleDialog({ places, roles, people, rolesDir, onClose, onSaved }
   const found = roles.filter((r) => matches(r, having(r).map((p) => p.name), search))
   const groups = ROLE_GROUPS.map((group) => ({ group, members: found.filter((r) => groupOf(r) === group) })).filter((g) => g.members.length > 0)
   const chosen = found.find((r) => r.id === chosenId) ?? groups[0]?.members[0]
-  const edit = (id: string | null) => { setEditing(id); setError(null) }
+  const [work, setWork] = useState<'instructions' | 'merge' | null>(null)
+  const edit = (id: string | null) => { setEditing(id); setWork(null); setError(null) }
+  const finished = async () => { setWork(null); await onSaved() }
   const run = async (work: () => Promise<void>) => {
     try {
       setError(null)
@@ -166,7 +243,9 @@ export function RoleDialog({ places, roles, people, rolesDir, onClose, onSaved }
     ? <><h2>New role</h2><RoleForm key="new" role={null} canWrite={rolesDir !== undefined} onCancel={() => edit(null)} onSave={(role) => void run(() => createRole(role))} /></>
     : chosen && editing === chosen.id
       ? <><h2>Edit {chosen.name}</h2><RoleForm key={chosen.id} role={chosen} canWrite={rolesDir !== undefined && chosen.file === null} onCancel={() => edit(null)} onSave={(next) => void run(() => send('PATCH', `/api/roles/${chosen.id}`, next))} /></>
-      : null
+      : chosen && work === 'instructions' ? <><h2>Instructions of {chosen.name}</h2><InstructionsForm key={chosen.id} id={chosen.id} onCancel={() => setWork(null)} onSaved={finished} /></>
+        : chosen && work === 'merge' ? <><h2>Merge {chosen.name}</h2><MergeForm key={chosen.id} role={chosen} roles={roles} ai={ai} onCancel={() => setWork(null)} onSaved={finished} /></>
+          : null
   return (
     <Modal label="Roles" className="dialog role-window" onClose={onClose}>
       <header>
@@ -175,7 +254,7 @@ export function RoleDialog({ places, roles, people, rolesDir, onClose, onSaved }
         <button type="button" className="new-agents" onClick={() => edit('new')}>+ New role</button>
         <button type="button" className="button" onClick={onClose}>Done</button>
       </header>
-      <div className="role-panes">
+      <div className={work ? 'role-panes working' : 'role-panes'}>
         <div className="role-groups">
           {groups.map(({ group, members }) => (
             <section key={group} className={`role-group ${TINTS[group]}`} aria-label={group}>
@@ -186,11 +265,11 @@ export function RoleDialog({ places, roles, people, rolesDir, onClose, onSaved }
           {groups.length === 0 && <p className="role">No role matches “{search}”.</p>}
         </div>
         <section className={`role-details ${chosen && editing !== 'new' ? TINTS[groupOf(chosen)] : 'tint-own'}`} aria-label="Chosen role">
-          {form ?? (chosen && <Details places={places} role={chosen} canWrite={rolesDir !== undefined} people={having(chosen)} onEdit={() => edit(chosen.id)} onDelete={() => void run(() => send('DELETE', `/api/roles/${chosen.id}`))} />)}
+          {form ?? (chosen && <Details places={places} role={chosen} canWrite={rolesDir !== undefined} people={having(chosen)} onInstructions={canMerge && canBeReplaced([chosen]).length > 0 ? () => setWork('instructions') : undefined} onMerge={canMerge && rolesDir !== undefined && canBeUsed([chosen]).length > 0 ? () => setWork('merge') : undefined} onEdit={() => edit(chosen.id)} onDelete={() => void run(() => send('DELETE', `/api/roles/${chosen.id}`))} />)}
           {error && <p className="error" role="alert">{error}</p>}
         </section>
       </div>
-      {rolesDir !== undefined && <OwnFolder dir={rolesDir} />}
+      {rolesDir !== undefined && <FolderFooter kind="roles" dir={rolesDir} text="Your own roles are saved in" then="Then run “npm run setup” once, so that all your agents find your roles there." />}
     </Modal>
   )
 }

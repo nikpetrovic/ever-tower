@@ -25,7 +25,12 @@ import { projectsOf } from './config.ts'
 import { addGroups, groupStates } from './groups.ts'
 import type { Queue } from './queue.ts'
 import { addQueue } from './queueRoutes.ts'
-import { fileNameOf, isReserved, overlapsClaude, writeRole } from './roleFolders.ts'
+import type { Adviser } from './advice.ts'
+import type { ImportFolder } from './importFolder.ts'
+import { addImports } from './importRoutes.ts'
+import { createOwnRoles } from './ownRoles.ts'
+import type { OwnRoles } from './ownRoles.ts'
+import { overlapsClaude, writeRole } from './roleFolders.ts'
 import { folderProblem, listFolders, saveFolder, toFolder } from './places.ts'
 import type { Places } from './places.ts'
 import type { Suggester } from './suggest.ts'
@@ -41,7 +46,7 @@ const MAX_PHOTO_BYTES = 2 * 1024 * 1024
 const KEEP_ALIVE_MS = 25_000
 const CONTENT_POLICY = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
+interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -130,7 +135,7 @@ const UPLOADED = /^\/photos\/[0-9a-f-]{36}\.(?:png|jpg|webp)$/
 const NEEDS_MAN = 'A technical role needs a man’s photo'
 const isFitting = (photo: string, role: string) => PORTRAITS.every((p) => p.photo !== photo || fitsRole(p, role)) && fitsRole({ isMan: createdIsMan(photo) ?? true }, role)
 
-function addRoles(app: FastifyInstance, { store, collector, config }: Deps): void {
+function addRoles(app: FastifyInstance, { store, collector, config }: Deps, ownRoles: OwnRoles): void {
   const newRole = z.object({
     name: z.string().trim().min(1, 'Please enter a name').max(40, 'The name is too long'),
     description: z.string().trim().max(500, 'The description is too long'),
@@ -140,13 +145,9 @@ function addRoles(app: FastifyInstance, { store, collector, config }: Deps): voi
   const saveText = (name: string, description: string, body: unknown): string | null => {
     if (typeof body !== 'object' || body === null || !('instructions' in body)) return null
     const role = newText.parse(body)
-    const file = fileNameOf(name)
-    if (!config.rolesDir) return 'EverTower has no folder for own roles. Set “rolesDir” in the settings file.'
-    if (!file) return 'Please use only plain letters, digits and spaces in the name, because it becomes the name of a file'
-    if (isReserved(name)) return `“${name}” is already the name of an agent that Claude Code or EverTower brings along. Please choose another name.`
-    const taken = [config.rolesDir, join(config.claudeDir, 'agents')].map((dir) => join(dir, file)).find((path) => existsSync(path))
-    if (taken) return `There are instructions with this name already: ${taken}`
-    writeRole(config.rolesDir, name, description, role)
+    const problem = ownRoles.problemOfNew(name)
+    if (problem) return problem
+    writeRole(config.rolesDir!, name, description, { instructions: role.instructions, tools: ROLE_ACCESS[role.access].tools })
     return null
   }
   const find = (id: string) => store.roles().find((r) => r.id === id)
@@ -430,7 +431,7 @@ function addSignal(app: FastifyInstance, signal: SignalService): void {
   })
 }
 
-const newFolder = z.object({ tool: z.enum([...TOOLS, 'roles']), dir: z.string().trim().min(1, 'Please enter a folder').max(1000, 'The path is too long') })
+const newFolder = z.object({ tool: z.enum([...TOOLS, 'roles', 'workflows']), dir: z.string().trim().min(1, 'Please enter a folder').max(1000, 'The path is too long') })
 
 /** The user chooses where a tool keeps its files. */
 function addPlaces(app: FastifyInstance, { file, restart }: NonNullable<Deps['settings']>, claudeDir: string): void {
@@ -456,7 +457,7 @@ function addPlaces(app: FastifyInstance, { file, restart }: NonNullable<Deps['se
 }
 
 export function buildServer(deps: Deps): FastifyInstance {
-  const { config, store, collector, employer, signal, places, settings, workflows, queue } = deps
+  const { config, store, collector, employer, signal, places, settings, workflows, queue, imports, adviser } = deps
   const photosDir = join(config.dataDir, 'photos')
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
 
@@ -468,12 +469,14 @@ export function buildServer(deps: Deps): FastifyInstance {
     return refuse(reply, status, status >= 500 ? 'Something went wrong in ever-tower. See its terminal for details.' : error.message)
   })
   addProtection(app, config)
-  addLiveEvents(app, [collector, ...(queue ? [queue] : []), ...(signal ? [signal] : []), ...(places ? [places] : [])])
+  addLiveEvents(app, [collector, ...(queue ? [queue] : []), ...(signal ? [signal] : []), ...(places ? [places] : []), ...(imports ? [imports] : [])])
   if (settings) addPlaces(app, settings, config.claudeDir)
   if (signal) addSignal(app, signal)
   addConversations(app, deps)
   addPeople(app, deps, photosDir)
-  addRoles(app, deps)
+  const ownRoles = createOwnRoles({ store, config, roles: collector.rolesWithFiles })
+  addRoles(app, deps, ownRoles)
+  if (imports && adviser) addImports(app, { store, ownRoles, roles: collector.rolesWithFiles, imports, adviser })
   addMessages(app, deps)
   addItems(app, deps)
   if (queue) addQueue(app, { store, queue, changed: queue.changed })
@@ -482,7 +485,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? store.config().repos.map((r) => r.name).filter((n) => projectsOf(store.config()).includes(n)) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(), ...(workflows && { workflows: workflows.list() }), ...(queue && { queue: queue.state(), groups: groupStates(store) }),
+      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? store.config().repos.map((r) => r.name).filter((n) => projectsOf(store.config()).includes(n)) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(), ...(workflows && { workflows: workflows.list() }), ...(queue && { queue: queue.state(), groups: groupStates(store) }), ...(imports && { imports: imports.state() }),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

@@ -1,3 +1,5 @@
+import { createAdviser, hasProgram, thinkQuietly } from './advice.ts'
+import { createImportFolder } from './importFolder.ts'
 import { createWorkflows } from './workflows.ts'
 import { execFile } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
@@ -48,10 +50,13 @@ async function main(): Promise<void> {
   const restart = process.env.EVER_TOWER_RESTARTS ? () => void stop(RESTART_CODE) : null
   const photosDir = join(config.dataDir, 'photos')
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
-  const app = buildServer({ config, store, collector, outbox, workflows, queue, employer, suggester, signal, places, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
+  const adviser = createAdviser({ think: thinkQuietly, isThere: (tool) => (tool === 'claude' || config[tool] !== undefined) && hasProgram(tool) })
+  const imports = createImportFolder({ dir: config.workflowsDir ?? resolve(config.dataDir, 'workflows'), store, ai: adviser.ai })
+  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, suggester, signal, places, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   places.start()
+  imports.start()
   // What the phone has sent in the meantime needs to know who is running.
   void collector.refreshStates().catch((error) => console.error(error)).finally(signal.start)
   console.log(`ever-tower is running at ${process.env.EVER_TOWER_PAGE ?? `http://localhost:${config.port}`} (stop with Ctrl+C)`)
@@ -62,6 +67,7 @@ async function main(): Promise<void> {
     isStopping = true
     collector.stop()
     places.stop()
+    imports.stop()
     await signal.stop()
     await app.close()
     store.close()

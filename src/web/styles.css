@@ -653,3 +653,39 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .task-editor input:not([type="checkbox"]) { width: 100%; padding: 8px 10px; border: 1px solid var(--strong-line); border-radius: 6px; font: inherit; }
 .group-add { margin-top: 10px; }
 .agreement { max-height: 340px; margin: 8px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--panel); overflow: auto; font: inherit; white-space: pre-wrap; }
+/* Importing a workflow, and what a role is made of */
+.import-view h3 { margin: 22px 0 8px; }
+.import-view ul { margin: 0; padding: 0; list-style: none; }
+.import-view summary, .merge summary, .changes summary { cursor: pointer; }
+.import-view pre, .merge pre, .changes pre { max-height: 260px; margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: var(--panel); overflow: auto; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.import-text { margin-top: 14px; }
+.import-text textarea { margin-top: 6px; font-family: var(--console-font); font-size: 13px; }
+.import-file { position: relative; cursor: pointer; }
+.dialog .import-file { margin: 0; }
+.import-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.import-file:focus-within { outline: 2px solid var(--chosen-line); outline-offset: 2px; }
+.import-problems { margin-top: 16px; padding: 12px 16px; border-left: 4px solid #a3261b; border-radius: 6px; background: #fbeeec; }
+.import-problems h3 { margin-top: 0; }
+.import-view .import-problems ul, .import-view .import-hints, .merge .obstacle ul { display: grid; gap: 6px; padding-left: 18px; list-style: disc; }
+.import-hints .button { margin-left: 6px; padding: 3px 10px; }
+.import-hints + .flow-row { margin-top: 10px; }
+.import-roles { display: grid; gap: 14px; }
+.import-role { padding: 14px 16px; border: 1px solid var(--strong-line); border-radius: 10px; }
+.import-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.import-head small { display: block; }
+.import-steps { display: grid; gap: 6px; margin: 0; padding-left: 22px; }
+.import-steps b::first-letter { text-transform: uppercase; }
+.found-problem { color: #a3261b; }
+.found-new, .found-changed { color: #9a4b00; }
+.flow-projects .entry > small:last-child { flex: none; margin-left: auto; }
+.tool-choice { margin: 14px 0 0; padding: 0; border: 0; }
+.tool-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 12px; }
+.dialog .tool-choice .check { margin-top: 6px; }
+.tool-warning { margin-top: 8px; color: #9a4b00; }
+.changes { margin-top: 12px; }
+.line-added { color: #1d6b34; }
+.line-gone { color: #a3261b; }
+.merge { display: grid; gap: 12px; margin-top: 12px; }
+.merge-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+@media (min-width: 761px) { .role-panes.working { grid-template-columns: minmax(230px, 1fr) minmax(0, 2fr); } }
+.role-versions ul { margin: 0; padding: 0; list-style: none; }

@@ -93,6 +93,7 @@ npm install</code></pre>
         <p>To plan work ahead, open <b>Tasks</b>. The worker gets the next task from the queue when it is free. A <b>coordinator</b> talks with you about ideas while the workers build, and writes the tasks for you: add one with <b>New candidate</b>.</p>
         <p>When projects depend on each other, connect them under <b>Connected projects</b>. Their workers can then look things up in each other’s code, and their requests appear in <b>Tasks</b> for you to decide.</p>
         <p>To give a worker helpers, such as a tester or a researcher, open <b>Workflows</b>. You choose for each project who does what, and when. A project without a workflow has just its worker.</p>
+        <p>To bring a workflow and its roles from another computer, click <b>Export</b> there and <b>+ Import a workflow</b> here, or put the file into the folder shown at the bottom of that window. It appears by itself.</p>
       </section>
 
       <section id="copilot">
@@ -210,7 +211,8 @@ npm start</code></pre>
   ],
   "pi": { "dir": "~/.pi", "linkDir": "~/.ever-tower/pi", "people": [] },
   "copilot": { "dir": "~/.copilot", "linkDir": "~/.ever-tower/copilot" },
-  "rolesDir": "~/.ever-tower/roles"
+  "rolesDir": "~/.ever-tower/roles",
+  "workflowsDir": "data/workflows"
 }</code></pre>
         <ul>
           <li><b>Every project needs at least one person.</b> Without one, EverTower doesn’t start.</li>

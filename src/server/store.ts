@@ -12,6 +12,7 @@ import { withAdded } from './roster.ts'
 import type { AddedRow, Found, OwnedSession, Succession } from './roster.ts'
 import type { Tool } from '../shared/tools.ts'
 import type { Step, Workflow } from '../shared/workflows.ts'
+import type { RoleContent } from '../shared/imports.ts'
 import type { Group } from '../shared/groups.ts'
 import type { Task, TaskStatus } from '../shared/tasks.ts'
 import type { Position } from './tail.ts'
@@ -108,6 +109,8 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS closing_times ON closings (session, at);
   CREATE TABLE IF NOT EXISTS connections (id TEXT PRIMARY KEY, name TEXT, projects TEXT, at TEXT);
   CREATE TABLE IF NOT EXISTS agreements (connection TEXT PRIMARY KEY, text TEXT, at TEXT);
+  CREATE TABLE IF NOT EXISTS role_versions (id INTEGER PRIMARY KEY, role TEXT, content TEXT, at TEXT);
+  CREATE TABLE IF NOT EXISTS imports (file TEXT PRIMARY KEY, hash TEXT, text TEXT, workflow TEXT);
   CREATE TABLE IF NOT EXISTS covers (person TEXT PRIMARY KEY, projects TEXT);
   CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, repo TEXT, title TEXT, goal TEXT, not_included TEXT, done_when TEXT, status TEXT, position INTEGER, at TEXT, author TEXT, workflow TEXT, started_at TEXT, ended_at TEXT, report TEXT, deleted INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, repo TEXT, name TEXT, is_default INTEGER, steps TEXT, at TEXT);
@@ -246,6 +249,11 @@ export function openStore(file: string, config: Config) {
         store.ensureDefault(repo)
       })
     },
+    /** Newest first. */
+    roleVersions: (role: string): (RoleContent & { id: number; at: string })[] => all<{ id: number; content: string; at: string }>('SELECT id, content, at FROM role_versions WHERE role = ? ORDER BY id DESC LIMIT 20', role).map(({ id, content, at }) => ({ ...(JSON.parse(content) as RoleContent), id, at })),
+    addRoleVersion: (role: string, content: RoleContent, at: string) => run('INSERT INTO role_versions (role, content, at) VALUES (?, ?, ?)', role, JSON.stringify(content), at),
+    importOf: (file: string): { hash: string; text: string; workflow: string } | null => get<{ hash: string; text: string; workflow: string }>('SELECT hash, text, workflow FROM imports WHERE file = ?', file) ?? null,
+    saveImport: ({ file, hash, text, workflow }: { file: string; hash: string; text: string; workflow: string }) => run('INSERT OR REPLACE INTO imports VALUES (?, ?, ?, ?)', file, hash, text, workflow),
     groups: (): Group[] => all<Omit<Group, 'projects'> & { projects: string }>('SELECT id, name, projects, at FROM connections ORDER BY name').map((g) => ({ ...g, projects: JSON.parse(g.projects) as string[] })),
     saveGroup: ({ id, name, projects, at }: Group) => run('INSERT OR REPLACE INTO connections VALUES (?, ?, ?, ?)', id, name, JSON.stringify(projects), at),
     deleteGroup: (id: string) => run('DELETE FROM connections WHERE id = ?', id),

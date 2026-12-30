@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync } from 'node:fs'
+import { EXAMPLE } from '../../src/shared/imports.ts'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
-import { basename, delimiter, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
 import { piConfig, testConfig } from '../config.ts'
@@ -787,6 +788,65 @@ test('sets up a workflow for one project, and keeps it', async ({ page }) => {
   if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await page.screenshot({ path: join(process.env.SHOTS, 'flow-narrow.png') }) }
   await dialog.getByRole('button', { name: 'Delete' }).click()
   await expect(dialog).toContainText('has no workflow')
+})
+
+test('finds a workflow file by itself, imports it with its role, and shows when the file changes', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+  const file = join(root, 'data/workflows/market.md')
+  // What the setup does.
+  mkdirSync(join(root, '.claude/agents'), { recursive: true })
+  mkdirSync(join(root, 'roles'), { recursive: true })
+  symlinkSync(resolve(import.meta.dirname, '../../roles'), join(root, '.claude/agents/ever-tower'))
+  symlinkSync(join(root, 'roles'), join(root, '.claude/agents/ever-tower-own'))
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: 'Workflows' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Workflows' })
+  writeFileSync(file, EXAMPLE)
+  await dialog.getByRole('button', { name: /Weekly market report.*Found/ }).click({ timeout: 8000 })
+  const role = dialog.getByRole('listitem', { name: 'market researcher' })
+  await expect(role).toContainText('Suggested because')
+  await shot('import-use')
+  await role.getByRole('combobox', { name: 'What to do with market researcher' }).click()
+  await page.getByRole('option', { name: 'Create new' }).click()
+  await role.scrollIntoViewIfNeeded()
+  await shot('import-create')
+  await role.getByRole('combobox', { name: 'What to do with market researcher' }).click()
+  await page.getByRole('option', { name: 'Merge with another role' }).click()
+  await expect(role.getByText(/oth texts are below each other/)).toBeVisible()
+  await shot('import-merge')
+  await role.getByRole('combobox', { name: 'What to do with market researcher' }).click()
+  await page.getByRole('option', { name: 'Create new' }).click()
+  await dialog.getByRole('button', { name: 'Save 1 role and check the steps' }).click()
+  await expect(dialog.getByLabel('Step 3', { exact: true })).toBeVisible()
+  expect(readFileSync(join(root, 'roles/market-researcher.md'), 'utf8')).toContain('Never guess a number')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByRole('button', { name: /market\.md.*In use/ })).toBeVisible()
+  await shot('import-done')
+  writeFileSync(file, EXAMPLE.replace('Make the Excel sheet', 'Make only the Excel sheet'))
+  await dialog.getByRole('button', { name: /market\.md.*Has changed/ }).click({ timeout: 8000 })
+  await dialog.getByText('What has changed in the file').click()
+  await expect(dialog.getByText('+     task: "Make only the Excel sheet')).toBeVisible()
+  await expect(dialog.getByText('Until you save, the workflow stays as it is')).toBeVisible()
+  await expect(dialog.getByRole('region', { name: 'Steps' })).toContainText('Make only')
+  await shot('import-changed')
+  if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await shot('import-narrow'); await page.setViewportSize({ width: 1280, height: 800 }) }
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  rmSync(file)
+  await expect(dialog.getByRole('button', { name: /market\.md/ })).toHaveCount(0, { timeout: 8000 })
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Roles' }).click()
+  const roles = page.getByRole('dialog', { name: 'Roles' })
+  await roles.getByRole('button', { name: /^market researcher/i }).click()
+  await roles.getByRole('button', { name: 'Change instructions' }).click()
+  await roles.getByRole('textbox', { name: 'Instructions' }).fill('Changed here.')
+  await shot('role-change')
+  await roles.getByRole('button', { name: 'Save' }).click()
+  await expect(roles.getByRole('button', { name: 'Change instructions' })).toBeVisible()
+  expect(readFileSync(join(root, 'roles/market-researcher.md'), 'utf8')).toContain('Changed here.')
+  await roles.getByRole('button', { name: 'Delete' }).click()
+  rmSync(join(root, 'roles/market-researcher.md'))
+  for (const link of ['ever-tower', 'ever-tower-own']) rmSync(join(root, '.claude/agents', link))
 })
 
 test('writes a task, and gives it to a worker only after a click', async ({ page }) => {
