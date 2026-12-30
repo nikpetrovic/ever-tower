@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { agentNameOf, ROLE_ACCESS } from '../shared/roles.ts'
 import type { RoleText } from '../shared/types.ts'
@@ -44,32 +44,30 @@ export function overlapsClaude(dir: string, claudeDir: string): boolean {
 }
 
 /** A folder for roles is small. More than this is someone's whole home folder, for example. */
-const MOST_FOLDERS = 300
+const MOST_FOLDERS = 1000
 
-/** The folder and all below it, also linked ones, since Claude Code looks into them too. Null when there are too many. */
-export function foldersIn(dir: string): string[] | null {
-  const seen = new Set<string>()
+export interface RoleTree { /** The folder and all below it. */ folders: string[]; files: string[]; /** Why it can't be told for sure what is in there. */ problem: string | null }
+/** Everything in the folder that Claude Code may read. A link could lead anywhere, also later, so none is followed. */
+export function roleTree(dir: string): RoleTree {
+  const tree: RoleTree = { folders: [], files: [], problem: null }
   const waiting = [dir]
-  const found: string[] = []
-  for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
-    const at = next
+  for (let at = waiting.shift(); at !== undefined; at = waiting.shift()) {
+    const here = at
+    tree.folders.push(here)
+    if (tree.folders.length + waiting.length > MOST_FOLDERS) return { ...tree, problem: `There are too many folders in ${dir}. Please choose one that is only for your roles.` }
     try {
-      const place = realpathSync(at)
-      if (seen.has(place)) continue
-      seen.add(place)
-      const inside = readdirSync(at).toSorted().map((name) => join(at, name)).filter((path) => statSync(path, { throwIfNoEntry: false })?.isDirectory())
-      found.push(at)
-      waiting.push(...inside)
+      for (const entry of readdirSync(here, { withFileTypes: true }).toSorted((a, b) => (a.name < b.name ? -1 : 1))) {
+        const path = join(here, entry.name)
+        if (entry.isDirectory()) waiting.push(path)
+        else if (entry.isSymbolicLink()) tree.problem ??= `${path} is a link, and EverTower can’t be sure what it leads to. Put the file or folder itself there.`
+        else if (entry.isFile() && entry.name.endsWith('.md')) tree.files.push(path)
+      }
     } catch {
-      // What this user can't open, their agents can't either.
-      continue
+      tree.problem ??= `EverTower can’t open ${here}, so it can’t tell what is in there.`
     }
-    if (found.length + waiting.length > MOST_FOLDERS) return null
   }
-  return found
+  return tree
 }
-/** Where the files with roles in these folders really are. */
-export const roleFilesIn = (folders: string[]): string[] => folders.flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => join(dir, f))).filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile()).map((f) => realpathSync(f))
 
 /** Claude Code's own agents, which a file of the same name would replace in every project, and EverTower's. */
 const RESERVED = ['claude', 'explore', 'plan', 'general-purpose', 'statusline-setup']
