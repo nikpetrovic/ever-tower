@@ -42,7 +42,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Status:** the top of each lane and the dot on each photo show Working (green), Waiting for you (orange), Waiting for a message or an answer (blue), Idle (grey) or Offline.
 - **New agents:** a blue button at the top says when an agent is running that EverTower doesn't know. Click it for details; a name, a role and a matching photo are filled in. **Add to EverTower** gives it a lane, a status and its messages at once. You can take it out again in its profile. Until you add it, only its name, folder and status are known.
 - **Roles:** what an agent has to do is in the agent file with the name of the role, such as `~/.claude/agents/researcher.md` or `.claude/agents/` in the project. Only roles that really work for an agent can be chosen. Otherwise EverTower says why, with the commands to copy. A worker is a standard agent and needs no file. The list of roles, with descriptions for you, is below the people.
-- **Roles that come with EverTower:** liaison, researcher, writer and reviewer are in `roles/`. `npm run setup` adds a link in `~/.claude/agents`, so that Claude Code finds them; pi needs no link. The details of a role say which agents on this computer can have it. A file of your own, in a project or in `~/.claude/agents`, always comes first.
+- **Roles that come with EverTower:** liaison, researcher, writer, reviewer and the five auditors are in `roles/`. `npm run setup` adds a link in `~/.claude/agents`, so that Claude Code finds them; pi needs no link. The details of a role say which agents on this computer can have it. A file of your own, in a project or in `~/.claude/agents`, always comes first.
 - **Your own roles:** write them under Roles, with **+ New role**, or put a Markdown file into your folder. It is `~/.ever-tower/roles` until you choose another one there. After changing the folder, run `npm run setup` once more.
 - **Role file changed:** in pi, an agent keeps the version of its role that you approved, also when someone changes the file. The profile shows what changed, and **Use the new version** applies it. After you give an agent in pi another role, you approve its instructions the same way. In Claude Code a changed file counts from the next start of the session.
 - **Limits:** write them as `tools: Read, Grep`. When EverTower can't tell for sure what a role may do, nobody gets it, and the page names the line to correct.
@@ -128,12 +128,12 @@ When an agent waits for an answer, the empty text box shows a **suggested reply*
 
 ## Auditors
 
-An auditor examines one project beside this one and reports flaws. It never changes the project. Click **+ New candidate** on the page and choose an auditor role, or run this in the ever-tower folder:
+An auditor examines one project and reports flaws. It never changes the project. The five auditors are roles that come with EverTower, so after `npm run setup` they work in every project, in Claude Code, pi and Copilot. Click **+ New candidate** on the page and choose an auditor role, or give the role to a running session. In a terminal, this starts one from the ever-tower folder, for a project beside it:
 
 ```bash
 npm run audit security ever-news
 ```
 
-Types: `security`, `performance`, `code-quality`, `test`, `accessibility`. It opens as a normal Claude Code session, so you can talk to it. Every audit ends with a short summary, and the full report is saved in `data/audits/`, which stays on this computer. To follow one from the terminal in EverTower, add it like any other running agent.
+Types: `security`, `performance`, `code-quality`, `test`, `accessibility`. It opens as a normal Claude Code session, so you can talk to it. Every audit ends with a short summary, and the full report is saved in `data/audits/`, which stays on this computer. The agent may ask you before it writes there, because that folder is outside the project. An auditor that EverTower hasn't told the folder puts the full report in its answer. To follow one from the terminal in EverTower, add it like any other running agent.
 
-What each one looks for is in `.claude/agents/`, and the shared rules are in `docs/guides/auditing.md`.
+What each one looks for is in `roles/tower-<type>-auditor.md`. The rules at the end are the same in all five.

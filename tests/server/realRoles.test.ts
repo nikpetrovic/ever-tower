@@ -365,8 +365,8 @@ describe('Marina in pi', () => {
 it('says which roles have instructions', async () => {
   const { roles } = await state()
   expect(roles.find((r) => r.name === 'researcher')!.file).toBe(join(root, '.claude/agents/researcher.md'))
-  // They come with EverTower, whose own folder isn't a project here.
-  expect(roles.find((r) => r.name === 'security auditor')!.file).toMatch(/\.claude\/agents\/security-auditor\.md$/)
+  // The short version in EverTower's own folder is no help to other projects.
+  expect(roles.find((r) => r.name === 'security auditor')!.file).toBeNull()
   expect(roles.find((r) => r.name === 'writer')!.file).toBeNull()
   expect(roles.find((r) => r.name === 'worker')).not.toHaveProperty('file')
 })

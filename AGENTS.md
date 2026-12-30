@@ -27,7 +27,7 @@ A local live dashboard of AI agent sessions and the messages between them. The u
 - `src/web/public/guide/`: the installation guide, plain HTML so that it also opens as a file before EverTower runs. Update it whenever a step of the installation, an add-on or the settings file changes (060).
 - `src/web/`: the React page. Photos are in `src/web/public/faces/`. The picture of the Signal account is in `assets/signal/`.
 - Claude Code's transcript format is internal and can change. Everything that knows it is in `transcript.ts`, `status.ts` and `courier.ts`. Unknown records are skipped; broken ones become a warning on the page.
-- `.claude/agents/`: the auditors, with their shared rules in `docs/guides/auditing.md`. They audit the projects beside this one and never change them.
+- `roles/tower-*-auditor.md`: the auditors. The part "Rules for every audit" must stay the same in all five; a test checks it. `.claude/agents/` has short versions for auditors that run in this folder and examine a project beside it (`npm run audit`). They point to the files in `roles/` (098).
 
 ## Commands
 

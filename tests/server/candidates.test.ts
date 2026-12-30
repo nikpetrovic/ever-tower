@@ -8,6 +8,7 @@ import type { Config } from '../../src/server/config.ts'
 import { createEmployer } from '../../src/server/employ.ts'
 import { buildServer } from '../../src/server/http.ts'
 import { createOutbox } from '../../src/server/outbox.ts'
+import { saveCandidate } from '../../src/server/roster.ts'
 import { openStore } from '../../src/server/store.ts'
 import type { Store } from '../../src/server/store.ts'
 import type { Person, TowerState } from '../../src/shared/types.ts'
@@ -65,6 +66,7 @@ beforeEach(() => {
   for (const name of ['researcher', 'ever-news-liaison']) writeFileSync(join(root, `.claude/agents/${name}.md`), fx.agentFile(name))
   mkdirSync(join(tower(), '.claude/agents'), { recursive: true })
   writeFileSync(join(tower(), '.claude/agents/security-auditor.md'), fx.agentFile('security-auditor', 'tools: Read, Grep, Bash\n'))
+  writeFileSync(join(root, '.claude/agents/tower-security-auditor.md'), fx.agentFile('tower-security-auditor', 'tools: Read, Grep, Bash\n'))
   agents = []; problem = null; count = 0; onBegin = null; saysId = true
   wake.mockClear()
   courier.mockClear(); start.mockClear()
@@ -298,20 +300,52 @@ describe('when something goes wrong in between', () => {
 
 describe('auditors', () => {
   const LEO = { role: 'security auditor', name: 'Leo S News', photo: '/faces/leo.jpg' }
-  it('run in EverTower’s folder with access to the project, and belong to its team', async () => {
+  it('run in the project they examine, like everyone else', async () => {
     const leo = await met(LEO)
     expect(leo).toMatchObject({ repo: 'ever-news', candidate: true })
-    expect(start.mock.calls[0]).toEqual([['--bg', '--name', LEO.name, '--add-dir', news(), '--agent', 'security-auditor', '--tools', 'Read,Grep', '--strict-mcp-config'], tower()])
+    expect(start.mock.calls[0]).toEqual([['--bg', '--name', LEO.name, '--agent', 'tower-security-auditor', '--tools', 'Read,Grep', '--strict-mcp-config'], news()])
     expect(collector.states().find((s) => s.personId === leo.id)!.roleProblem).toBeUndefined()
-    await write(leo.id, { to: [{ personId: leo.id, session: LEO.name }] })
-    await vi.waitFor(() => expect(courier).toHaveBeenCalled())
-    expect(courier.mock.calls[0]![1]).toContain(`is in the folder ${news()}`)
     expect((await employ(leo.id)).statusCode).toBe(200)
-    expect(start.mock.calls.at(-1)![0]).toEqual(expect.arrayContaining(['--resume', '--add-dir', news(), '--agent', 'security-auditor']))
-    expect(start.mock.calls.at(-1)![1]).toBe(tower())
+    expect(start.mock.calls.at(-1)![0]).toEqual(expect.arrayContaining(['--resume', '--agent', 'tower-security-auditor']))
+    expect(start.mock.calls.at(-1)![1]).toBe(news())
     await look()
     expect(collector.states().find((s) => s.personId === leo.id)).toMatchObject({ status: 'idle' })
     expect(collector.states().find((s) => s.personId === leo.id)!.roleProblem).toBeUndefined()
+  })
+  it('don’t need EverTower’s folder among the projects', async () => {
+    config = { ...config, repos: config.repos.filter((r) => r.name !== 'ever-tower') }
+    store = openStore(join(root, 'other.db'), config)
+    create()
+    expect((await meet(LEO)).statusCode).toBe(201)
+  })
+  it('need no access to another folder for EverTower itself', async () => {
+    await met({ ...LEO, project: 'ever-tower' })
+    expect(start.mock.calls[0]![0]).not.toContain('--add-dir')
+  })
+})
+
+describe('auditors from before, who work from EverTower’s folder', () => {
+  const LEO = { role: 'security auditor', name: 'Leo S News', photo: '/faces/leo.jpg' }
+  const OLD = 'cccccccc-1111-4222-8333-444455556666'
+  const metBefore = async (): Promise<{ id: string }> => {
+    const id = randomUUID()
+    agents = [...agents, { sessionId: OLD, id: OLD.slice(0, 8), kind: 'background', cwd: tower(), name: LEO.name, pid: 1, status: 'idle' }]
+    saveCandidate(store, { ...LEO, id, repo: 'ever-news', path: tower(), agent: 'security-auditor', tool: 'claude', sessions: [] }, { session: OLD, folder: tower(), succession: null })
+    collector.peopleChanged()
+    await look()
+    return { id }
+  }
+  it('are employed there, with access to the project', async () => {
+    const { id } = await metBefore()
+    await write(id, { to: [{ personId: id, session: LEO.name }] })
+    await vi.waitFor(() => expect(courier).toHaveBeenCalled())
+    expect(courier.mock.calls[0]![1]).toContain(`is in the folder ${news()}`)
+    expect((await employ(id)).statusCode).toBe(200)
+    expect(start.mock.calls.at(-1)![0]).toEqual(expect.arrayContaining(['--resume', '--add-dir', news(), '--agent', 'security-auditor']))
+    expect(start.mock.calls.at(-1)![1]).toBe(tower())
+    await look()
+    expect(collector.states().find((s) => s.personId === id)).toMatchObject({ status: 'idle' })
+    expect(collector.states().find((s) => s.personId === id)!.roleProblem).toBeUndefined()
   })
   const inTower = async (id: string, agent = 'security-auditor') => {
     agents = [...agents.filter((a) => a.sessionId !== id), { sessionId: id, id: id.slice(0, 8), kind: 'interactive', cwd: tower(), name: 'in a terminal', pid: 5, status: 'idle' }]
@@ -320,7 +354,7 @@ describe('auditors', () => {
     await look()
   }
   const employed = async () => {
-    const leo = await met(LEO)
+    const leo = await metBefore()
     expect((await employ(leo.id)).statusCode).toBe(200)
     await inTower(agents.at(-1)!.sessionId)
     return { id: leo.id, session: agents.at(-1)!.sessionId }
@@ -369,17 +403,6 @@ describe('auditors', () => {
     expect(next).toMatchObject({ repo: 'ever-news', tookOver: { from: id } })
     await write(next.id, { to: [{ personId: next.id, session: 'in a terminal' }] })
     await vi.waitFor(() => expect(courier.mock.calls.at(-1)?.[1]).toContain(`is in the folder ${news()}`))
-  })
-  it('need no access to another folder for EverTower itself', async () => {
-    await met({ ...LEO, project: 'ever-tower' })
-    expect(start.mock.calls[0]![0]).not.toContain('--add-dir')
-  })
-  it('aren’t possible when EverTower’s folder isn’t one of the projects', async () => {
-    config = { ...config, repos: config.repos.filter((r) => r.name !== 'ever-tower') }
-    store = openStore(join(root, 'other.db'), config)
-    create()
-    expect((await meet(LEO)).json()).toMatchObject({ message: expect.stringContaining('EverTower'), obstacle: { ways: [{ steps: [{ command: 'npm run audit security ever-news' }] }] } })
-    expect(start).not.toHaveBeenCalled()
   })
 })
 

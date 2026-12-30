@@ -1,3 +1,4 @@
+import { isAuditor } from '../shared/roles.ts'
 import type { Person } from '../shared/types.ts'
 
 const assignmentOf = ({ assignment }: Person): string | undefined => {
@@ -22,17 +23,18 @@ const candidateIntroduction = ({ name, role, repo, character, succeeds }: Person
   ].filter(Boolean).join('\n')
 }
 
-/** For someone whose session doesn't run in their project, such as an auditor. */
-const placeOf = ({ repo }: Person, folder: string | undefined) => folder && `Your project, ${repo}, is in the folder ${folder}. Work only for it, and look only there, apart from the guide of your role.`
+/** For someone whose session doesn't run in their project, such as an auditor from earlier. */
+const placeOf = ({ repo }: Person, folder: string | undefined) => folder && `Your project, ${repo}, is in the folder ${folder}. Work only for it, and look only there, apart from the instructions of your role.`
 
 /** What EverTower tells an agent about itself and the others, below a message from the user. */
-export function introductionFor(person: Person, people: Person[], /** Of their project, when their session runs elsewhere. */ folder?: string): string {
+export function introductionFor(person: Person, people: Person[], /** Of their project, when their session runs elsewhere. */ folder?: string, /** Where the reports about their project belong. */ reports?: string): string {
   if (person.candidate) return candidateIntroduction(person, people, placeOf(person, folder))
   const others = people.filter((p) => p.id !== person.id && !p.former && !p.candidate).map((p) => `${p.name} (${p.role} in ${p.repo}${p.assignment?.topic ? `, ${p.assignment.topic}` : ''})`)
   return [
     'About you and the team. EverTower adds this now and then, so that you know who is who:',
     `You are ${person.name}, ${person.role} in ${person.repo}.${person.character ? ` Your character: ${person.character}` : ''}`,
     placeOf(person, folder),
+    reports && isAuditor(person.role) && `The folder for your reports is ${reports}. It is outside the project, and the only place where you write.`,
     assignmentOf(person),
     person.tookOver && `You have taken over from ${person.tookOver.name}, whose session is lost. You are someone else: you don’t know what they did or said, so never claim to remember it. Look it up in the project, or ask me.`,
     others.length > 0 && `Your colleagues: ${others.join(', ')}. First names mean these people.`,

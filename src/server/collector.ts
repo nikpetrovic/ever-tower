@@ -468,9 +468,9 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
       return obstacle
     },
     /** Every role, and whether someone new could get it in this folder. */
-    rolesForNew: (path: string): NewStart[] => {
+    rolesForNew: (path: string, folder?: string): NewStart[] => {
       roles.forget()
-      return roles.forNew(path)
+      return roles.forNew(path, folder)
     },
     rolesWithFiles: () => {
       roles.forget()
