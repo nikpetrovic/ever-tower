@@ -43,8 +43,33 @@ export function overlapsClaude(dir: string, claudeDir: string): boolean {
   return a.startsWith(b) || b.startsWith(a)
 }
 
-/** Whether another account could change a file in it. The folder itself is checked elsewhere. */
-export const roleFilesIn = (dir: string): string[] => readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => join(dir, f)).filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile())
+/** A folder for roles is small. More than this is someone's whole home folder, for example. */
+const MOST_FOLDERS = 300
+
+/** The folder and all below it, also linked ones, since Claude Code looks into them too. Null when there are too many. */
+export function foldersIn(dir: string): string[] | null {
+  const seen = new Set<string>()
+  const waiting = [dir]
+  const found: string[] = []
+  for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+    const at = next
+    try {
+      const place = realpathSync(at)
+      if (seen.has(place)) continue
+      seen.add(place)
+      const inside = readdirSync(at).toSorted().map((name) => join(at, name)).filter((path) => statSync(path, { throwIfNoEntry: false })?.isDirectory())
+      found.push(at)
+      waiting.push(...inside)
+    } catch {
+      // What this user can't open, their agents can't either.
+      continue
+    }
+    if (found.length + waiting.length > MOST_FOLDERS) return null
+  }
+  return found
+}
+/** Where the files with roles in these folders really are. */
+export const roleFilesIn = (folders: string[]): string[] => folders.flatMap((dir) => readdirSync(dir).filter((f) => f.endsWith('.md')).map((f) => join(dir, f))).filter((f) => statSync(f, { throwIfNoEntry: false })?.isFile()).map((f) => realpathSync(f))
 
 /** Claude Code's own agents, which a file of the same name would replace in every project, and EverTower's. */
 const RESERVED = ['claude', 'explore', 'plan', 'general-purpose', 'statusline-setup']

@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
 import { TOOL_NAMES } from '../shared/tools.ts'
-import { roleFilesIn } from './roleFolders.ts'
+import { foldersIn, roleFilesIn } from './roleFolders.ts'
 import type { FolderKind, OtherTool, Tool } from '../shared/tools.ts'
 import type { FolderList, Place, TowerEvent } from '../shared/types.ts'
 import { defaults } from './config.ts'
@@ -121,7 +121,12 @@ function isSafe(dir: string, uid: number): boolean {
 export function folderProblem(tool: FolderKind, dir: string, uid = process.getuid?.()): string | null {
   if (!isFolder(dir)) return `There is no folder ${dir}`
   const own = tool === 'pi' ? piAgentDir(dir) : dir
-  const isOpen = () => tool === 'roles' && !roleFilesIn(dir).every((path) => isPrivate(path, uid!))
+  const folders = tool === 'roles' ? foldersIn(dir) : []
+  if (!folders) return `There are too many folders in ${dir}. Please choose one that is only for your roles.`
+  const isOpen = () => {
+    const files = roleFilesIn(folders)
+    return !files.every((path) => isPrivate(path, uid!)) || ![...new Set([...folders, ...files.map(dirname)])].every((path) => isSafe(path, uid!))
+  }
   if (uid !== undefined && isFolder(own) && (![dir, own].every((path) => isSafe(path, uid)) || isOpen())) return `EverTower can’t use ${dir}, because other accounts on this computer could change something in it, and agents would then run it as you.`
   if (tool === 'roles') return null
   return isUsedBy(tool, dir) ? null : `This doesn’t look like the folder of ${TOOL_NAMES[tool]}. It should contain ${SIGNS[tool].slice(0, 2).map((s) => `“${s}”`).join(' or ')}.`

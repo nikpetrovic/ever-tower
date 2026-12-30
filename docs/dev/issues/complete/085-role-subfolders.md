@@ -1,0 +1,7 @@
+# 085: Subfolders of the folder for own roles
+
+**Status:** done (EVRTWR-085-FIX), found by a security review of 084 on 30 December 2026
+
+Claude Code also reads roles in subfolders and behind links, but EverTower only checked and listed the files directly in the folder. Another account could have been able to change a file there unnoticed, and a second file with the same name stayed hidden.
+
+EverTower now looks at the same files as Claude Code: every folder and file has to be safe from other accounts, roles in subfolders are listed, and two with the same name count for nobody until one is renamed. A folder with more than 300 folders in it is refused.
