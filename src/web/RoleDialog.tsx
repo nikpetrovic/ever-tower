@@ -79,7 +79,7 @@ function OwnFolder({ dir }: { dir: string }) {
 
 const TINTS: Record<RoleGroup, string> = { 'Build and coordinate': 'tint-build', 'Research and write': 'tint-write', 'Review and check': 'tint-check', 'Your own roles': 'tint-own' }
 
-const FOR_TOOL = { ready: 'ready', setup: 'needs the setup once', workersOnly: 'agents there can only be workers for now' } as const
+const FOR_TOOL = { ready: 'ready', setup: 'needs the setup once', no: 'not possible' } as const
 
 /** Which agents on this computer can have a role, whatever they work in. */
 function ToolsOf({ role, places }: { role: Role; places: Place[] | undefined }) {
@@ -89,7 +89,7 @@ function ToolsOf({ role, places }: { role: Role; places: Place[] | undefined }) 
     <>
       <h3>Agents on this computer</h3>
       {tools.length === 0 && <p className="role">No program for agents was found here. Look under “Agents on this computer” in the menu.</p>}
-      <ul className="role-tools">{tools.map(({ tool, state }) => <li key={tool} className={state === 'ready' ? 'role-ready' : undefined}>{TOOL_NAMES[tool]}: {FOR_TOOL[state]}</li>)}</ul>
+      <ul className="role-tools">{tools.map(({ tool, state, note }) => <li key={tool} className={state === 'ready' ? 'role-ready' : undefined}>{TOOL_NAMES[tool]}: {FOR_TOOL[state]}{note && <small>{note}</small>}</li>)}</ul>
       {needsClaude && role.setupProblem && <p className="role">The setup can’t do it yet: {role.setupProblem}</p>}
       {tools.some((t) => t.state === 'setup') && <><p className="role">{needsClaude && role.setupProblem ? 'After that, run' : 'Run'} this in the <code>ever-tower</code> folder. It only adds what is missing:</p><pre><code>npm run setup</code></pre></>}
     </>

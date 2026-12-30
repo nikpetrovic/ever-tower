@@ -73,12 +73,12 @@ npm run setup
 It updates Copilot if it is too old, copies EverTower's add-on into `~/.copilot/extensions/` and switches Copilot's add-ons on, which GitHub still calls experimental. Then type `copilot` in a project. The first time, Copilot asks whether to launch the extension `user:ever-tower`: choose "always allow" for the folder above your projects.
 
 - **Adding:** the session appears as a new agent. EverTower reads its messages only after you add it, as someone new or as someone you already have.
-- **Only workers:** the add-on could stop, and Copilot would then go on without a role's limits. So other roles stay in Claude Code and pi.
+- **Roles:** the setup also links EverTower's roles and your own into `~/.copilot/agents`. Give a session a role with `/agent` in its console, or start it with `copilot --agent tower-reviewer`. Copilot keeps the role when you continue the session. EverTower asks Copilot which role is active, from which file and with which tools, and sends nothing when that isn't the person's role. A liaison isn't possible there, because Copilot can't message other agents, and a researcher can open web pages but has no search engine. Roles with "disallowedTools" don't work there either.
 - **Messages:** they arrive as if you had typed them there, so an approval counts too. EverTower never answers Copilot's own permission questions: it shows "Waiting for you", and you answer in the console.
 - **Offline:** when the session is closed or the add-on has stopped. The profile shows the command to continue. `/clear` starts a new session, which appears as a new agent.
 - **Not included:** Copilot in VS Code and on github.com, and starting Copilot from the page.
 
-The add-on listens on a file in `~/.ever-tower/copilot/` that only you can open. Nothing goes over the network. To remove it, delete `~/.copilot/extensions/ever-tower`.
+The add-on listens on a file in `~/.ever-tower/copilot/` that only you can open. Nothing goes over the network. To remove it, delete `~/.copilot/extensions/ever-tower`, and the links `ever-tower` and `ever-tower-own` in `~/.copilot/agents`.
 
 ## Agents in pi
 

@@ -44,6 +44,8 @@ export interface Role {
   needsSetup?: true
   /** Why the setup couldn't change that now. */
   setupProblem?: string
+  /** Whether agents in GitHub Copilot can have it, and what to know about that. */
+  copilot?: { state: 'ready' | 'setup' | 'no'; note?: string }
   /** Whose file it is, when it is neither in a project nor in Claude Code's folder. */
   source?: 'included' | 'own'
 }

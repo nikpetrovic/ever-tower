@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +17,7 @@ import { piConfig } from '../config.ts'
 import * as cp from '../copilotFixtures.ts'
 import * as fx from '../fixtures.ts'
 import * as pi from '../piFixtures.ts'
+import type { TowerState } from '../../src/shared/types.ts'
 
 vi.mock('@github/copilot-sdk/extension', () => ({ joinSession: async () => (globalThis as { copilot?: unknown }).copilot }))
 
@@ -78,6 +79,15 @@ describe('the add-on for Copilot', () => {
     expect(await link().list()).toMatchObject([{ waiting: false }])
     pending = [{}]
     expect(await link().list()).toMatchObject([{ waiting: true }])
+  })
+  it('tells which role is active, and nothing when Copilot doesn’t say', async () => {
+    const role = async () => { const [found] = await link().list(); return found && 'active' in found ? found.active : 'unknown' }
+    expect(await role()).toBe('unknown')
+    const { rpc } = (globalThis as unknown as { copilot: { rpc: Record<string, unknown> } }).copilot
+    rpc.agent = { getCurrent: async () => ({ agent: null }) }
+    expect(await role()).toBeNull()
+    rpc.agent = { getCurrent: async () => ({ agent: { name: 'critic', path: '/x/critic.md', tools: ['Read'], description: 'Private' } }) }
+    expect(await role()).toEqual({ name: 'critic', path: '/x/critic.md', tools: ['Read'] })
   })
   it('has a short name, also while Copilot uses the first message as one', async () => {
     title = `Fix the logo\nand ${'more '.repeat(50)}`
@@ -195,22 +205,115 @@ describe('people in Copilot', () => {
     expect(reply()).toBe('read')
     expect(c.items().find((i) => i.kind === 'closing')).toMatchObject({ forYou: 'done' })
   })
-  it('can only be workers', async () => {
-    inCopilot = [session()]
-    await look()
-    const roles = c.choicesFor('c1')!.roles
-    expect(roles.filter((r) => !r.obstacle).map((r) => r.name)).toEqual(['worker'])
-    expect(roles.find((r) => r.name === 'researcher')).toMatchObject({ obstacle: { reason: expect.stringContaining('only be workers'), ways: [{ steps: [{ command: `cd '${news()}' && claude --agent researcher` }] }] } })
-    // Without instructions there is nothing to suggest either.
-    expect(roles.find((r) => r.name === 'writer')?.obstacle?.reason).toContain('no instructions')
-    expect((await add('Tom R News', { role: 'researcher' })).status).toBe(409)
-    const { person } = await add()
-    const changed = await app.inject({ method: 'PATCH', url: `/api/people/${person.id}`, payload: { role: 'researcher' }, headers: { host: 'localhost:4317' } })
-    expect(changed.statusCode).toBe(409)
-    expect(changed.json()).toMatchObject({ message: expect.stringContaining('only be workers') })
-    inCopilot = []
-    await look()
-    expect(c.problemOfChange(person.id, 'researcher')?.reason).toContain('only be workers')
+  describe('with roles', () => {
+    const own = () => join(root, 'own')
+    const file = (name: string, tools = 'Read, Grep', text = 'Do it.') => `---\nname: ${name}\ntools: ${tools}\n---\n${text}\n`
+    const active = (name: string, tools: string[] | null = ['Read', 'Grep'], path: string | null = join(root, '.copilot/agents/ever-tower-own', `${name}.md`)) => session({ active: { name, path, tools } })
+    const link = () => {
+      mkdirSync(join(root, '.copilot/agents'), { recursive: true })
+      symlinkSync(own(), join(root, '.copilot/agents/ever-tower-own'))
+      symlinkSync(join(import.meta.dirname, '../../roles'), join(root, '.copilot/agents/ever-tower'))
+    }
+    const see = async (s: AddOnSession) => { inCopilot = [s]; await look() }
+    const obstacle = (role: string) => c.choicesFor('c1')!.roles.find((r) => r.name === role)!.obstacle
+    const change = (id: string, role: string) => app.inject({ method: 'PATCH', url: `/api/people/${id}`, payload: { role }, headers: { host: 'localhost:4317' } })
+    beforeEach(() => {
+      rmSync(join(root, '.claude/agents/researcher.md'))
+      mkdirSync(own())
+      mkdirSync(join(root, '.copilot'))
+      writeFileSync(join(root, '.copilot/settings.json'), '{}')
+      for (const name of ['researcher', 'critic']) writeFileSync(join(own(), `${name}.md`), file(name))
+      store.saveRole({ id: 'critic', name: 'critic', description: '' })
+      config = { ...config, rolesDir: own() }
+      c = createCollector({ config, store, listAgents: async () => JSON.stringify(agents), listPi: async () => inPi, listCopilot: async () => inCopilot })
+      app = buildServer({ config, store, collector: c, outbox: createOutbox({ store, courier: vi.fn(), copilot: { send }, states: c.states, onChange: c.outgoingChanged }) })
+    })
+    it('ask for the setup first, then say how to get one', async () => {
+      await see(session({ active: null }))
+      expect(obstacle('critic')).toMatchObject({ reason: expect.stringContaining('GitHub Copilot can’t use them yet'), ways: [{ steps: [{ command: expect.stringMatching(/npm run setup$/) }] }] })
+      link()
+      await look()
+      const commands = obstacle('critic')!.ways.flatMap((w) => w.steps).map((s) => s.command ?? s.text)
+      expect(commands).toEqual([expect.stringContaining('/agent in its console and choose “critic”'), expect.stringContaining('/exit'), `cd '${news()}' && copilot --resume c1 --agent critic`, `cd '${news()}' && copilot --agent critic`])
+      expect((await add('Tom C News', { role: 'critic' })).status).toBe(409)
+    })
+    it('have exactly the role that Copilot says is active', async () => {
+      link()
+      await see(active('critic'))
+      expect(obstacle('critic')).toBeNull()
+      expect(obstacle('worker')?.reason).toContain('“critic” is active')
+      expect(obstacle('researcher')?.reason).toContain('“critic” is active in this session, not researcher')
+      const { status, person } = await add('Tom C News', { role: 'critic' })
+      expect(status).toBe(201)
+      expect(of(person.id)).not.toHaveProperty('roleProblem')
+    })
+    it('get nothing sent any more once the role is gone, was switched, or its tools have changed', async () => {
+      link()
+      await see(active('critic'))
+      const { person } = await add('Tom C News', { role: 'critic' })
+      const message = async () => { await post('/api/messages', { id: randomUUID(), to: [{ personId: person.id, session: 'Logo' }], text: 'Hi', urgent: false, answers: null }); await new Promise((r) => setTimeout(r, 20)) }
+      await see(session({ active: null }))
+      expect(of(person.id).roleProblem?.reason).toContain('doesn’t have the role “critic”')
+      await message()
+      await see(active('researcher'))
+      expect(of(person.id).roleProblem?.reason).toContain('not critic')
+      await see(active('critic', null))
+      expect(of(person.id).roleProblem?.reason).toContain('have changed')
+      await message()
+      expect(send).not.toHaveBeenCalled()
+      await see(active('critic', ['Grep', 'Read']))
+      expect(of(person.id)).not.toHaveProperty('roleProblem')
+      await message()
+      expect(send).toHaveBeenCalledTimes(1)
+    })
+    it('never take another file with the same name for the role', async () => {
+      link()
+      await see(active('critic', ['Read', 'Grep'], join(root, '.copilot/agents/critic.md')))
+      expect(obstacle('critic')).toMatchObject({ reason: expect.stringContaining(join(root, '.copilot/agents/critic.md')), ways: [{ title: 'Rename one of them' }] })
+      await see(active('critic', ['Read', 'Grep'], null))
+      expect(obstacle('critic')?.reason).toContain('another file')
+    })
+    it('need an add-on that tells the role, but workers go on without', async () => {
+      link()
+      await see(session())
+      expect(obstacle('worker')).toBeNull()
+      expect(obstacle('critic')).toMatchObject({ reason: expect.stringContaining('too old'), ways: [{ steps: [{ command: expect.stringMatching(/npm run setup$/) }, { command: `cd '${news()}' && copilot --resume c1` }] }] })
+    })
+    it('can change their role in the same session', async () => {
+      link()
+      write('c1', cp.start('c1', news()), cp.answer('Hi.'))
+      await see(session({ active: null }))
+      const { person } = await add()
+      expect((await change(person.id, 'critic')).statusCode).toBe(409)
+      await see(active('critic'))
+      expect(of(person.id).roleProblem?.reason).toContain('isn’t a standard worker')
+      expect((await change(person.id, 'critic')).statusCode).toBeLessThan(300)
+      await look()
+      expect(of(person.id)).not.toHaveProperty('roleProblem')
+      inCopilot = []
+      await look()
+      expect(JSON.stringify(c.problemOfChange(person.id, 'researcher'))).toContain('copilot --resume c1 --agent researcher')
+    })
+    it('are refused where Copilot can’t keep the limits or can’t do the work', async () => {
+      link()
+      const says = async (text: string) => { writeFileSync(join(own(), 'critic.md'), text); await see(active('critic')); return obstacle('critic')?.reason }
+      expect(await says(file('critic', 'Read, SendMessage'))).toContain('doesn’t have what the role needs: SendMessage')
+      expect(await says(file('critic', 'Read, Bash(git log)'))).toContain('Bash(git log)')
+      expect(await says(file('critic', 'Read, Edit'))).toContain('both “Edit” and “Write”')
+      expect(await says('---\nname: critic\ndisallowedTools: Bash\n---\nDo it.\n')).toContain('disallowedTools')
+      writeFileSync(join(root, '.claude/agents/film.md'), file('film'))
+      store.saveRole({ id: 'film', name: 'film', description: '' })
+      await see(session({ active: null }))
+      expect(obstacle('film')?.reason).toContain('only Claude Code reads')
+    })
+    it('say in the list of roles whether Copilot can have them', async () => {
+      const state = async (name: string) => { const { roles } = (await app.inject({ url: '/api/state', headers: { host: 'localhost:4317' } })).json<TowerState>(); return roles.find((r) => r.name === name)?.copilot }
+      expect(await state('critic')).toEqual({ state: 'setup' })
+      link()
+      expect(await state('critic')).toEqual({ state: 'ready' })
+      expect(await state('writer')).toEqual({ state: 'ready', note: expect.stringContaining('no search engine') })
+      expect(await state('liaison')).toEqual({ state: 'no', note: expect.stringContaining('SendMessage') })
+    })
   })
   it('move here from Claude Code and on to pi, as the same person', async () => {
     const dir = join(root, '.claude/projects', news().replace(/[^a-zA-Z0-9]/g, '-'))

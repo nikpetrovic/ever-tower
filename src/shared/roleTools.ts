@@ -2,7 +2,7 @@ import type { Tool } from './tools.ts'
 import type { Place, Role } from './types.ts'
 
 /** Whether agents in a tool can have a role: "setup" when that needs `npm run setup` first. */
-export interface RoleTool { tool: Tool; state: 'ready' | 'setup' | 'workersOnly' }
+export interface RoleTool { tool: Tool; state: 'ready' | 'setup' | 'no'; note?: string }
 
 const isThere = ({ state }: Place) => state !== 'missing' && state !== 'noProgram'
 
@@ -11,7 +11,10 @@ export function toolsFor(role: Role, places: Place[] = [{ tool: 'claude', dir: '
   if (role.file === null) return []
   return places.filter(isThere).map(({ tool, state }) => {
     const needsAddOn = state === 'noAddOn' || state === 'oldAddOn'
-    if (tool === 'copilot' && role.file !== undefined) return { tool, state: 'workersOnly' }
+    if (tool === 'copilot' && role.file !== undefined) {
+      const { state: own = 'no', note } = role.copilot ?? {}
+      return { tool, state: own === 'ready' && needsAddOn ? 'setup' : own, ...(note && { note }) }
+    }
     return { tool, state: needsAddOn || (tool === 'claude' && role.needsSetup) ? 'setup' : 'ready' }
   })
 }
