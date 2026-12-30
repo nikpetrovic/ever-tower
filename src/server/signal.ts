@@ -429,9 +429,8 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
       if (!add({ key: `phone:${sentAt}`, kind: 'phone', chat: chat?.id ?? '', text, state: 'passed' })) return
       return tooOld ? refuseOld(text, tooOld) : obey(command, sentAt)
     }
-    // Who is in the conversation comes first: the name may also fit someone else.
     const here = membersOf(chat)
-    const greeted = message.quote ? null : greetedAt(text, here) ?? greetedAt(text, known())
+    const greeted = message.quote ? null : greetedAt(text, known(), here)
     if (greeted && 'unclear' in greeted) {
       if (add({ key: `phone:${sentAt}`, kind: 'phone', chat: chat?.id ?? '', text, state: 'received', reason: 'Not passed on. The name isn’t clear.' })) notClear([greeted.unclear])
       return

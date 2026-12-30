@@ -60,6 +60,13 @@ describe('Signal', () => {
     expect(greetedAt('Hey Marina', [marina, nora, marinaB])).toEqual({ unclear: 'Marina' })
     expect(greetedAt('Hey Marina B Admin, go on', [marina, nora, marinaB])).toEqual({ to: [marinaB] })
   })
+  it('takes a whole name before a first name in the conversation, for every name', () => {
+    const all = [marina, nora, marinaB]
+    expect(greetedAt('Hey Marina B Admin, go on', all, [marina])).toEqual({ to: [marinaB] })
+    expect(greetedAt('Hey Marina, go on', all, [marina])).toEqual({ to: [marina] })
+    expect(greetedAt('Hey Marina', all, [nora])).toEqual({ unclear: 'Marina' })
+    expect(greetedAt('Hey Marina and Nora, go on', all, [marina])).toEqual({ to: [marina, nora] })
+  })
   it.each(['I spoke with Nora yesterday', 'Nora is wrong', 'Nora’s build failed', 'Hey Noraly', 'nora.txt is missing', 'Hey team', 'Hey', 'Yes', '@Nora go on', 'Ask Nora, please', 'Hey, ask Nora'])('hears that “%s” speaks to nobody', (text) => {
     expect(greetedAt(text, [marina, nora])).toBeNull()
   })
