@@ -6,6 +6,7 @@ import type { RunningAgent, TowerState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
 import { testConfig } from '../config.ts'
 import { choicesFor, towerState } from '../items.ts'
+import { pick } from './pick.ts'
 
 const goal: RunningAgent = { sessionId: 't1', name: 'Project goal', project: 'ever-tower', path: '/x/ever-tower', status: 'working' }
 const book: RunningAgent = { sessionId: 'b1', name: 'pi session', project: 'book', path: '/x/book', status: 'idle', tool: 'pi' }
@@ -56,13 +57,13 @@ describe('new agents', () => {
     expect(dialog().getAllByRole('radio')).toHaveLength(6)
     await userEvent.click(dialog().getByRole('radio', { name: 'Ben' }))
     expect(nameBox().value).toBe('Ben W Tower')
-    const role = dialog().getByLabelText<HTMLSelectElement>('Role')
+    const role = dialog().getByLabelText<HTMLButtonElement>('Role')
     await vi.waitFor(() => expect(role.disabled).toBe(false))
-    await userEvent.selectOptions(role, 'writer')
+    await pick(role, 'writer')
     expect(nameBox().value).toBe('Ben W Tower')
     await userEvent.click(dialog().getByRole('radio', { name: 'Emma' }))
     expect(nameBox().value).toBe('Emma W Tower')
-    await userEvent.selectOptions(role, 'worker')
+    await pick(role, 'worker')
     expect(dialog().queryByRole('radio', { name: 'Emma' })).toBeNull()
     expect(nameBox().value).toBe('Leo W Tower')
     await userEvent.clear(nameBox())

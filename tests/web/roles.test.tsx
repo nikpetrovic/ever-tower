@@ -7,6 +7,7 @@ import type { Place, TowerState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
 import { testConfig } from '../config.ts'
 import { towerState } from '../items.ts'
+import { pick } from './pick.ts'
 
 const reload = vi.fn(async () => {})
 const show = (o: Partial<TowerState> = {}) => render(<Tower state={towerState(o)} connected reload={reload} />)
@@ -91,7 +92,7 @@ it('shows the description in the profile, and changes the role of someone you ad
   expect(screen.queryByLabelText('Role')).toBeNull()
   await click(/^Leo W Book/)
   await click('Edit profile')
-  await userEvent.selectOptions(screen.getByLabelText('Role'), 'reviewer')
+  await pick(screen.getByLabelText('Role'), 'reviewer')
   expect(sent(0)).toEqual(['PATCH', '/api/people/leo', { role: 'reviewer' }])
 })
 it('writes instructions for a new role, and says where own roles are saved', async () => {
@@ -104,7 +105,7 @@ it('writes instructions for a new role, and says where own roles are saved', asy
   await userEvent.click(dialog().getByRole('button', { name: 'pilot' }))
   await userEvent.click(details().getByRole('button', { name: 'Write instructions' }))
   await userEvent.type(details().getByLabelText('Instructions'), 'Fly.')
-  await userEvent.selectOptions(details().getByLabelText('May'), 'Read files')
+  await pick(details().getByLabelText('May'), 'Read files')
   await userEvent.click(details().getByRole('button', { name: 'Save' }))
   expect(sent(0)).toEqual(['PATCH', '/api/roles/p', { name: 'pilot', description: '', instructions: 'Fly.', access: 'read' }])
 })

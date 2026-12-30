@@ -6,6 +6,7 @@ import type { Conversation, Item, NewRole, Person, TowerState } from '../../src/
 import { Tower } from '../../src/web/App.tsx'
 import { testConfig } from '../config.ts'
 import { towerState } from '../items.ts'
+import { pick } from './pick.ts'
 
 const clara: Person = { id: 'c', repo: 'ever-news', role: 'researcher', added: true, candidate: true, name: 'Clara R News', photo: '/faces/clara.jpg' }
 const chat: Conversation = { id: 'chat-c', name: 'Clara R News', members: ['c'], updates: 'none' }
@@ -33,8 +34,8 @@ describe('meeting someone', () => {
   const open = async () => { show(towerState({})); await userEvent.click(screen.getByRole('button', { name: '+ New candidate' })); return within(screen.getByRole('dialog', { name: 'New candidate' })) }
   it('asks for project, role, photo and name, and starts them', async () => {
     const dialog = await open()
-    await userEvent.selectOptions(dialog.getByLabelText('Project'), 'ever-news')
-    await waitFor(() => expect(dialog.getByLabelText<HTMLSelectElement>('Role').value).toBe('researcher'))
+    await pick(dialog.getByLabelText('Project'), 'ever-news')
+    await waitFor(() => expect(dialog.getByLabelText('Role').textContent).toBe('researcher'))
     await userEvent.click(dialog.getByRole('radio', { name: 'Clara' }))
     expect(dialog.getByLabelText<HTMLInputElement>('Name').value).toBe('Clara R News')
     await userEvent.click(dialog.getByRole('button', { name: 'Start the conversation' }))
@@ -42,14 +43,14 @@ describe('meeting someone', () => {
   })
   it('explains why a role isn’t possible', async () => {
     const dialog = await open()
-    await waitFor(() => dialog.getByRole('option', { name: /writer/ }))
-    await userEvent.selectOptions(dialog.getByLabelText('Role'), 'writer')
+    await waitFor(() => expect(dialog.getByLabelText('Role').textContent).not.toBe('Choose'))
+    await pick(dialog.getByLabelText('Role'), 'writer')
     expect(dialog.getByText(/no instructions yet/)).toBeTruthy()
     expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Start the conversation' }).disabled).toBe(true)
   })
   it('keeps what was entered when starting fails, and tries again as the same start', async () => {
     const dialog = await open()
-    await waitFor(() => expect(dialog.getByLabelText<HTMLSelectElement>('Role').value).toBe('researcher'))
+    await waitFor(() => expect(dialog.getByLabelText('Role').textContent).toBe('researcher'))
     const usual = fetched.getMockImplementation()!
     fetched.mockImplementation(async (url, r) => (url === '/api/candidates' ? Response.json({ message: 'Not trusted', obstacle: { reason: 'Not trusted', ways: [{ title: 'Once', steps: [{ text: 'Run', command: 'cd x && claude' }] }] } }, { status: 409 }) : usual(url, r)))
     await userEvent.click(dialog.getByRole('button', { name: 'Start the conversation' }))

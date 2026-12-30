@@ -9,6 +9,7 @@ import { Tower } from '../../src/web/App.tsx'
 import { hasLane, heirsOf, laneSpan } from '../../src/web/lanes.ts'
 import { testConfig } from '../config.ts'
 import { choicesFor, closing, item, noteToYou, towerState } from '../items.ts'
+import { pick } from './pick.ts'
 
 const AT = '2026-12-26T10:00:00.000Z'
 const session: RunningAgent = { sessionId: 's1', name: 'Weather', project: 'ever-news', path: '/x/ever-news', status: 'idle' }
@@ -42,7 +43,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 describe('taking over from someone who can’t come back', () => {
   it('suggests it, with a woman’s photo nobody had and a name that fits', async () => {
     await open()
-    expect((await dialog().findByLabelText<HTMLSelectElement>('Who is it?')).selectedOptions[0]!.textContent).toBe('Successor of Marina R News')
+    expect((await dialog().findByLabelText('Who is it?')).textContent).toBe('Successor of Marina R News')
     expect(dialog().getByText(/Earlier messages stay Marina R News’s/)).toBeTruthy()
     expect(photos()).toEqual(['Clara', 'Julia', 'Laura', 'Sophie', 'Anna', 'Lucy', 'Mia'])
     expect(dialog().getByLabelText<HTMLInputElement>('Name').value).toBe('Clara R News')
@@ -78,7 +79,7 @@ describe('taking over from someone who can’t come back', () => {
   })
   it('can still be someone new', async () => {
     await open()
-    await userEvent.selectOptions(await dialog().findByLabelText('Who is it?'), 'Someone new')
+    await pick(await dialog().findByLabelText('Who is it?'), 'Someone new')
     expect(dialog().getByLabelText('Role')).toBeTruthy()
     await userEvent.click(dialog().getByRole('button', { name: 'Add to EverTower' }))
     expect(posted()[0]).toMatchObject({ role: 'worker' })
@@ -120,7 +121,7 @@ describe('taking over from someone who can’t come back', () => {
   it('offers someone who was removed their own photo, and only them', async () => {
     answer = choicesFor(session, {}, { before: { name: 'Marina R News', photo: '/faces/emma.jpg', isTheirs: false } })
     await open({ people: testConfig.people })
-    await userEvent.selectOptions(await dialog().findByLabelText('Role'), 'researcher')
+    await pick(await dialog().findByLabelText('Role'), 'researcher')
     expect(dialog().getByText(/Choose it only if this is Marina R News again/)).toBeTruthy()
     expect(dialog().getByLabelText<HTMLInputElement>('Name').value).toBe('Leo R News')
     await userEvent.click(dialog().getByRole('radio', { name: 'Marina R News' }))

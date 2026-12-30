@@ -1,3 +1,5 @@
+import { Dropdown } from './Dropdown.tsx'
+import { roleOption } from './PersonWindow.tsx'
 import { Fragment, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { jobOf, profileOf } from '../shared/profile.ts'
@@ -64,9 +66,7 @@ function EditPerson({ person, roles, onSaved }: { person: Person; roles: Role[];
       {person.added && (
         <>
           <label htmlFor="person-role">Role</label>
-          <select id="person-role" value={person.role} onChange={(e) => void run(() => send('PATCH', `/api/people/${person.id}`, { role: e.target.value }))}>
-            {roles.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
-          </select>
+          <Dropdown id="person-role" value={person.role} options={roles.map((r) => roleOption(r.name))} onChange={(role) => void run(() => send('PATCH', `/api/people/${person.id}`, { role }))} />
           {obstacle && <ObstacleBox obstacle={obstacle} />}
         </>
       )}
