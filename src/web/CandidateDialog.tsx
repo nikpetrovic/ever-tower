@@ -4,7 +4,8 @@ import { isManIn, isUploaded, portraitsFor, suggestName } from '../shared/portra
 import { isAuditor, isSameRole } from '../shared/roles.ts'
 import type { NewRole, Obstacle, Person } from '../shared/types.ts'
 import { loadNewRoles, meetCandidate, Refusal } from './api.ts'
-import { AboutRole, PersonWindow, Portrait } from './PersonWindow.tsx'
+import { Dropdown } from './Dropdown.tsx'
+import { AboutRole, PersonWindow, Portrait, roleOption } from './PersonWindow.tsx'
 import { ObstacleBox } from './Obstacle.tsx'
 import { keepOwn, NameField } from './NameField.tsx'
 import type { TypedName } from './NameField.tsx'
@@ -87,13 +88,9 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
       )}
       {!succeeds && <>
         <label htmlFor="candidate-project">Project</label>
-        <select id="candidate-project" value={project} onChange={(e) => { setProject(e.target.value); setError(null) }}>
-          {projects.map((p) => <option key={p}>{p}</option>)}
-        </select>
+        <Dropdown id="candidate-project" value={project} options={projects.map((p) => ({ value: p, label: p }))} onChange={(next) => { setProject(next); setError(null) }} />
         <label htmlFor="candidate-role">Role</label>
-        <select id="candidate-role" value={roleName} onChange={(e) => { setRole(e.target.value); setTypedName(keepOwn) }}>
-          {roles.map((r) => <option key={r.name} value={r.name}>{r.name}{r.obstacle && ' (not possible yet)'}</option>)}
-        </select>
+        <Dropdown id="candidate-role" value={roleName} options={roles.map((r) => roleOption(r.name, r.obstacle))} onChange={(next) => { setRole(next); setTypedName(keepOwn) }} />
       </>}
       {role && <AboutRole role={role.name}>{role.description}{isAuditor(role.name) && ' Works from EverTower’s own folder, where the instructions are, and can read the project from there.'}</AboutRole>}
       {role?.obstacle && <ObstacleBox obstacle={role.obstacle} />}

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import type { Locator } from '@playwright/test'
 import { piConfig, testConfig } from '../config.ts'
 import * as fx from '../fixtures.ts'
 import { answer, header } from '../piFixtures.ts'
@@ -18,6 +19,11 @@ const LIVE = { timeout: 2000 }
 let root: string, port: number, tower: ChildProcess
 
 const repo = (name: string) => join(root, name)
+/** Opens a dropdown and chooses. The option may say more after the name. */
+const pick = async (field: Locator, option: string | RegExp) => {
+  await field.click()
+  await field.page().getByRole('option', { name: typeof option === 'string' ? new RegExp(`^${option}(, not possible yet)?$`) : option }).click()
+}
 const freePort = () => new Promise<number>((done) => {
   const s = createServer().listen(0, '127.0.0.1', () => {
     const { port } = s.address() as AddressInfo
@@ -518,6 +524,16 @@ test('announces a new agent, and adds it with a name and a photo', async ({ page
   const dialog = page.getByRole('dialog', { name: 'Agent details' })
   await expect(dialog).toContainText('Project goal')
   await expect(dialog.getByLabel('Name')).toHaveValue('Leo W Tower')
+  // The list lies above the window, and is as wide as its field.
+  await dialog.getByLabel('Role').click()
+  const list = page.getByRole('listbox', { name: 'Choices' })
+  const [field, box] = [(await dialog.getByLabel('Role').boundingBox())!, (await list.boundingBox())!]
+  expect([Math.round(box.x), Math.round(box.width)]).toEqual([Math.round(field.x), Math.round(field.width)])
+  expect(box.y).toBeGreaterThan(field.y)
+  expect(field.height).toBeCloseTo((await dialog.getByLabel('Topic').boundingBox())!.height, 0)
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'dropdown.png') })
+  await page.keyboard.press('Escape')
+  await expect(list).toHaveCount(0)
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'details.png') })
   // On a narrow page the parts are below each other, and none is squeezed.
   const size = page.viewportSize()!
@@ -560,10 +576,10 @@ test('gives an agent in pi a role that really works, and blocks one that doesn�
     const dialog = page.getByRole('dialog', { name: 'Agent details' })
     const add = dialog.getByRole('button', { name: 'Add to EverTower' })
     await expect(add).toBeEnabled()
-    await dialog.getByLabel('Role').selectOption('writer')
+    await pick(dialog.getByLabel('Role'), 'writer')
     await expect(dialog).toContainText('~/.claude/agents/writer.md')
     await expect(add).toBeDisabled()
-    await dialog.getByLabel('Role').selectOption('researcher')
+    await pick(dialog.getByLabel('Role'), 'researcher')
     await expect(dialog.getByLabel('Instructions')).toHaveText('Find it.')
     if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'add-role.png') })
     await dialog.getByLabel('Name').fill('Marina R News')
@@ -612,7 +628,7 @@ test('moves someone from Claude Code to pi and back, as the same person', async 
   const dialog = page.getByRole('dialog', { name: 'Agent details' })
   const marina = page.locator('.sidebar .entry', { hasText: 'Marina R News' })
   await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 6000 })
-  await dialog.getByLabel('Role').selectOption('researcher')
+  await pick(dialog.getByLabel('Role'), 'researcher')
   await dialog.getByLabel('Name').fill('Marina R News')
   await dialog.getByRole('button', { name: 'Add to EverTower' }).click()
   await expect(marina).toBeVisible()
@@ -621,7 +637,7 @@ test('moves someone from Claude Code to pi and back, as the same person', async 
   try {
     await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 6000 })
     const go = dialog.getByRole('button', { name: 'Continue as Marina R News' })
-    await dialog.getByLabel('Who is it?').selectOption({ label: 'Marina R News, until now in Claude Code (not possible yet)' })
+    await pick(dialog.getByLabel('Who is it?'), 'Marina R News, until now in Claude Code, not possible yet')
     await expect(dialog).toContainText('still has the session “Weather” open')
     await expect(go).toBeDisabled()
     // The user closes it, and the window goes on by itself.
@@ -643,7 +659,7 @@ test('moves someone from Claude Code to pi and back, as the same person', async 
   append('ever-news', 'mc2', fx.agentSetting('researcher', 'mc2'), fx.closing('Back in Claude.', { sessionId: 'mc2', cwd, id: 'mc2' }))
   setAgents(agentNamed('ever-news', 'mc2', 'Weather', 'idle'))
   await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 8000 })
-  await dialog.getByLabel('Who is it?').selectOption({ value: await dialog.getByLabel('Who is it?').locator('option', { hasText: 'Marina R News' }).getAttribute('value') ?? '' })
+  await pick(dialog.getByLabel('Who is it?'), /^Marina R News/)
   await expect(dialog.getByRole('button', { name: 'Continue as Marina R News' })).toBeEnabled({ timeout: 9000 })
   await dialog.getByRole('button', { name: 'Continue as Marina R News' }).click()
   await expect(marina).toHaveCount(1)
@@ -659,7 +675,7 @@ test('someone whose history is gone gets a successor, who is clearly someone els
   await page.goto(`http://localhost:${port}`)
   const dialog = page.getByRole('dialog', { name: 'Agent details' })
   await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 6000 })
-  await dialog.getByLabel('Role').selectOption('researcher')
+  await pick(dialog.getByLabel('Role'), 'researcher')
   await dialog.getByRole('radio', { name: 'Emma' }).check()
   await dialog.getByLabel('Name').fill('Marina R News')
   await dialog.getByRole('button', { name: 'Add to EverTower' }).click()
@@ -700,7 +716,7 @@ test('two people with the same role each have their own topic and messages', asy
   const dialog = page.getByRole('dialog', { name: 'Agent details' })
   const entry = (name: string) => page.locator('.sidebar .entry', { hasText: name })
   const add = async (photo: string, name: string, topic: string) => {
-    await dialog.getByLabel('Role').selectOption('researcher')
+    await pick(dialog.getByLabel('Role'), 'researcher')
     await dialog.getByRole('radio', { name: photo }).check()
     await dialog.getByLabel('Name').fill(name)
     await dialog.getByLabel('Topic').fill(topic)
@@ -834,9 +850,9 @@ test('adds a Copilot session as a worker, writes to it and shows its reply', asy
     const dialog = page.getByRole('dialog', { name: 'Agent details' })
     await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 8000 })
     await expect(dialog).toContainText('GitHub Copilot')
-    await dialog.getByLabel('Role').selectOption({ label: 'researcher (not possible yet)' })
+    await pick(dialog.getByLabel('Role'), 'researcher, not possible yet')
     await expect(dialog.getByRole('button', { name: 'Add to EverTower' })).toBeDisabled()
-    await dialog.getByLabel('Role').selectOption('worker')
+    await pick(dialog.getByLabel('Role'), 'worker')
     await dialog.getByLabel('Name').fill('Tom W News')
     if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'copilot.png') })
     await dialog.getByRole('button', { name: 'Add to EverTower' }).click()
@@ -909,7 +925,7 @@ test('gets to know a candidate, and employs them with what was agreed', async ({
   await page.goto(`http://localhost:${port}`)
   await page.getByRole('button', { name: '+ New candidate' }).click()
   const dialog = page.getByRole('dialog', { name: 'New candidate' })
-  await dialog.getByLabel('Project').selectOption('ever-news')
+  await pick(dialog.getByLabel('Project'), 'ever-news')
   await dialog.locator('label', { has: page.getByRole('radio', { name: 'Clara' }) }).click()
   await dialog.getByRole('button', { name: 'Start the conversation' }).click()
 

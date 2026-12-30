@@ -6,6 +6,7 @@ import type { Item, PersonState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
 import { testConfig } from '../config.ts'
 import { noteToYou, reply, towerState } from '../items.ts'
+import { pick } from './pick.ts'
 
 const states: PersonState[] = [
   { personId: 'admin-worker', status: 'offline', sessions: [] },
@@ -187,18 +188,18 @@ describe('sending', () => {
     show()
     await userEvent.type(box(), '@sam{Enter}hello')
     expect(sendButton().disabled).toBe(true)
-    await userEvent.selectOptions(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
+    await pick(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
     await click('Send')
     expect(body().to).toEqual([{ personId: 'news-worker', session: 'Fix rain' }])
   })
   it('never switches to another session when the chosen one closes', async () => {
     const { rerender } = show()
     await userEvent.type(box(), '@sam{Enter}hello')
-    await userEvent.selectOptions(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
+    await pick(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
     rerender(tower([], states.map((s) => (s.personId === 'news-worker' ? { ...s, sessions: ['Build widgets'] } : s))))
     expect(sendButton().disabled).toBe(true)
     expect(panel().getByText('“Fix rain” is closed. Choose another session.')).toBeTruthy()
-    await userEvent.selectOptions(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Build widgets')
+    await pick(panel().getByRole('combobox', { name: 'Session of Sam W News' }), 'Build widgets')
     await click('Send')
     expect(body().to).toEqual([{ personId: 'news-worker', session: 'Build widgets' }])
   })

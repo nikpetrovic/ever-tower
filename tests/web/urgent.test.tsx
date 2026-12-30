@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PersonState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
 import { reply, towerState, update } from '../items.ts'
+import { pick } from './pick.ts'
 
 const states: PersonState[] = [
   { personId: 'admin-worker', status: 'working', sessions: ['Fix login'] },
@@ -81,7 +82,7 @@ describe('urgent messages', () => {
     show()
     await write('@all stop')
     expect([agent('Alex').checked, agent('Nora').checked, agent('Sam').checked]).toEqual([true, true, true])
-    await userEvent.selectOptions(dialog().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
+    await pick(dialog().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
     await userEvent.click(interrupt())
     expect(JSON.parse(String(fetched.mock.calls[0]![1]!.body))).toMatchObject({ urgent: true, audience: 'all' })
   })
@@ -90,7 +91,7 @@ describe('urgent messages', () => {
     await write('stop')
     await userEvent.click(agent('Sam'))
     expect(interrupt().disabled).toBe(true)
-    await userEvent.selectOptions(dialog().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
+    await pick(dialog().getByRole('combobox', { name: 'Session of Sam W News' }), 'Fix rain')
     expect(interrupt().disabled).toBe(false)
   })
   it.each(['Cancel', 'Escape'])('send nothing and keep the text after %s', async (way) => {

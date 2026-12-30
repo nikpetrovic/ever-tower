@@ -2,12 +2,13 @@ import type { FormEvent, ReactNode } from 'react'
 import { DEFAULT_ROLES, isSameRole } from '../shared/roles.ts'
 import { groupOf } from '../shared/roleGroups.ts'
 import type { RoleGroup } from '../shared/roleGroups.ts'
+import type { Option } from './Dropdown.tsx'
 import { Modal } from './Modal.tsx'
 import { RoleIcon } from './RoleIcon.tsx'
 
 export const TINTS: Record<RoleGroup, string> = { 'Build and coordinate': 'tint-build', 'Research and write': 'tint-write', 'Review and check': 'tint-check', 'Your own roles': 'tint-own' }
 /** The colour a role has everywhere. */
-const tintOf = (role: string): string => TINTS[groupOf({ id: DEFAULT_ROLES.find((r) => isSameRole(r.name, role))?.id ?? '', name: role })]
+export const tintOf = (role: string): string => TINTS[groupOf({ id: DEFAULT_ROLES.find((r) => isSameRole(r.name, role))?.id ?? '', name: role })]
 
 interface Props { title: string; /** Below the title. */ intro: ReactNode; /** Decides the colour. */ role: string; onClose: () => void; onSubmit: (e: FormEvent) => void; children: ReactNode; /** Who it will be. Nobody while something is in the way. */ card?: ReactNode; buttons: ReactNode }
 
@@ -37,6 +38,9 @@ export function Portrait({ photo, isOwn = false, name, role, project }: { photo:
     </div>
   )
 }
+
+/** A role in a dropdown. */
+export const roleOption = (name: string, obstacle?: unknown): Option => ({ value: name, label: name, note: obstacle ? 'not possible yet' : undefined, icon: <span className={`option-icon ${tintOf(name)}`}><RoleIcon role={name} size={18} /></span> })
 
 /** What a role is about, next to its icon. */
 export const AboutRole = ({ role, children }: { role: string; children: ReactNode }) => (

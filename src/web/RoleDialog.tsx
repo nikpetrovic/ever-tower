@@ -12,6 +12,7 @@ import { groupOf, matches, ROLE_GROUPS } from '../shared/roleGroups.ts'
 import type { RoleGroup } from '../shared/roleGroups.ts'
 import { Modal } from './Modal.tsx'
 import { Face } from './people.tsx'
+import { Dropdown } from './Dropdown.tsx'
 import { TINTS } from './PersonWindow.tsx'
 import { RoleIcon } from './RoleIcon.tsx'
 
@@ -37,9 +38,7 @@ function RoleForm({ role, canWrite, onSave, onCancel }: FormProps) {
           <label htmlFor="role-instructions">Instructions</label>
           <textarea id="role-instructions" rows={8} value={instructions} maxLength={20000} placeholder="What the agent should do, how, and what it must never do" onChange={(e) => setInstructions(e.target.value)} />
           <label htmlFor="role-access">May</label>
-          <select id="role-access" value={access} onChange={(e) => setAccess(e.target.value as RoleAccess)}>
-            {Object.entries(ROLE_ACCESS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
-          </select>
+          <Dropdown id="role-access" value={access} options={Object.entries(ROLE_ACCESS).map(([value, { label }]) => ({ value, label }))} onChange={(next) => setAccess(next as RoleAccess)} />
           <p className="role hint">Without instructions, nobody can get this role yet.</p>
         </>
       )}

@@ -7,7 +7,8 @@ import type { Assignment, Lost, Obstacle, Person, Returning, RoleFile, RunningAg
 import { addPerson, continueAs } from './api.ts'
 import { AssignmentFields } from './Assignment.tsx'
 import { StatusTag } from './Consoles.tsx'
-import { AboutRole, PersonWindow, Portrait } from './PersonWindow.tsx'
+import { Dropdown } from './Dropdown.tsx'
+import { AboutRole, PersonWindow, Portrait, roleOption } from './PersonWindow.tsx'
 import { ObstacleBox } from './Obstacle.tsx'
 import { keepOwn, NameField } from './NameField.tsx'
 import type { TypedName } from './NameField.tsx'
@@ -132,6 +133,13 @@ export function AgentDialog({ agent: first, people, usedPhotos, seed = '', onClo
         {before && <p className="hint">{before.photo === chosenPhoto ? `${before.name} comes back, with all earlier messages.` : before.isTheirs ? `This was ${before.name}’s session, so the earlier messages come back too.` : `The first photo is ${before.name}’s, who was removed. Choose it only if this is ${before.name} again.`}</p>}
       </>
     )
+  const photoOf = (id: string) => <img src={people.find((p) => p.id === id)?.photo} alt="" width={28} height={28} />
+  const noteOf = (...notes: (string | false | undefined | null)[]) => notes.filter(Boolean).join(', ') || undefined
+  const whoOptions = [
+    { value: SOMEONE_NEW, label: 'Someone new', icon: <span className="option-icon">+</span> },
+    ...(choices?.returning ?? []).map((p) => ({ value: p.id, label: p.name, icon: photoOf(p.id), note: noteOf(p.movesFrom ? `until now in ${TOOL_NAMES[p.movesFrom]}` : agent.tool && 'starting fresh', p.obstacle && 'not possible yet') })),
+    ...(choices?.successors ?? []).map((p) => ({ value: p.id, label: `Successor of ${p.name}`, icon: photoOf(p.id), note: noteOf(p.obstacle && 'not possible yet') })),
+  ]
   return (
     <PersonWindow
       title="Agent details" intro={<Facts agent={agent} isClosed={isClosed} />} role={returning?.role ?? role} onClose={onClose} onSubmit={(e) => void add(e)} card={card}
@@ -148,11 +156,7 @@ export function AgentDialog({ agent: first, people, usedPhotos, seed = '', onClo
       {choices && choices.returning.length + choices.successors.length > 0 && (
         <>
           <label htmlFor="agent-who">Who is it?</label>
-          <select id="agent-who" value={who} onChange={(e) => { setWho(e.target.value); setPhoto(null); setTypedName(null); setSaidIsMan(null) }}>
-            <option value={SOMEONE_NEW}>Someone new</option>
-            {choices.returning.map((p) => <option key={p.id} value={p.id}>{p.name}{p.movesFrom ? `, until now in ${TOOL_NAMES[p.movesFrom]}` : agent.tool && ', starting fresh'}{p.obstacle && ' (not possible yet)'}</option>)}
-            {choices.successors.map((p) => <option key={p.id} value={p.id}>Successor of {p.name}{p.obstacle && ' (not possible yet)'}</option>)}
-          </select>
+          <Dropdown id="agent-who" value={who} options={whoOptions} onChange={(next) => { setWho(next); setPhoto(null); setTypedName(null); setSaidIsMan(null) }} />
         </>
       )}
       {returning
@@ -160,9 +164,7 @@ export function AgentDialog({ agent: first, people, usedPhotos, seed = '', onClo
         : lost ? <TakesOver from={lost} /> : (
           <>
             <label htmlFor="agent-role">Role</label>
-            <select id="agent-role" value={role} disabled={!choices} onChange={(e) => { setChosenRole(e.target.value); setTypedName(keepOwn) }}>
-              {choices ? choices.roles.map((r) => <option key={r.name} value={r.name}>{r.name}{r.obstacle && ' (not possible yet)'}</option>) : <option value={role}>{role}</option>}
-            </select>
+            <Dropdown id="agent-role" value={role} disabled={!choices} options={choices ? choices.roles.map((r) => roleOption(r.name, r.obstacle)) : [roleOption(role)]} onChange={(next) => { setChosenRole(next); setTypedName(keepOwn) }} />
             <AboutRole role={role}>{chosen?.description}{role === FIRST_CHOICE && ' A standard agent that follows the rules of its project.'}</AboutRole>
           </>
         )}

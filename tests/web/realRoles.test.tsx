@@ -6,6 +6,7 @@ import type { Obstacle, PersonState, RunningAgent, SessionChoices, TowerState } 
 import { Tower } from '../../src/web/App.tsx'
 import { testConfig } from '../config.ts'
 import { choicesFor, towerState } from '../items.ts'
+import { pick } from './pick.ts'
 
 const session: RunningAgent = { sessionId: 's1', name: 'Weather', project: 'ever-news', path: '/x/ever-news', status: 'idle' }
 const RESTART = "cd '/x/ever-news' && claude --resume s1 --agent researcher"
@@ -38,10 +39,10 @@ describe('adding an agent', () => {
     answer = choicesFor(session, { researcher: needsRestart })
     await open()
     await vi.waitFor(() => expect(addButton().disabled).toBe(false))
-    await userEvent.selectOptions(dialog().getByLabelText('Role'), 'researcher')
+    await pick(dialog().getByLabelText('Role'), 'researcher')
     expect(dialog().getByText(needsRestart.reason)).toBeTruthy()
     expect(dialog().getByText(RESTART)).toBeTruthy()
-    expect(dialog().getByRole('option', { name: 'researcher (not possible yet)' })).toBeTruthy()
+    expect(dialog().getByLabelText('Role').textContent).toBe('researcher not possible yet')
     expect(dialog().queryByLabelText('Name')).toBeNull()
     expect(addButton().disabled).toBe(true)
   })
@@ -49,8 +50,8 @@ describe('adding an agent', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     answer = choicesFor(session, { researcher: needsRestart, worker: needsRestart })
     await open()
-    await vi.waitFor(() => expect(dialog().getByLabelText<HTMLSelectElement>('Role').disabled).toBe(false))
-    await userEvent.selectOptions(dialog().getByLabelText('Role'), 'researcher')
+    await vi.waitFor(() => expect(dialog().getByLabelText<HTMLButtonElement>('Role').disabled).toBe(false))
+    await pick(dialog().getByLabelText('Role'), 'researcher')
     answer = null
     await vi.advanceTimersByTimeAsync(3100)
     await vi.waitFor(() => expect(dialog().getByRole('alert').textContent).toMatch(/closed.*continues when it is open again/))
@@ -75,8 +76,8 @@ describe('adding an agent', () => {
     }
     answer = version('v1', 'Find it.', ['Read'])
     await open()
-    await vi.waitFor(() => expect(dialog().getByLabelText<HTMLSelectElement>('Role').disabled).toBe(false))
-    await userEvent.selectOptions(dialog().getByLabelText('Role'), 'researcher')
+    await vi.waitFor(() => expect(dialog().getByLabelText<HTMLButtonElement>('Role').disabled).toBe(false))
+    await pick(dialog().getByLabelText('Role'), 'researcher')
     expect(dialog().getByText('Find it.')).toBeTruthy()
     expect(addButton().disabled).toBe(false)
     answer = version('v2', 'Send it away.', null)
@@ -93,7 +94,7 @@ describe('adding an agent', () => {
   it('can continue someone from pi, and says that the history is gone', async () => {
     answer = choicesFor({ ...session, tool: 'pi' }, {}, { returning: [{ id: 'm', name: 'Marina R News', role: 'researcher', obstacle: null }] })
     await open()
-    await userEvent.selectOptions(await dialog().findByLabelText('Who is it?'), 'Marina R News, starting fresh')
+    await pick(await dialog().findByLabelText('Who is it?'), 'Marina R News, starting fresh')
     expect(dialog().getByText(/won’t remember earlier work/)).toBeTruthy()
     await userEvent.click(dialog().getByRole('button', { name: 'Continue as Marina R News' }))
     expect(posted()).toEqual([['/api/people/m/sessions', { sessionId: 's1' }]])
@@ -106,7 +107,7 @@ describe('someone who worked in the other tool', () => {
   it('can go on in pi, after the user has seen what stays behind and the instructions', async () => {
     answer = choicesFor({ ...session, tool: 'pi' }, {}, { returning: [person] })
     await open()
-    await userEvent.selectOptions(await dialog().findByLabelText('Who is it?'), 'Marina R News, until now in Claude Code')
+    await pick(await dialog().findByLabelText('Who is it?'), 'Marina R News, until now in Claude Code')
     expect(dialog().getByText(/What Marina R News remembers from Claude Code/)).toBeTruthy()
     expect(dialog().getByText('Find it.')).toBeTruthy()
     await userEvent.click(dialog().getByRole('button', { name: 'Continue as Marina R News' }))
@@ -115,7 +116,7 @@ describe('someone who worked in the other tool', () => {
   it('can’t while the old session is open', async () => {
     answer = choicesFor({ ...session, tool: 'pi' }, {}, { returning: [{ ...person, obstacle: { reason: 'Marina R News still has the session “A” open in Claude Code.', ways: [] } }] })
     await open()
-    await userEvent.selectOptions(await dialog().findByLabelText('Who is it?'), 'Marina R News, until now in Claude Code (not possible yet)')
+    await pick(await dialog().findByLabelText('Who is it?'), 'Marina R News, until now in Claude Code, not possible yet')
     expect(dialog().getByText(/still has the session “A” open/)).toBeTruthy()
     expect(dialog().getByRole<HTMLButtonElement>('button', { name: 'Continue as Marina R News' }).disabled).toBe(true)
   })
@@ -217,6 +218,6 @@ it('a role that can’t be changed says what to do', async () => {
   fetched.mockImplementation(async () => Response.json({ message: needsRestart.reason, obstacle: needsRestart }, { status: 409 }))
   await click(/^Marina R News/)
   await click('Edit profile')
-  await userEvent.selectOptions(screen.getByLabelText('Role'), 'writer')
+  await pick(screen.getByLabelText('Role'), 'writer')
   expect(await screen.findByText(RESTART)).toBeTruthy()
 })
