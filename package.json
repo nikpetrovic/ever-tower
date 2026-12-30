@@ -9,10 +9,12 @@
   },
   "scripts": {
     "audit": "node scripts/audit.ts",
-    "start": "node src/server/main.ts",
+    "start": "node scripts/start.ts",
+    "setup": "node scripts/setup.ts",
     "setup:copilot": "node scripts/setup-copilot.ts",
     "build": "vite build",
-    "dev": "vite",
+    "dev": "node scripts/dev.ts",
+    "dev:page": "vite",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit"

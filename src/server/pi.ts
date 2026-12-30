@@ -1,4 +1,5 @@
-import { basename } from 'node:path'
+import { existsSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import type { RawEvent } from './transcript.ts'
 
 /** Marks pi's sessions among the others. */
@@ -9,6 +10,10 @@ const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null 
 
 /** pi names a folder of sessions after the project's path. */
 export const piFolderName = (path: string): string => `--${path.replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`
+
+/** pi's own folder is usually `agent` in `~/.pi`. Either of the two can be named. */
+export const piAgentDir = (dir: string): string => (!existsSync(join(dir, 'agent')) && ['sessions', 'settings.json', 'auth.json'].some((name) => existsSync(join(dir, name))) ? dir : join(dir, 'agent'))
+export const piSessionsDir = (dir: string): string => join(piAgentDir(dir), 'sessions')
 
 export const sessionIdOf = (file: string): string | null => /_([^_]+)\.jsonl$/.exec(basename(file))?.[1] ?? null
 

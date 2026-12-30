@@ -2,7 +2,7 @@ import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Config } from './config.ts'
 import { copilotFile } from './copilot.ts'
-import { piFolderName, sessionIdOf } from './pi.ts'
+import { piFolderName, piSessionsDir, sessionIdOf } from './pi.ts'
 import type { Tool } from '../shared/tools.ts'
 
 /** Claude Code names a project's folder after its path. */
@@ -23,7 +23,7 @@ export function createHistory({ claudeDir, pi, copilot }: Pick<Config, 'claudeDi
   }
   const inPi = (sessionId: string, path: string) => {
     if (!pi) return true
-    const dir = join(pi.dir, 'agent/sessions')
+    const dir = piSessionsDir(pi.dir)
     const hasIt = (folder: string) => isThere(folder) && readdirSync(folder).some((f) => f.endsWith('.jsonl') && sessionIdOf(f) === sessionId)
     return hasIt(join(dir, piFolderName(path))) || foldersIn(dir).some(hasIt)
   }

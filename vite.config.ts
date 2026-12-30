@@ -2,7 +2,8 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import type { ProxyOptions } from 'vite'
 
-const SERVER = 'http://localhost:4317'
+/** Set by `npm run dev`. */
+const SERVER = `http://localhost:${process.env.EVER_TOWER_PORT ?? 4317}`
 /** ever-tower refuses other origins. Requests from the development page pass as its own; those from any other page are still refused. */
 const proxy: ProxyOptions = {
   target: SERVER, changeOrigin: true,

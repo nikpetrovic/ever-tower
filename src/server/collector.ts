@@ -10,7 +10,7 @@ import type { OtherTool, Tool } from '../shared/tools.ts'
 import { copilotFile, isSessionId, parseCopilotLines } from './copilot.ts'
 import { HELPER_NAME } from './courier.ts'
 import { createJoiner } from './join.ts'
-import { parsePiLines, piFolderName, sessionIdOf } from './pi.ts'
+import { parsePiLines, piFolderName, piSessionsDir, sessionIdOf } from './pi.ts'
 import type { AddOnSession, PiRole, PiSession } from './piLink.ts'
 import { createRolesInUse } from './rolesInUse.ts'
 import type { LastPlace, NewStart, OpenSession } from './rolesInUse.ts'
@@ -48,9 +48,33 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
 
   /** What was open at the last look. */
   let open: { agents: AgentSession[]; inPi: PiSession[]; inCopilot: AddOnSession[] } = { agents: [], inPi: [], inCopilot: [] }
+  /** The tools that didn't answer at the last look, and why. */
+  let silent: ReadonlyMap<Tool, unknown> = new Map()
+  /** Every tool on its own, so that one that is missing doesn't hide the others. What was known of it stays. */
   const look = async () => {
-    const [agents, inPi, inCopilot] = await Promise.all([listAgents(), listPi(), listCopilot()])
-    return { agents: parseAgents(agents), inPi, inCopilot }
+    const failed = new Map<Tool, unknown>()
+    const ask = async <T>(tool: Tool, work: () => Promise<T>, before: T): Promise<T> => {
+      try {
+        return await work()
+      } catch (error) {
+        failed.set(tool, error)
+        return before
+      }
+    }
+    const [agents, inPi, inCopilot] = await Promise.all([
+      ask('claude', async () => parseAgents(await listAgents()), open.agents), ask('pi', listPi, open.inPi), ask('copilot', listCopilot, open.inCopilot),
+    ])
+    silent = failed
+    return { agents, inPi, inCopilot }
+  }
+  /** Without Claude Code there is nothing to warn about, unless someone works in it. */
+  const noteSilent = () => {
+    for (const tool of TOOLS) {
+      const key = `status ${tool}`
+      const error = silent.get(tool)
+      if (error === undefined || (tool === 'claude' && isMissing(error) && !currentPeople().some((p) => homeOf(p) === 'claude'))) troubles.delete(key)
+      else troubles.set(key, `Can't read the agents' status${tool === 'claude' ? '' : ` in ${TOOL_NAMES[tool]}`}: ${reason(error)}`)
+    }
   }
   let states: PersonState[] = []
   let running: RunningAgent[] = []
@@ -84,7 +108,8 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     }
   }
 
-  const transcripts = (): string[] => readdirSync(projectsDir)
+  /** Without a project, none could belong to anybody, and the folder may not exist yet. */
+  const transcripts = (): string[] => (store.config().repos.length === 0 ? [] : readdirSync(projectsDir))
     .filter(mayBelong)
     .flatMap((dir) => readdirSync(join(projectsDir, dir)).filter((f) => f.endsWith('.jsonl')).map((f) => join(projectsDir, dir, f)))
 
@@ -131,7 +156,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   const readPi = () => {
     const { pi } = store.config()
     for (const path of new Set(pi?.people.map((p) => p.path))) {
-      const dir = join(pi!.dir, 'agent/sessions', piFolderName(path))
+      const dir = join(piSessionsDir(pi!.dir), piFolderName(path))
       // The folder appears with the first session.
       if (!statSync(dir, { throwIfNoEntry: false })) continue
       for (const name of readdirSync(dir).filter((f) => f.endsWith('.jsonl'))) {
@@ -461,7 +486,9 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
         // Only what the sessions themselves report afterwards counts.
         if (await applyRoles()) open = { ...open, inPi: await listPi() }
         troubles.delete('status')
-        guarded('lost', LOST_UNKNOWN, () => findLost())
+        noteSilent()
+        // Someone may still be open in a tool that doesn't answer.
+        if (silent.size === 0) guarded('lost', LOST_UNKNOWN, () => findLost())
         showStates()
       } catch (error) {
         troubles.set('status', `Can't read the agents' status: ${reason(error)}`)
@@ -485,11 +512,8 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
       }
       // Whoever was lost in the meantime has to be known before new sessions are read, or they would count as theirs.
       showChanges()
-      try {
-        open = await look()
-      } catch {
-        // The next look says what is wrong. Without an answer, only the files count.
-      }
+      // Of a tool that doesn't answer, only the files count.
+      open = await look()
       guarded('lost', LOST_UNKNOWN, () => findLost(findGoneOn()))
       if (!isStarted) return
       repeat(0, FILES_EVERY_MS, collector.tick)
@@ -501,6 +525,10 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
       timers = []
     },
     items: joiner.items,
+    /** Whether Claude Code answers. */
+    claude: (): 'ready' | 'noProgram' | 'noAnswer' => (!silent.has('claude') ? 'ready' : isMissing(silent.get('claude')) ? 'noProgram' : 'noAnswer'),
+    /** Whether any open session of a tool answers. */
+    isReached: (tool: OtherTool): boolean => (tool === 'pi' ? open.inPi : open.inCopilot).length > 0,
     /** Where a closed session has to be continued. */
     folderOf: (sessionId: string): string | null => store.config().people.map((p) => joiner.lastSession(p.id, 'claude')).find((s) => s?.sessionId === sessionId)?.cwd ?? null,
     /** Nobody is running before the first look. */

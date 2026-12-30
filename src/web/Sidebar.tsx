@@ -4,7 +4,8 @@ import type { ReactNode } from 'react'
 import { isChat } from '../shared/chat.ts'
 import { hasSignal, SIGNAL_NAME } from '../shared/signal.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
-import type { Conversation, Person, RunningAgent } from '../shared/types.ts'
+import type { Conversation, Person, Place, RunningAgent } from '../shared/types.ts'
+import { needsSetup } from './Places.tsx'
 import { Logo } from './Logo.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { Lost, RoleOff } from './Obstacle.tsx'
@@ -16,7 +17,7 @@ import { describing, DirectoryContext, Face, Reincarnated, useActivity } from '.
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; /** Whether new ones can be started. */ canMeet: boolean; onMeet: () => void; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -75,12 +76,13 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles, suggests, onSuggests, onSignal }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
   const { states, signal } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
     <button key={c.id} type="button" className="entry" aria-current={c.id === current || undefined} onClick={() => onChoose(c.id)}>{c.name}<Badge count={unread[c.id]} /></button>
   )
+  const waiting = (places ?? []).filter(needsSetup)
   const groups = conversations.filter((c) => c.members !== 'all' && !isChat(c))
   return (
     <aside className="sidebar">
@@ -131,6 +133,7 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
       )}
       <Part title="Settings">
         <button type="button" className="entry" onClick={onRoles}>Roles</button>
+        {places && <button type="button" className="entry" onClick={onPlaces}><span>Agents on this computer{waiting.length > 0 && <> <small>{waiting.map((p) => TOOL_NAMES[p.tool]).join(' and ')}: setup needed</small></>}</span></button>}
         <button type="button" className="entry" aria-label="Suggested replies" aria-pressed={suggests} title="The question goes to the AI provider that its agent already uses" onClick={() => onSuggests(!suggests)}>Suggested replies: {suggests ? 'on' : 'off'}</button>
         {signal && <button type="button" className="entry" onClick={onSignal}>{signal.status === 'off' ? <span>Connect Signal{signal.missing && <> <small>{MISSING_TEXT[signal.missing]}</small></>}</span> : `Signal: ${SIGNAL_TEXT[signal.status].toLowerCase()}`}</button>}
       </Part>

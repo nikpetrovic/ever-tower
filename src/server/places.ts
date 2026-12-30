@@ -1,0 +1,127 @@
+import { execFile } from 'node:child_process'
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join, resolve } from 'node:path'
+import { isDeepStrictEqual, promisify } from 'node:util'
+import { TOOL_NAMES } from '../shared/tools.ts'
+import type { OtherTool, Tool } from '../shared/tools.ts'
+import type { Place, TowerEvent } from '../shared/types.ts'
+import { defaults } from './config.ts'
+import type { Config } from './config.ts'
+import { piAgentDir } from './pi.ts'
+
+const ROOT = resolve(import.meta.dirname, '../..')
+const LOOK_EVERY_MS = 5000
+const PS_LIMIT_MS = 3000
+/** The server ends with this when it should be started again. */
+export const RESTART_CODE = 75
+
+/** Where the add-on of a tool comes from, and where the tool loads it. */
+export const addOnOf = (tool: OtherTool, dir: string): { from: string; to: string } => (tool === 'pi'
+  ? { from: join(ROOT, 'pi/ever-tower.ts'), to: join(piAgentDir(dir), 'extensions/ever-tower.ts') }
+  : { from: join(ROOT, 'copilot/ever-tower/extension.mjs'), to: join(dir, 'extensions/ever-tower/extension.mjs') })
+
+/** Something every folder of the tool has once it has been used. */
+const SIGNS: Readonly<Record<Tool, string[]>> = {
+  claude: ['projects', 'settings.json', 'agents'], pi: ['sessions', 'settings.json', 'auth.json', 'extensions'], copilot: ['session-state', 'config.json', 'settings.json'],
+}
+const isFolder = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true
+const isUsedBy = (tool: Tool, dir: string) => SIGNS[tool].some((name) => existsSync(join(tool === 'pi' ? piAgentDir(dir) : dir, name)))
+
+/** Which of the tools run, from the command lines of all programs. Nothing else of them is kept. */
+export function toolsIn(commands: string): Set<string> {
+  return new Set(commands.split('\n').flatMap((line) => {
+    const [program = '', script = ''] = line.trim().split(/\s+/)
+    const names = [basename(program), ...(/^node$/.test(basename(program)) ? [basename(script).replace(/\.m?js$/, '')] : [])]
+    return names.filter((n) => n === 'pi' || n === 'copilot')
+  }))
+}
+export const listPrograms = async (): Promise<string> =>
+  (await promisify(execFile)('ps', ['-axo', 'args='], { timeout: PS_LIMIT_MS, maxBuffer: 20 * 1024 * 1024 })).stdout
+
+interface Deps { config: Config; /** Whether Claude Code has answered. */ claude: () => Extract<Place['state'], 'ready' | 'noProgram' | 'noAnswer'>; /** Whether an open session of a tool answers. */ isReached: (tool: OtherTool) => boolean; programs?: () => Promise<string> }
+export type Places = ReturnType<typeof createPlaces>
+
+/** Where EverTower looks for agents, and what it finds there. */
+export function createPlaces({ config, claude, isReached, programs = listPrograms }: Deps) {
+  const listeners = new Set<(e: TowerEvent) => void>()
+  let running = new Set<string>()
+  let last: Place[] = []
+  let timer: NodeJS.Timeout | undefined
+
+  const stateIn = (tool: OtherTool, dir: string): Place['state'] => {
+    if (!isFolder(dir)) return 'missing'
+    const { from, to } = addOnOf(tool, dir)
+    if (!existsSync(to)) return 'noAddOn'
+    return readFileSync(to, 'utf8') === readFileSync(from, 'utf8') ? 'ready' : 'oldAddOn'
+  }
+  const place = (tool: OtherTool, dir: string): Place => {
+    let state: Place['state']
+    try {
+      state = stateIn(tool, dir)
+    } catch {
+      state = 'noAnswer'
+    }
+    return { tool, dir, state, ...(running.has(tool) && !isReached(tool) && { unreached: true as const }) }
+  }
+  const list = (): Place[] => [
+    { tool: 'claude', dir: config.claudeDir, state: claude() },
+    ...(config.pi ? [place('pi', config.pi.dir)] : []),
+    ...(config.copilot ? [place('copilot', config.copilot.dir)] : []),
+  ]
+  const look = async (): Promise<void> => {
+    // Without an answer, the page only doesn't say that something is running.
+    running = await programs().then(toolsIn, () => new Set<string>())
+    const now = list()
+    if (isDeepStrictEqual(now, last)) return
+    last = now
+    listeners.forEach((fn) => fn({ type: 'places', places: now }))
+  }
+  return {
+    list, look,
+    start(): void {
+      const next = async () => {
+        await look().catch((error: unknown) => console.error(error))
+        if (timer) timer = setTimeout(next, LOOK_EVERY_MS)
+      }
+      timer = setTimeout(next, 0)
+    },
+    stop(): void {
+      clearTimeout(timer)
+      timer = undefined
+    },
+    subscribe(fn: (e: TowerEvent) => void): () => void {
+      listeners.add(fn)
+      return () => listeners.delete(fn)
+    },
+  }
+}
+
+/** Why a folder can't be used for a tool, in words for the user, or null. */
+export function folderProblem(tool: Tool, dir: string): string | null {
+  if (!isFolder(dir)) return `There is no folder ${dir}`
+  return isUsedBy(tool, dir) ? null : `This doesn’t look like the folder of ${TOOL_NAMES[tool]}. It should contain ${SIGNS[tool].slice(0, 2).map((s) => `“${s}”`).join(' or ')}.`
+}
+
+/** People may write "~", and may copy a path with spaces around it. */
+export const toFolder = (typed: string): string => {
+  const path = typed.trim()
+  return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(2)) : resolve('/', path)
+}
+
+/** Puts a folder into the settings file, and leaves everything else there as it is. */
+export function saveFolder(file: string, tool: Tool, dir: string): void {
+  const before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Record<string, object> : {}
+  const next = tool === 'claude' ? { ...before, claudeDir: dir } : { ...before, [tool]: { ...defaults()[tool], ...before[tool], dir } }
+  // A half-written file would keep EverTower from starting.
+  writeFileSync(`${file}.new`, `${JSON.stringify(next, null, 2)}\n`)
+  renameSync(`${file}.new`, file)
+}
+
+/** Programs that EverTower starts have to use the same folders. */
+export function useFolders({ claudeDir, pi }: Config, env: NodeJS.ProcessEnv = process.env): void {
+  if (claudeDir !== join(homedir(), '.claude')) env.CLAUDE_CONFIG_DIR = claudeDir
+  else delete env.CLAUDE_CONFIG_DIR
+  if (pi && piAgentDir(pi.dir) !== join(homedir(), '.pi/agent')) env.PI_CODING_AGENT_DIR = piAgentDir(pi.dir)
+  else delete env.PI_CODING_AGENT_DIR
+}

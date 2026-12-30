@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { Person } from '../shared/types.ts'
 
@@ -63,15 +63,20 @@ function checkPeople(file: string, repos: RepoConfig[], people: Member[], inPi: 
   }
 }
 
-/** What applies on a computer where nobody has written a settings file. */
-export const DEFAULTS: Partial<z.input<typeof schema>> = {
-  port: 4317, claudeDir: '~/.claude', dataDir: 'data',
-  pi: { dir: '~/.pi', linkDir: '~/.ever-tower/pi', people: [] },
-  copilot: { dir: '~/.copilot', linkDir: '~/.ever-tower/copilot' },
-}
+/** What applies on a computer where nobody has written a settings file. The tools' own variables say where their folders are. */
+export const defaults = (env: NodeJS.ProcessEnv = process.env): Partial<z.input<typeof schema>> => ({
+  port: 4317, claudeDir: env.CLAUDE_CONFIG_DIR || '~/.claude', dataDir: 'data',
+  pi: { dir: env.PI_CODING_AGENT_DIR || '~/.pi', linkDir: '~/.ever-tower/pi', people: [] },
+  copilot: { dir: env.COPILOT_HOME || '~/.copilot', linkDir: '~/.ever-tower/copilot' },
+})
+
+/** The user's own settings. Not part of the repo. */
+export const SETTINGS_FILE = join(import.meta.dirname, '../../ever-tower.config.json')
+/** One named on the command line has to exist, and is used as it is. */
+export const loadSettings = (file?: string): Config => (file ? loadConfig(resolve(file)) : loadConfig(SETTINGS_FILE, defaults()))
 
 /** With defaults, the file is optional and only needs what differs from them. */
-export function loadConfig(file: string, defaults?: typeof DEFAULTS): Config {
+export function loadConfig(file: string, defaults?: Partial<z.input<typeof schema>>): Config {
   const written: unknown = defaults && !existsSync(file) ? {} : JSON.parse(readFileSync(file, 'utf8'))
   const isObject = typeof written === 'object' && written !== null && !Array.isArray(written)
   const parsed = schema.safeParse(isObject ? { ...defaults, ...written } : written)
@@ -87,7 +92,7 @@ export function loadConfig(file: string, defaults?: typeof DEFAULTS): Config {
     repos: repos.map((r) => ({ ...r, path: toPath(r.path) })),
     people: people.map((p) => (inPi.includes(p.id) ? { ...p, tool: 'pi' as const } : p)),
     ...(pi && { pi: { dir: toPath(pi.dir), linkDir: toPath(pi.linkDir), people: pi.people.map((p) => ({ ...p, path: toPath(p.path) })) } }),
-    ...(copilot && { copilot: { dir: process.env.COPILOT_HOME || toPath(copilot.dir), linkDir: toPath(copilot.linkDir) } }),
+    ...(copilot && { copilot: { dir: toPath(copilot.dir), linkDir: toPath(copilot.linkDir) } }),
   }
 }
 

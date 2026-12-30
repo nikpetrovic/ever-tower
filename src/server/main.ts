@@ -1,47 +1,30 @@
 import { execFile } from 'node:child_process'
-import { connect, createServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { createCollector } from './collector.ts'
-import { DEFAULTS, loadConfig } from './config.ts'
+import { loadSettings, SETTINGS_FILE } from './config.ts'
 import { createEmployer } from './employ.ts'
 import { createCourier, runClaude } from './courier.ts'
 import { buildServer } from './http.ts'
 import { createOutbox } from './outbox.ts'
 import { createPiLink } from './piLink.ts'
+import { createPlaces, RESTART_CODE, useFolders } from './places.ts'
+import { checkPort, HOST, startProblem } from './port.ts'
 import { openStore } from './store.ts'
 import { createSignal } from './signal.ts'
 import { createSignalCli } from './signalCli.ts'
 import { createPiModels, createSuggester, runQuietly } from './suggest.ts'
 import { createWaker, runInFolder, startInFolder } from './wake.ts'
 
-const HOST = '127.0.0.1'
 const AGENTS_TIMEOUT_MS = 4000
-const CONNECT_TIMEOUT_MS = 1000
 
 const listAgents = async () =>
   (await promisify(execFile)('claude', ['agents', '--json', '--all'], { timeout: AGENTS_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 })).stdout
 
-const answers = (host: string, port: number): Promise<boolean> => new Promise((done) => {
-  const socket = connect({ host, port, timeout: CONNECT_TIMEOUT_MS })
-  const finish = (answer: boolean) => { socket.destroy(); done(answer) }
-  socket.once('connect', () => finish(true)).once('error', () => finish(false)).once('timeout', () => finish(false))
-})
-
-/** Fails when the port is taken, before anything else is touched. */
-async function checkPort(port: number): Promise<void> {
-  // A program on all addresses doesn't stop us from listening on ours, but the browser could reach it instead.
-  if ((await Promise.all(['127.0.0.1', '::1'].map((host) => answers(host, port)))).includes(true)) {
-    throw Object.assign(new Error('Port in use'), { code: 'EADDRINUSE', port })
-  }
-  return new Promise((done, fail) => {
-    const probe = createServer().once('error', fail).listen(port, HOST, () => probe.close(() => done()))
-  })
-}
-
 async function main(): Promise<void> {
   const file = process.argv[2]
-  const config = file ? loadConfig(resolve(file)) : loadConfig(join(import.meta.dirname, '../../ever-tower.config.json'), DEFAULTS)
+  const config = loadSettings(file)
+  useFolders(config)
   await checkPort(config.port)
   const store = openStore(join(config.dataDir, 'tower.db'), config)
   const pi = config.pi && createPiLink(config.pi.linkDir)
@@ -54,28 +37,33 @@ async function main(): Promise<void> {
   const suggester = createSuggester({ ask: runQuietly(), piModelOf: config.pi ? createPiModels(config.pi.dir) : () => null })
   const signal = createSignal({ cli: createSignalCli(), store, items: collector.items, states: collector.states, send: outbox.send })
   collector.subscribe((event) => { if (event.type === 'items') signal.itemsChanged(event.items) })
-  const app = buildServer({ config, store, collector, outbox, employer, suggester, signal })
+  const places = createPlaces({ config, claude: collector.claude, isReached: collector.isReached })
+  /** Only `npm start` and `npm run dev` start the server again. */
+  const restart = process.env.EVER_TOWER_RESTARTS ? () => void stop(RESTART_CODE) : null
+  const app = buildServer({ config, store, collector, outbox, employer, suggester, signal, places, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
+  places.start()
   // What the phone has sent in the meantime needs to know who is running.
   void collector.refreshStates().catch((error) => console.error(error)).finally(signal.start)
-  console.log(`ever-tower is running at http://localhost:${config.port} (stop with Ctrl+C)`)
+  console.log(`ever-tower is running at ${process.env.EVER_TOWER_PAGE ?? `http://localhost:${config.port}`} (stop with Ctrl+C)`)
 
-  const stop = async () => {
+  let isStopping = false
+  async function stop(code: number): Promise<void> {
+    if (isStopping) return
+    isStopping = true
     collector.stop()
+    places.stop()
     await signal.stop()
     await app.close()
     store.close()
-    process.exit(0)
+    process.exit(code)
   }
-  process.once('SIGINT', stop)
-  process.once('SIGTERM', stop)
+  process.on('SIGINT', () => void stop(0))
+  process.on('SIGTERM', () => void stop(0))
 }
 
 main().catch((error: NodeJS.ErrnoException) => {
-  const message = error.code === 'EADDRINUSE'
-    ? `Port ${(error as { port?: number }).port} is already in use. Is ever-tower already running? Otherwise put another one into ever-tower.config.json, such as { "port": 4400 }.`
-    : `ever-tower could not start: ${error.message}`
-  console.error(message)
+  console.error(startProblem(error))
   process.exit(1)
 })

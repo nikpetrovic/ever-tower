@@ -12,7 +12,8 @@
   <body>
     <a class="skip" href="#content">Skip to the guide</a>
     <aside>
-      <p class="brand"><img src="../favicon.svg" alt="" width="34" height="34" /> EverTower</p>
+      <a class="brand" href="../" title="Back to EverTower"><img src="../favicon.svg" alt="" width="34" height="34" /> EverTower</a>
+      <p class="back"><a href="../">← Back to EverTower</a></p>
       <nav aria-label="Contents">
         <h2>Install</h2>
         <ol>
@@ -69,9 +70,8 @@ npm install</code></pre>
 
       <section id="start" class="step">
         <h2>Start it</h2>
-        <pre><code>npm run build
-npm start</code></pre>
-        <p>Then open <a href="http://localhost:4317">http://localhost:4317</a>. <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal stops EverTower.</p>
+        <pre><code>npm start</code></pre>
+        <p>The first time, it also builds the page. Then open <a href="http://localhost:4317">http://localhost:4317</a>. <kbd>Ctrl</kbd> + <kbd>C</kbd> in the terminal stops EverTower.</p>
         <p>EverTower has no password. Other user accounts on the same computer can open it too while it runs, so use it only on a computer you don’t share.</p>
         <p class="done">EverTower welcomes you and lists the agents that are running on this computer. Click <b>Connect</b> next to one to add it.</p>
       </section>
@@ -94,7 +94,7 @@ npm start</code></pre>
         <ol>
           <li>
             <p>Run the setup once:</p>
-            <pre><code>npm run setup:copilot</code></pre>
+            <pre><code>npm run setup</code></pre>
             <p>It updates Copilot if it is older than 1.0.129, copies EverTower’s add-on into <code>~/.copilot/extensions/</code>, and switches on add-ons, which GitHub calls experimental. If Copilot is missing, it tells you how to install it.</p>
           </li>
           <li>
@@ -120,9 +120,8 @@ npm start</code></pre>
         <h3>pi</h3>
         <ol>
           <li>
-            <p>Copy the add-on:</p>
-            <pre><code>mkdir -p ~/.pi/agent/extensions
-cp pi/ever-tower.ts ~/.pi/agent/extensions/</code></pre>
+            <p>Install EverTower’s add-on. The same command also sets up GitHub Copilot, if it is there:</p>
+            <pre><code>npm run setup</code></pre>
           </li>
           <li><p>Type <code>/reload</code> in every open pi session. New sessions load it by themselves.</p></li>
           <li><p>The session appears in EverTower as a new agent. Add it on the page.</p></li>
@@ -176,12 +175,10 @@ cp pi/ever-tower.ts ~/.pi/agent/extensions/</code></pre>
         <p>Stop EverTower, then:</p>
         <pre><code>git pull
 npm install
-npm run build
 npm start</code></pre>
         <p class="warning"><b>From a version before 30 December 2026:</b> the settings file used to be part of EverTower, and this update removes it. To keep its projects and people, copy <code>ever-tower.config.json</code> somewhere else first, and put it back after <code>git pull</code>.</p>
         <p>The add-ons are copies, so renew them after an update, if you use them. Then restart open Copilot sessions, and type <code>/reload</code> in pi.</p>
-        <pre><code>npm run setup:copilot
-cp pi/ever-tower.ts ~/.pi/agent/extensions/</code></pre>
+        <pre><code>npm run setup</code></pre>
       </section>
 
       <section id="settings">
@@ -241,7 +238,9 @@ cp pi/ever-tower.ts ~/.pi/agent/extensions/</code></pre>
           <dt>“Port 4317 is already in use”</dt>
           <dd>EverTower is probably running already: open <a href="http://localhost:4317">http://localhost:4317</a>. Otherwise <a href="#settings">set another port</a>, and use that number in the address.</dd>
           <dt>“The page is not built yet”</dt>
-          <dd>Run <code>npm run build</code>, then start EverTower again.</dd>
+          <dd>Start EverTower with <code>npm start</code>, which builds it.</dd>
+          <dt>An agent is running, but doesn’t appear</dt>
+          <dd>Click <b>Agents on this computer</b> under Settings. It says for Claude Code, pi and Copilot where EverTower looks and what is missing, and you can choose another folder there. Copilot inside VS Code can’t be connected.</dd>
           <dt>“Can’t read the agents’ status: spawn claude ENOENT”</dt>
           <dd>Claude Code isn’t installed, or the terminal can’t find it. Check <code>claude --version</code> in the terminal that starts EverTower.</dd>
           <dt>“Can’t read …/.claude/projects”</dt>
@@ -257,7 +256,7 @@ git stash pop</code></pre>
           <dt>A project’s agents never appear</dt>
           <dd>Check its <code>path</code> in the settings file. EverTower doesn’t warn about a folder that doesn’t exist.</dd>
           <dt>A Copilot session doesn’t appear</dt>
-          <dd>Restart Copilot, and allow the extension when it asks. If it still doesn’t appear, run <code>npm run setup:copilot</code> again.</dd>
+          <dd>Restart Copilot, and allow the extension when it asks. If it still doesn’t appear, run <code>npm run setup</code> again.</dd>
         </dl>
       </section>
 
