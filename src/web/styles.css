@@ -499,12 +499,10 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .photo-choice .portraits { display: grid; grid-template-columns: repeat(auto-fill, 52px); justify-content: space-between; gap: 12px 10px; }
 .photo-choice .portraits img { display: block; object-fit: cover; }
 .photo-ways { display: grid; justify-items: start; gap: 4px; margin-top: 18px; }
-.photo-ways button, .dialog .photo-ways .upload { position: relative; margin: 0; padding: 7px 14px; border: 1px solid var(--strong-line); border-radius: 6px; background: #fff; font-weight: 400; cursor: pointer; }
-.photo-ways button:hover, .photo-ways .upload:hover { border-color: var(--role); }
+.dialog .photo-ways .upload { position: relative; margin: 0; padding: 7px 14px; border: 1px solid var(--strong-line); border-radius: 6px; background: #fff; font-weight: 400; cursor: pointer; }
+.photo-ways .upload:hover { border-color: var(--role); }
 .photo-ways .upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .photo-ways .upload:focus-within { outline: 3px solid var(--focus); outline-offset: 1px; }
-.photo-ways small + button { margin-top: 8px; }
-.photo-ways .hint { margin-top: 8px; }
 .person-window .actions { flex-wrap: wrap; align-items: center; margin: 0; padding: 14px 28px; border-top: 1px solid var(--line); }
 .person-window .actions p { flex: 1 1 260px; margin: 0; }
 .person-window .actions button { padding: 9px 18px; }

@@ -505,43 +505,6 @@ test('puts a question aside, also after a reload, and brings it back', async ({ 
   await expect(page.getByRole('button', { name: 'To you (1)' })).toBeVisible()
 })
 
-test('creates new photos with Copilot, which someone new can have, and says quietly when it can’t', async ({ page }) => {
-  const copilot = (script: string) => writeFileSync(join(root, 'bin/copilot'), `#!/bin/sh\n${script}\n`, { mode: 0o755 })
-  copilot('echo "Not in your plan."')
-  await stopTower()
-  const settings = join(root, 'config.json')
-  writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), copilot: { dir: join(root, '.copilot'), linkDir: join(root, 'copilot') } }))
-  await startTower()
-  const cwd = repo('ever-tower')
-  append('ever-tower', 't1', fx.closing('Hello.', { sessionId: 't1', cwd }))
-  const file = join(root, 'bin/agents.json')
-  const { agents } = JSON.parse(readFileSync(file, 'utf8'))
-  writeFileSync(file, JSON.stringify({ agents: [...agents, { sessionId: 't1', name: 'Project goal', pid: 1, status: 'busy', cwd }] }))
-  await page.goto(`http://localhost:${port}`)
-  await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 7000 })
-  const dialog = page.getByRole('dialog', { name: 'Agent details' })
-  await dialog.getByRole('button', { name: 'Create new photos' }).click()
-  await expect(dialog).toContainText('Copilot said: “Not in your plan.”', { timeout: 7000 })
-  const before = await dialog.getByRole('radio').count()
-  copilot(`sleep 0.2; cp "${join(process.cwd(), 'src/web/public/faces/tom.jpg')}" portrait.png`)
-  await dialog.getByRole('button', { name: 'Try again' }).click()
-  // Only the three men fit a worker.
-  await expect(dialog.getByRole('radio')).toHaveCount(before + 3, { timeout: 10_000 })
-  await expect(dialog.getByRole('button', { name: 'Create new photos' })).toBeVisible({ timeout: 7000 })
-  await dialog.getByRole('radio').first().check({ force: true })
-  if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await page.screenshot({ path: join(process.env.SHOTS, 'new-photos-phone.png') }); await page.setViewportSize({ width: 1280, height: 800 }) }
-  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'new-photos.png') })
-  // On a narrow page the parts are below each other, and none is squeezed.
-  await page.setViewportSize({ width: 420, height: 800 })
-  expect((await dialog.getByLabel('Assignment').boundingBox())!.y).toBeLessThan((await dialog.getByLabel('Name').boundingBox())!.y)
-  await page.setViewportSize({ width: 1280, height: 800 })
-  const name = await dialog.getByLabel('Name').inputValue()
-  await dialog.getByRole('button', { name: 'Add to EverTower' }).click()
-  const photo = page.locator('.sidebar .entry', { hasText: name }).locator('img')
-  await expect(photo).toHaveAttribute('src', /^\/photos\/man-/)
-  expect(await photo.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
-})
-
 test('announces a new agent, and adds it with a name and a photo', async ({ page }) => {
   const cwd = repo('ever-tower')
   append('ever-tower', 't1', fx.closing('Which logo do you like?', { sessionId: 't1', cwd }))
@@ -555,6 +518,12 @@ test('announces a new agent, and adds it with a name and a photo', async ({ page
   const dialog = page.getByRole('dialog', { name: 'Agent details' })
   await expect(dialog).toContainText('Project goal')
   await expect(dialog.getByLabel('Name')).toHaveValue('Leo W Tower')
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'details.png') })
+  // On a narrow page the parts are below each other, and none is squeezed.
+  const size = page.viewportSize()!
+  await page.setViewportSize({ width: 420, height: 800 })
+  expect((await dialog.getByLabel('Assignment').boundingBox())!.y).toBeLessThan((await dialog.getByLabel('Name').boundingBox())!.y)
+  await page.setViewportSize(size)
   await dialog.getByRole('button', { name: 'Add to EverTower' }).click()
   const person = page.locator('.sidebar .entry', { hasText: 'Leo W Tower' })
   await expect(person).toContainText('Working')

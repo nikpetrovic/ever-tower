@@ -1,5 +1,7 @@
 # 089: New photos with a button
 
+> **Taken out for now (EVRTWR-096-CHORE, 30 December 2026).** The user's Copilot plan can't create images, so the button only led to an error. To bring it back, revert the pull request of 096. People keep photos that were created here.
+
 **Status:** done (EVRTWR-089-FEAT), asked for by the user on 30 December 2026. Not tried with a real picture yet: the Copilot account on the user's computer is on the Free plan, which can't create images.
 
 - **Create new photos**, wherever a photo is chosen, has GitHub Copilot create three men and three women, all invented. New ones come first, the included ones last. Names are suggested as for the others.

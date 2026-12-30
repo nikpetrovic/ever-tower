@@ -12,7 +12,6 @@ import { createPiLink } from './piLink.ts'
 import { createPlaces, RESTART_CODE, useFolders } from './places.ts'
 import { checkPort, HOST, startProblem } from './port.ts'
 import { openStore } from './store.ts'
-import { createPortraitMaker } from './portraitMaker.ts'
 import { createSignal } from './signal.ts'
 import { createSignalCli } from './signalCli.ts'
 import { createPiModels, createSuggester, runQuietly } from './suggest.ts'
@@ -44,8 +43,7 @@ async function main(): Promise<void> {
   const restart = process.env.EVER_TOWER_RESTARTS ? () => void stop(RESTART_CODE) : null
   const photosDir = join(config.dataDir, 'photos')
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
-  const portraits = config.copilot && createPortraitMaker({ photosDir, isUsed: (photo) => store.photoOwner(photo) !== null })
-  const app = buildServer({ ...(portraits && { portraits }), config, store, collector, outbox, employer, suggester, signal, places, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
+  const app = buildServer({ config, store, collector, outbox, employer, suggester, signal, places, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   places.start()
