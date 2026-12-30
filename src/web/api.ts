@@ -1,3 +1,4 @@
+import type { CheckedFile, Merged, RoleContent, RoleDetails } from '../shared/imports.ts'
 import type { FolderKind } from '../shared/tools.ts'
 import type { RoleInput, Assignment, Conversation, FolderList, HelperRole, NewRole, Obstacle, Outgoing, Person, Role, SessionChoices, TowerState } from '../shared/types.ts'
 
@@ -90,3 +91,14 @@ export async function sendMessage(message: OutgoingMessage): Promise<void> {
 
 export const loadHelperRoles = async (project: string): Promise<HelperRole[]> =>
   (await check(await fetch(`/api/workflows/helpers?project=${encodeURIComponent(project)}`))).json() as Promise<HelperRole[]>
+
+const post = async <T>(url: string, body: object): Promise<T> => (await check(await fetch(url, json('POST', body)))).json() as Promise<T>
+/** Only reads the text. Nothing is saved. */
+export const checkImport = (text: string): Promise<CheckedFile> => post('/api/imports/check', { text })
+export const reviewImport = (text: string): Promise<{ suggestions: string[] }> => post('/api/imports/review', { text })
+const plain = ({ name, description, instructions, tools }: RoleContent): RoleContent => ({ name, description, instructions, tools })
+export const mergeRoles = (a: RoleContent, b: RoleContent): Promise<Merged> => post('/api/roles/merge', { a: plain(a), b: plain(b) })
+export const loadImportFile = async (file: string): Promise<{ text: string; before: string | null }> =>
+  (await check(await fetch(`/api/imports/files/${encodeURIComponent(file)}`))).json() as Promise<{ text: string; before: string | null }>
+export const loadRoleDetails = async (id: string): Promise<RoleDetails> =>
+  (await check(await fetch(`/api/roles/${encodeURIComponent(id)}/details`))).json() as Promise<RoleDetails>

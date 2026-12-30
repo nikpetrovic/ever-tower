@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react'
 import { AFTER_TEXT, kindOf, leads, MOST_STEPS, MOST_TASKS_BETWEEN, TEMPLATES, WHEN_TEXT, whenText } from '../shared/workflows.ts'
 import type { After, Step, When, Workflow } from '../shared/workflows.ts'
 import type { HelperRole, Person, PersonState, StepState, WorkflowState } from '../shared/types.ts'
-import { loadHelperRoles, send } from './api.ts'
+import { isSameRole } from '../shared/roles.ts'
+import type { ImportState } from '../shared/imports.ts'
+import type { Role } from '../shared/types.ts'
+import { loadHelperRoles, loadImportFile, send } from './api.ts'
+import { FolderFooter } from './FolderFooter.tsx'
+import { ImportView } from './ImportView.tsx'
+import type { Imported, ImportSource } from './ImportView.tsx'
 import { Dropdown } from './Dropdown.tsx'
 import { Modal } from './Modal.tsx'
 import { ObstacleBox } from './Obstacle.tsx'
@@ -116,6 +122,7 @@ function Editor({ workflow, isNew, onCancel, onSaved }: { workflow: Workflow; is
   )
 }
 
+const FOUND_TEXT = { new: 'Found', used: 'In use', changed: 'Has changed' } as const
 const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 /** What a role may do, said honestly: a command line can change anything. */
 const limitsOf = ({ tools }: StepState): string =>
@@ -136,17 +143,27 @@ const StepView = ({ step }: { step: StepState }) => (
   </li>
 )
 
-interface Props { workflows: WorkflowState[]; projects: string[]; people: Person[]; states: PersonState[]; onClose: () => void; onSaved: () => Promise<void> }
+/** Tried out: Copilot finds a new role only when a session starts or continues. Changed instructions count at once. */
+function CopilotNote({ project, people, states, workflow, roles }: { project: string; people: Person[]; states: PersonState[]; workflow: Workflow; roles: Role[] }) {
+  const worker = people.find((p) => p.repo === project && isSameRole(p.role, 'worker') && !p.candidate && !p.former && p.tool === 'copilot')
+  const isOpen = states.some((s) => s.personId === worker?.id && s.status !== 'offline')
+  const own = workflow.steps.some((s) => roles.some((r) => r.source === 'own' && isSameRole(r.name, s.role)))
+  if (!worker || !isOpen || !own) return null
+  return <p className="obstacle" role="status">{worker.name} is open in GitHub Copilot, which doesn’t see roles added after its session started. If one is new, close that session in its terminal and continue it with <code>copilot --continue</code> in the same folder.</p>
+}
+
+interface Props { /** Missing when nothing can be imported. */ imports?: ImportState | undefined; roles?: Role[]; workflows: WorkflowState[]; projects: string[]; people: Person[]; states: PersonState[]; onClose: () => void; onSaved: () => Promise<void> }
 
 /** Per project: who does what, and when. */
-export function WorkflowDialog({ workflows, projects, people, states, onClose, onSaved }: Props) {
+export function WorkflowDialog({ imports, roles = [], workflows, projects, people, states, onClose, onSaved }: Props) {
   const [project, setProject] = useState(() => workflows[0]?.repo ?? projects[0] ?? '')
   const [chosenId, setChosenId] = useState<string | null>(null)
-  const [editing, setEditing] = useState<{ workflow: Workflow; isNew: boolean } | null>(null)
+  const [editing, setEditing] = useState<{ workflow: Workflow; isNew: boolean; file?: Imported['file'] } | null>(null)
+  const [source, setSource] = useState<ImportSource | null>(null)
   const [error, setError] = useState<string | null>(null)
   const own = workflows.filter((w) => w.repo === project)
   const chosen = own.find((w) => w.id === chosenId) ?? own.find((w) => w.isDefault) ?? own[0]
-  const open = (repo: string, id: string | null) => { setProject(repo); setChosenId(id); setEditing(null); setError(null) }
+  const open = (repo: string, id: string | null) => { setProject(repo); setChosenId(id); setEditing(null); setSource(null); setError(null) }
   const freeName = (repo: string, name: string) => {
     const taken = workflows.filter((w) => w.repo === repo).map((w) => w.name.toLowerCase())
     return [name, ...Array.from({ length: taken.length + 1 }, (_, i) => `${name} ${i + 2}`)].find((n) => !taken.includes(n.toLowerCase()))!
@@ -161,6 +178,31 @@ export function WorkflowDialog({ workflows, projects, people, states, onClose, o
     }
   }
   const others = projects.filter((p) => p !== project)
+  const readFile = async (file: string) => {
+    const found = imports?.files.find((f) => f.file === file)
+    const used = workflows.find((w) => w.id === found?.workflow)
+    try {
+      const { text, before } = await loadImportFile(file)
+      setEditing(null)
+      setError(null)
+      setSource({ text, file, ...(found && { hash: found.hash }), ...(used && { before, workflow: { id: used.id, repo: used.repo } }) })
+    } catch (e) {
+      setError(messageOf(e))
+    }
+  }
+  /** The roles are there now. The user looks at the steps once more before the workflow is saved. */
+  const imported = async ({ repo, name, steps, workflow, file }: Imported) => {
+    await onSaved()
+    const before = workflows.find((w) => w.id === workflow)
+    open(repo, before?.id ?? null)
+    const next = fresh(repo, before ? name : freeName(repo, name), steps, before?.isDefault ?? !workflows.some((w) => w.repo === repo))
+    setEditing({ workflow: before ? { ...next, id: before.id } : next, isNew: !before, file })
+  }
+  const saved = async (id: string) => {
+    if (editing?.file) await send('POST', `/api/imports/files/${encodeURIComponent(editing.file.name)}/used`, { hash: editing.file.hash, workflow: id })
+    await onSaved()
+    open(editing!.workflow.repo, id)
+  }
   return (
     <Modal label="Workflows" className="dialog role-window flow-window" onClose={onClose}>
       <header>
@@ -172,20 +214,30 @@ export function WorkflowDialog({ workflows, projects, people, states, onClose, o
         <nav className="flow-projects" aria-label="Projects">
           {projects.map((p) => (
             <section key={p}>
-              <button type="button" className="entry" aria-pressed={p === project && !chosen} onClick={() => open(p, null)}><b>{p}</b></button>
+              <button type="button" className="entry" aria-pressed={!source && p === project && !chosen} onClick={() => open(p, null)}><b>{p}</b></button>
               {workflows.filter((w) => w.repo === p).map((w) => (
-                <button key={w.id} type="button" className="entry flow-entry" aria-pressed={p === project && w.id === chosen?.id} onClick={() => open(p, w.id)}>{w.name}{w.isDefault && <small>Default</small>}</button>
+                <button key={w.id} type="button" className="entry flow-entry" aria-pressed={!source && p === project && w.id === chosen?.id} onClick={() => open(p, w.id)}>{w.name}{w.isDefault && <small>Default</small>}</button>
               ))}
             </section>
           ))}
+          {imports && projects.length > 0 && (
+            <section aria-label="Files">
+              <button type="button" className="entry new" onClick={() => { setEditing(null); setError(null); setSource({ text: '' }) }}>+ Import a workflow</button>
+              {imports.files.map((f) => (
+                <button key={f.file} type="button" className="entry flow-entry" aria-pressed={source?.file === f.file} onClick={() => void readFile(f.file)}><span>{f.name ?? f.file}<small>{f.file}</small></span><small className={`found-${f.problem ? 'problem' : f.state}`}>{f.problem ? 'Must be fixed' : FOUND_TEXT[f.state]}</small></button>
+              ))}
+            </section>
+          )}
           {projects.length === 0 && <p className="role">Add an agent first. Its project then appears here.</p>}
         </nav>
         <section className="flow-main" aria-label="Chosen workflow">
-          {editing ? <Editor key={editing.workflow.id} {...editing} onCancel={() => setEditing(null)} onSaved={async (id) => { await onSaved(); open(editing.workflow.repo, id) }} /> : <>
+          {(editing?.workflow ?? (source ? null : chosen)) && <CopilotNote project={editing?.workflow.repo ?? project} people={people} states={states} workflow={editing?.workflow ?? chosen!} roles={roles} />}
+          {editing ? <Editor key={editing.workflow.id} workflow={editing.workflow} isNew={editing.isNew} onCancel={() => setEditing(null)} onSaved={saved} /> : source && imports ? <ImportView key={`${source.file ?? ''} ${source.hash ?? ''}`} source={source} state={imports} roles={roles} projects={projects} project={project} onRead={(file) => void readFile(file)} onCancel={() => setSource(null)} onReady={imported} /> : <>
             {chosen && <>
               <div className="flow-title">
                 <h2>{chosen.name}</h2>
                 <button type="button" className="button" onClick={() => setEditing({ workflow: { ...chosen, steps: chosen.steps.map(plainStep) }, isNew: false })}>Edit</button>
+                {imports && <a className="button" href={`/api/workflows/${chosen.id}/export`} download>Export</a>}
                 <button type="button" className="quiet" onClick={() => void remove(chosen.id)}>Delete</button>
               </div>
               <ol className="flow">{chosen.steps.map((s) => <StepView key={s.id} step={s} />)}</ol>
@@ -204,6 +256,7 @@ export function WorkflowDialog({ workflows, projects, people, states, onClose, o
           </>}
         </section>
       </div>
+      {imports && <FolderFooter kind="workflows" dir={imports.dir} text={imports.problem ?? 'Files in this folder appear here by themselves:'} then="" />}
     </Modal>
   )
 }

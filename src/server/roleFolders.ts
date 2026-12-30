@@ -1,7 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
-import { agentNameOf, ROLE_ACCESS } from '../shared/roles.ts'
-import type { RoleText } from '../shared/types.ts'
+import { agentNameOf } from '../shared/roles.ts'
 
 /** A folder with roles, and the place where Claude Code finds it. */
 export interface RoleFolder { dir: string; link: string }
@@ -122,9 +121,8 @@ function linkedFolder(link: string): string[] {
 export const fileNameOf = (role: string): string | null => (/^[a-z0-9][a-z0-9-]*$/.test(agentNameOf(role)) ? `${agentNameOf(role)}.md` : null)
 
 /** Creates the file of a role. Fails when there is one already. */
-export function writeRole(dir: string, name: string, description: string, { instructions, access }: RoleText): void {
-  const { tools } = ROLE_ACCESS[access]
-  const head = [`name: ${agentNameOf(name)}`, `description: ${JSON.stringify(description.replace(/\s+/g, ' ') || name)}`, ...(tools ? [`tools: ${tools.join(', ')}`] : [])]
+export function writeRole(dir: string, name: string, description: string, { instructions, tools }: { instructions: string; /** Null for all. */ tools: readonly string[] | null }): void {
+  const head = [`name: ${agentNameOf(name)}`, `description: ${JSON.stringify(description.replace(/\s+/g, ' ') || name)}`, ...(tools ? [`tools: ${tools.length > 0 ? tools.join(', ') : '[]'}`] : [])]
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   writeFileSync(join(dir, fileNameOf(name)!), `---\n${head.join('\n')}\n---\n\n${instructions.trim()}\n`, { flag: 'wx', mode: 0o600 })
 }

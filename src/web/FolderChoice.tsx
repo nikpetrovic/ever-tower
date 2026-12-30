@@ -14,7 +14,7 @@ export function pathParts(dir: string): { name: string; dir: string }[] {
 
 /** Folders to click through, until the right one is open. */
 export function FolderChoice({ tool, from, busy, onChoose, onCancel }: Props) {
-  const owner = tool === 'roles' ? 'your own roles' : TOOL_NAMES[tool]
+  const owner = tool === 'roles' ? 'your own roles' : tool === 'workflows' ? 'your workflows' : TOOL_NAMES[tool]
   const [list, setList] = useState<FolderList | null>(null)
   const [error, setError] = useState<string | null>(null)
   /** The folder the user has clicked last. A late answer for another one doesn't count. */

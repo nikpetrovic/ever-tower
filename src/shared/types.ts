@@ -1,6 +1,7 @@
 import type { RoleAccess } from './roles.ts'
 import type { ChangedLine } from './diff.ts'
 import type { OtherTool, Tool } from './tools.ts'
+import type { ImportState } from './imports.ts'
 import type { GroupState } from './groups.ts'
 import type { Task } from './tasks.ts'
 import type { Step, Workflow } from './workflows.ts'
@@ -304,6 +305,8 @@ export interface QueueState { tasks: Task[]; /** Why the next task of a project 
 export interface TowerState {
   /** Missing in tests that don't need it. */
   queue?: QueueState
+  /** Missing in tests that don't need them. */
+  imports?: ImportState
   /** Connected projects. Missing in tests that don't need them. */
   groups?: GroupState[]
   /** Missing in tests that don't need them. */
@@ -335,6 +338,7 @@ export interface TowerState {
 export type TowerEvent =
   | { type: 'items'; items: Item[]; removed: string[] }
   | { type: 'queue'; queue: QueueState }
+  | { type: 'imports'; imports: ImportState }
   | { type: 'states'; states: PersonState[] }
   | { type: 'running'; running: RunningAgent[] }
   | { type: 'warnings'; warnings: string[] }
