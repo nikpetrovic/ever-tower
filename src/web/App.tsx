@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { gather } from '../shared/broadcast.ts'
+import { needsDecision } from '../shared/requests.ts'
 import { directChat, isChat } from '../shared/chat.ts'
 import { attachReactions } from '../shared/reactions.ts'
 import { selectItems } from '../shared/select.ts'
@@ -216,7 +217,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && (() => setShowsTasks(true))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou').length ?? 0} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
+        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && (() => setShowsTasks(true))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou' || needsDecision(t, state.queue!.tasks)).length ?? 0} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}

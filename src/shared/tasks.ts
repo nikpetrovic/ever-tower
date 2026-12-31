@@ -1,11 +1,20 @@
+import type { TaskRequest } from './requests.ts'
+
 /** Drafts wait for the user. Only the user moves one into the queue. */
 export type TaskStatus = 'draft' | 'waiting' | 'working' | 'needsYou' | 'done'
 
 export interface TaskContent { title: string; goal: string; notIncluded: string; doneWhen: string }
-export interface WrittenTask extends TaskContent { project: string }
+export interface WrittenTask extends TaskContent {
+  project: string
+  /** Only for one of several tasks that belong together. */
+  request?: string
+  /** Titles of tasks in the same request. */
+  after?: string[]
+  showFirst?: boolean
+}
 
-const FIELDS = { project: 'project', title: 'title', goal: 'goal', 'not included': 'notIncluded', 'done when': 'doneWhen' } as const
-const FIELD = /^(project|title|goal|not included|done when):[ \t]*(.*)$/i
+const FIELDS = { project: 'project', title: 'title', goal: 'goal', 'not included': 'notIncluded', 'done when': 'doneWhen', request: 'request', after: 'after', 'show me first': 'showFirst' } as const
+const FIELD = /^(project|title|goal|not included|done when|request|after|show me first):[ \t]*(.*)$/i
 
 /** A task as it is now. */
 export interface Task extends TaskContent {
@@ -24,6 +33,8 @@ export interface Task extends TaskContent {
   endedAt: string | null
   /** What the worker said at the end, or what it needs. */
   report: string | null
+  /** Missing for a task on its own. */
+  request?: TaskRequest
 }
 
 /** The worker ends its last answer with this line. Without it, nobody knows whether the task is finished. */
@@ -48,8 +59,10 @@ function readBlock(lines: string[]): WrittenTask | null {
     const rest = withoutIndent(lines.slice(at + 1, starts[i + 1]?.at))
     return [field, [/^[|>][+-]?$/.test(first) ? '' : first, rest].filter((t) => t !== '').join('\n')] as const
   })
-  const task: WrittenTask = { project: '', title: '', goal: '', notIncluded: '', doneWhen: '', ...Object.fromEntries(values) }
-  return task.project && task.title && task.goal ? task : null
+  const { request, after, showFirst, ...content } = Object.fromEntries(values) as Record<string, string>
+  const task: WrittenTask = { project: '', title: '', goal: '', notIncluded: '', doneWhen: '', ...content }
+  if (!task.project || !task.title || !task.goal) return null
+  return request ? { ...task, request, after: (after ?? '').split('\n').map((l) => l.replace(/^[-*]\s+/, '').trim()).filter((l) => l !== ''), showFirst: /^yes\b/i.test(showFirst ?? '') } : task
 }
 
 /** The tasks a coordinator has written in a reply, each in a code block called "task". */

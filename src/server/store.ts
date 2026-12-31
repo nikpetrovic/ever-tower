@@ -14,6 +14,7 @@ import type { Tool } from '../shared/tools.ts'
 import type { Step, Workflow } from '../shared/workflows.ts'
 import type { RoleContent } from '../shared/imports.ts'
 import type { Group } from '../shared/groups.ts'
+import type { TaskRequest } from '../shared/requests.ts'
 import type { Task, TaskStatus } from '../shared/tasks.ts'
 import type { Position } from './tail.ts'
 
@@ -155,7 +156,7 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']]] as const) {
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
   }
@@ -259,11 +260,11 @@ export function openStore(file: string, config: Config) {
     deleteGroup: (id: string) => run('DELETE FROM connections WHERE id = ?', id),
     agreementOf: (id: string): { text: string; at: string } | null => { const row = get<{ text: string; at: string }>('SELECT text, at FROM agreements WHERE connection = ?', id); return row ? { ...row } : null },
     setAgreement: (id: string, { text, at }: { text: string; at: string }) => run('INSERT OR REPLACE INTO agreements VALUES (?, ?, ?)', id, text, at),
-    tasks: (): Task[] => all<Task & Record<string, string | number | null>>(`SELECT id, repo, title, goal, not_included AS notIncluded, done_when AS doneWhen, status, position, at, author, workflow, started_at AS startedAt, ended_at AS endedAt, report FROM tasks WHERE deleted = 0 ORDER BY position, at, id`).map((t) => ({ ...t })),
+    tasks: (): Task[] => all<Omit<Task, 'request'> & { request: string | null }>(`SELECT id, repo, title, goal, not_included AS notIncluded, done_when AS doneWhen, status, position, at, author, workflow, started_at AS startedAt, ended_at AS endedAt, report, request FROM tasks WHERE deleted = 0 ORDER BY position, at, id`).map(({ request, ...t }) => ({ ...t, ...(request && { request: JSON.parse(request) as TaskRequest }) })),
     /** False when it was there before, also when the user has deleted it since. */
-    addTask: (t: Task): boolean => run('INSERT OR IGNORE INTO tasks (id, repo, title, goal, not_included, done_when, status, position, at, author, workflow) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', t.id, t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.at, t.author, t.workflow),
+    addTask: (t: Task): boolean => run('INSERT OR IGNORE INTO tasks (id, repo, title, goal, not_included, done_when, status, position, at, author, workflow, request) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', t.id, t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.at, t.author, t.workflow, t.request ? JSON.stringify(t.request) : null),
     /** Only from the state it was seen in, so that two changes at once can't both count. */
-    updateTask: (t: Task, from: TaskStatus): boolean => run('UPDATE tasks SET repo = ?, title = ?, goal = ?, not_included = ?, done_when = ?, status = ?, position = ?, workflow = ?, started_at = ?, ended_at = ?, report = ? WHERE id = ? AND status = ? AND deleted = 0', t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.workflow, t.startedAt, t.endedAt, t.report, t.id, from),
+    updateTask: (t: Task, from: TaskStatus): boolean => run('UPDATE tasks SET repo = ?, title = ?, goal = ?, not_included = ?, done_when = ?, status = ?, position = ?, workflow = ?, started_at = ?, ended_at = ?, report = ?, request = ? WHERE id = ? AND status = ? AND deleted = 0', t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.workflow, t.startedAt, t.endedAt, t.report, t.request ? JSON.stringify(t.request) : null, t.id, from),
     deleteTask: (id: string) => run("UPDATE tasks SET deleted = 1 WHERE id = ? AND status IN ('draft', 'waiting', 'done')", id),
     ensureDefault: (repo: string) => run('UPDATE workflows SET is_default = 1 WHERE rowid = (SELECT MIN(rowid) FROM workflows WHERE repo = ?1) AND NOT EXISTS (SELECT 1 FROM workflows WHERE repo = ?1 AND is_default = 1)', repo),
 

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
+import { isNeeded, needsDecision, requestProblem, requestsIn } from '../shared/requests.ts'
 import type { Task } from '../shared/tasks.ts'
 import { projectsOf } from './config.ts'
 import type { Queue } from './queue.ts'
@@ -16,6 +17,10 @@ const content = z.object({
 })
 /** What the page showed, so that nobody approves something else. */
 const action = z.object({ do: z.enum(['queue', 'draft', 'next', 'done', 'again']), seen: content.omit({ workflow: true }).optional() })
+const shown = content.omit({ workflow: true }).extend({ id: z.string() })
+const started = z.object({ seen: z.array(shown) })
+const decided = z.object({ text, /** The result the user has read. */ seen: z.string().nullable() })
+const SHOWN = ['repo', 'title', 'goal', 'notIncluded', 'doneWhen'] as const
 const CHANGED = 'This task has changed in the meantime. Look at it again.'
 const refuse = (reply: FastifyReply, status: number, message: string) => reply.code(status).send({ message })
 
@@ -57,9 +62,10 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
     const { do: what, seen } = action.parse(request.body)
     const last = queue.lastPlace(task.repo) + 1
     if (what === 'queue' && task.status === 'draft') {
+      if (task.request) return refuse(reply, 409, 'This task belongs to a request. Start it there.')
       const problem = problemWith(task)
       if (problem) return refuse(reply, 400, problem)
-      if (!seen || (['repo', 'title', 'goal', 'notIncluded', 'doneWhen'] as const).some((k) => seen[k] !== task[k])) return refuse(reply, 409, CHANGED)
+      if (!seen || SHOWN.some((k) => seen[k] !== task[k])) return refuse(reply, 409, CHANGED)
       return finish(reply, store.updateTask({ ...task, status: 'waiting', position: last }, 'draft'))
     }
     if (what === 'draft' && task.status === 'waiting') return finish(reply, store.updateTask({ ...task, status: 'draft' }, 'waiting'))
@@ -69,13 +75,45 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
     }
     // The worker may have forgotten to say so, or the task has become pointless.
     if (what === 'done' && (task.status === 'working' || task.status === 'needsYou')) return finish(reply, store.updateTask({ ...task, status: 'done', endedAt: new Date().toISOString() }, task.status))
-    if (what === 'again' && (task.status === 'needsYou' || task.status === 'done')) return finish(reply, store.updateTask({ ...task, status: 'draft', position: last, startedAt: null, endedAt: null, report: null }, task.status))
+    if (what === 'again' && (task.status === 'needsYou' || task.status === 'done')) return finish(reply, store.updateTask({ ...task, status: 'draft', position: last, startedAt: null, endedAt: null, report: null, ...(task.request && { request: { ...task.request, decision: null } }) }, task.status))
     return refuse(reply, 409, CHANGED)
   })
   app.delete<{ Params: { id: string } }>('/api/tasks/:id', (request, reply) => {
     const task = find(request.params.id)
+    if (task && isNeeded(task, store.tasks())) return refuse(reply, 409, 'Other tasks of the request need this one. Delete those first, or the whole request.')
     if (task && !store.deleteTask(task.id)) return refuse(reply, 409, 'The worker has this task at the moment. Mark it as done first.')
     changed()
     return reply.code(204).send()
+  })
+
+  const findRequest = (id: string) => requestsIn(store.tasks()).find((r) => r.id === id)
+  /** One click for all tasks of a request, exactly as the page showed them. */
+  app.post<{ Params: { id: string } }>('/api/requests/:id/start', (request, reply) => {
+    const found = findRequest(request.params.id)
+    if (!found) return refuse(reply, 404, 'This request no longer exists')
+    const { seen } = started.parse(request.body)
+    const drafts = found.tasks.filter((t) => t.status === 'draft')
+    const isAsSeen = seen.length === drafts.length && drafts.every((t) => seen.some((s) => s.id === t.id && SHOWN.every((k) => s[k] === t[k])))
+    if (drafts.length === 0 || !isAsSeen) return refuse(reply, 409, 'This request has changed in the meantime. Look at it again.')
+    const projects = projectsOf(store.config())
+    const problem = requestProblem(found, projects, projects.filter(queue.hasWorker)) ?? drafts.map(problemWith).find((p) => p !== null)
+    if (problem) return refuse(reply, 400, problem)
+    // In their order, so that they also have it within one project.
+    return finish(reply, drafts.map((t) => store.updateTask({ ...t, status: 'waiting', position: queue.lastPlace(t.repo) + 1 }, 'draft')).every(Boolean))
+  })
+  app.delete<{ Params: { id: string } }>('/api/requests/:id', (request, reply) => {
+    const tasks = findRequest(request.params.id)?.tasks ?? []
+    if (tasks.some((t) => t.status === 'working' || t.status === 'needsYou')) return refuse(reply, 409, 'A worker has one of these tasks at the moment. Mark it as done first.')
+    tasks.forEach((t) => store.deleteTask(t.id))
+    changed()
+    queue.look()
+    return reply.code(204).send()
+  })
+  app.post<{ Params: { id: string } }>('/api/tasks/:id/decision', (request, reply) => {
+    const task = find(request.params.id)
+    if (!task) return refuse(reply, 404, 'This task no longer exists')
+    const { text: decision, seen } = decided.parse(request.body)
+    if (!needsDecision(task, store.tasks()) || seen !== task.report) return refuse(reply, 409, CHANGED)
+    return finish(reply, store.updateTask({ ...task, request: { ...task.request!, decision } }, 'done'))
   })
 }
