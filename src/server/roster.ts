@@ -79,7 +79,7 @@ export function memberFor(config: Config, repo: RepoConfig, agent: string | null
 }
 
 /** The folder's name, with the one above it when another project has the same. */
-function projectName(config: Config, path: string): string {
+export function projectName(config: Config, path: string): string {
   const known = config.repos.find((r) => r.path === path)?.name
     ?? config.people.find((p) => config.pi?.people.some((x) => x.person === p.id && x.path === path))?.repo
   const isTaken = config.repos.some((r) => r.name === basename(path)) || config.people.some((p) => p.repo === basename(path))
@@ -172,24 +172,27 @@ export function addPerson(store: Store, { sessionId, ...found }: Found, { name, 
   return store.people().find((p) => p.id === row.id)!
 }
 
-/** Someone the user wants to get to know, in a session EverTower has started. */
+/** Someone the user wants to get to know: in Claude Code in a session EverTower has started, in pi in one the user has. */
 export function saveCandidate(store: Store, row: AddedRow, { session, folder, succession }: { session: string; /** Where it runs. An auditor's isn't the project. */ folder: string; succession: { person: string; isMan: boolean } | null }): void {
   store.saveAdded(row)
   store.setCandidate(row.id, session, succession?.person ?? null)
   if (succession) store.setGender(row.id, succession.isMan)
+  store.giveSession({ session, person: row.id, tool: row.tool, path: folder })
+  if (row.tool !== 'claude') return
   store.setStarted(session, row.agent)
   store.endAttempt(row.id)
-  store.giveSession({ session, person: row.id, tool: 'claude', path: folder })
 }
 
-/** From now on a colleague, who goes on in a copy of the old session. `others` as in `addPerson`. */
+/** From now on a colleague. In Claude Code they go on in a copy of the old session, in pi in the same one. `others` as in `addPerson`. */
 export function employCandidate(store: Store, { id, role, name }: Person, { old, sessionId, path, agent }: { old: string; sessionId: string; path: string; agent: string | null }, assignment: Assignment, others: OwnedSession[], /** Whose work they take over, if that person is still lost. */ before: { person: Person; theirs: OwnedSession[] } | null): void {
   store.transaction(() => {
     others.forEach(store.giveSession)
-    store.giveSession({ session: sessionId, person: id, tool: 'claude', path })
-    store.setStarted(sessionId, agent)
-    store.retire(old)
-    store.endAttempt(id)
+    if (sessionId !== old) {
+      store.giveSession({ session: sessionId, person: id, tool: 'claude', path })
+      store.setStarted(sessionId, agent)
+      store.retire(old)
+      store.endAttempt(id)
+    }
     store.endCandidacy(id)
     store.setAssignment(id, assignment)
     // A successor gets the places of the one before instead.

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, symlinkSync } from 'node:fs'
 import { EXAMPLE } from '../../src/shared/imports.ts'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
@@ -788,6 +788,7 @@ test('starts a chat with someone in one click, from the menu and the profile', a
   await expect(page.getByRole('combobox', { name: 'Message' })).toBeFocused()
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'chat-open.png') })
   await page.getByRole('button', { name: 'Close Sam W News' }).click()
+  await expect(page.getByRole('button', { name: 'Close Sam W News' })).toHaveCount(0)
   await menu.getByRole('button', { name: 'Chat with Sam W News' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Sam W News' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Close Sam W News' })).toHaveCount(1)
@@ -1499,4 +1500,52 @@ test('makes the menu wider by dragging its edge, and remembers it', async ({ pag
   expect(await width()).toBe(421)
   await page.setViewportSize({ width: 700, height: 900 })
   expect(await width()).toBe(700)
+})
+
+test('meets a candidate in a pi session in a new folder, and employs them there', async ({ page }) => {
+  const [linkDir, shop] = [join(root, 'link'), join(root, 'shop')]
+  await stopTower()
+  mkdirSync(join(shop, '.git'), { recursive: true })
+  const file = join(root, '.pi/agent/sessions', piFolderName(realpathSync(shop)), '2026-01-02T10-00-00-000Z_s1.jsonl')
+  mkdirSync(join(file, '..'), { recursive: true })
+  mkdirSync(join(root, '.pi/agent/extensions'), { recursive: true })
+  copyFileSync('pi/ever-tower.ts', join(root, '.pi/agent/extensions/ever-tower.ts'))
+  writeFileSync(join(root, '.claude/agents/researcher.md'), '---\nname: researcher\ndescription: x\ntools: Read, Grep, WebSearch\n---\nCompare the options.\n')
+  writeFileSync(join(root, 'config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(root, 'config.json'), 'utf8')) as object, pi: { dir: join(root, '.pi'), linkDir, people: [] } }))
+  await startTower()
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: '+ New candidate' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New candidate' })
+  // The way there from the home folder isn't part of this test.
+  await page.route(/api\/folders\?.*dir=(%7E|~)$/, (route) => route.continue({ url: route.request().url().replace(/dir=(%7E|~)$/, `dir=${encodeURIComponent(root)}`) }))
+  await pick(dialog.getByLabel('Project'), 'Another folder…')
+  await dialog.getByRole('button', { name: /^shop/ }).click()
+  await dialog.getByRole('button', { name: 'Use this folder' }).click()
+  await pick(dialog.getByLabel('Works in'), /^pi/)
+  await expect(dialog).toContainText('Waiting for pi')
+  await expect(dialog).toContainText('shop\' && pi')
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'pi-waiting.png') })
+  writeFileSync(file, `${header('s1', { cwd: realpathSync(shop) })}\n`)
+  const session = spawn(process.execPath, ['tests/e2e/fakePi.ts', file, realpathSync(shop), 's1', 'Shop'], { env: { ...process.env, EVER_TOWER_PI_DIR: linkDir }, stdio: 'inherit' })
+  try {
+    const start = dialog.getByRole('button', { name: 'Start the conversation' })
+    await expect(start).toBeEnabled({ timeout: 9000 })
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'pi-ready.png') })
+    const name = await dialog.getByLabel('Name').inputValue()
+    await start.click()
+    await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+    await page.getByRole('combobox').fill('I need a payment provider.')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await expect(page.locator('main').getByText('Merged. Anything else?').first()).toBeVisible({ timeout: 12_000 })
+    expect(readFileSync(file, 'utf8')).toContain('before you are employed')
+    await page.getByRole('button', { name: 'Employ…' }).click()
+    await page.getByRole('button', { name: 'Write it myself' }).click()
+    await page.getByLabel('Assignment').fill('Compare payment providers.')
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'pi-employ.png') })
+    await page.getByRole('button', { name: 'Employ', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Agents' }).getByText('shop researcher')).toBeVisible({ timeout: 9000 })
+    await expect.poll(() => readFileSync(file, 'utf8'), { timeout: 12_000 }).toContain('Compare payment providers.')
+  } finally {
+    session.kill()
+  }
 })

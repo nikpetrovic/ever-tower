@@ -9,6 +9,7 @@ import { addressOf, EMPTY_DRAFT, receiverFor } from './draft.ts'
 import { Modal } from './Modal.tsx'
 import { ObstacleBox } from './Obstacle.tsx'
 import { DirectoryContext } from './people.tsx'
+import { RoleText } from './PersonWindow.tsx'
 import { toolsText } from './RoleChange.tsx'
 
 const obstacleOf = (e: unknown): Obstacle => (e instanceof Refusal && e.obstacle ? e.obstacle : { reason: e instanceof Error ? e.message : String(e), ways: [] })
@@ -21,24 +22,29 @@ function EmployDialog({ person, isWriting, onWriteMyself, hint, value, onChange,
   const [role, setRole] = useState<NewRole | null>(null)
   const [error, setError] = useState<Obstacle | null>(null)
   const [busy, setBusy] = useState(false)
+  const [tries, setTries] = useState(0)
+  const session = useContext(DirectoryContext).states.find((s) => s.personId === person.id)?.consoles?.[0]?.sessionId
   useEffect(() => {
     let isGone = false
-    loadNewRoles(person.repo).then((roles) => { if (!isGone) setRole(roles.find((r) => r.name === person.role) ?? null) }).catch((e: unknown) => { if (!isGone) setError(obstacleOf(e)) })
+    loadNewRoles({ project: person.repo }, person.tool === 'pi' ? { session } : undefined).then((roles) => { if (isGone) return; const found = roles.find((r) => r.name === person.role); setRole(found ?? null); if (!found) setError(obstacleOf(new Error(`The role ${person.role} no longer exists.`))) }).catch((e: unknown) => { if (!isGone) setError(obstacleOf(e)) })
     return () => { isGone = true }
-  }, [person.repo, person.role])
-  const isReady = !isWriting && value.text.trim() !== '' && !busy
+  }, [person.repo, person.role, person.tool, session, tries])
+  // In pi, employing approves the instructions, so they have to be there to read first.
+  const isReady = !isWriting && value.text.trim() !== '' && !busy && (person.tool !== 'pi' || role !== null)
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!isReady) return
     setBusy(true)
     setError(null)
     try {
-      await employ(person.id, { id, assignment: value })
+      await employ(person.id, { id, assignment: value, ...(role?.file && { print: role.file.print }) })
       onClose()
       await onDone()
     } catch (e) {
       setError(obstacleOf(e))
       setBusy(false)
+      // The file of the role may have changed.
+      setTries(tries + 1)
     }
   }
   return (
@@ -55,7 +61,9 @@ function EmployDialog({ person, isWriting, onWriteMyself, hint, value, onChange,
           )
           : <>{hint ? <p className="error" role="status">{hint}</p> : value.text.trim() !== '' && <p className="role">From your conversation. Check it, and change what you want.</p>}<AssignmentFields value={value} onChange={onChange} /></>}
         <dl className="facts"><dt>May use</dt><dd>{role ? toolsText(role.tools) : '…'}</dd></dl>
-        {role && !canTalk(role.tools) && <p className="hint">The file of this role doesn’t allow messages to other agents. For that, add SendMessage and ListAgents to its tools before you employ them.</p>}
+        {person.tool === 'pi' && <p className="hint"><b>pi doesn’t ask before it acts.</b> Once employed, {person.name} changes files and runs commands without your approval, as far as the role allows it.</p>}
+        {role?.file && <details><summary>Instructions of the role</summary><RoleText file={role.file} once /></details>}
+        {role && !person.tool && !canTalk(role.tools) && <p className="hint">The file of this role doesn’t allow messages to other agents. For that, add SendMessage and ListAgents to its tools before you employ them.</p>}
         <p className="role hint">{person.name} remembers this conversation, and starts to work at once. The assignment is an instruction, not a lock: what {person.name} can do is decided by the role.</p>
         {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
         <div className="actions">
@@ -132,7 +140,7 @@ export function CandidateBar({ person, chat, items, typed, onTyped, onChanged }:
       {open === 'end' && (
         <Modal label={`Don’t employ ${person.name}`} className="dialog" onClose={() => setOpen(null)}>
           <h1>Don’t employ {person.name}?</h1>
-          <p>The session ends, and this conversation disappears from EverTower.</p>
+          {person.tool === 'pi' ? <p>This conversation disappears from EverTower. pi stays open in its terminal and gets all its tools back. Type <code>/quit</code> there to end it.</p> : <p>The session ends, and this conversation disappears from EverTower.</p>}
           {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
           <div className="actions">
             <button type="button" onClick={() => setOpen(null)}>Keep talking</button>

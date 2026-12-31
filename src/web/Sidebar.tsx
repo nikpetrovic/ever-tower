@@ -21,7 +21,7 @@ import { useStatusChanges } from './useStatusChanges.ts'
 import { describing, DirectoryContext, Face, Reincarnated, useActivity } from './people.tsx'
 
 interface Props {
-  conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; /** Whether new ones can be started. */ canMeet: boolean; onMeet: () => void; running: RunningAgent[]; current: string
+  conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; onMeet: () => void; running: RunningAgent[]; current: string
   onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
 }
 
@@ -81,7 +81,7 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
   const { states, signal } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
@@ -131,7 +131,7 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
           </button>
         )}
       </Part>
-      {(canMeet || candidates.length > 0) && (
+      {(
         <Part title="Candidates">
           {candidates.map((p) => {
             const chat = conversations.find(isWith(p))
@@ -142,7 +142,7 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
               </button>
             )
           })}
-          {canMeet && <button type="button" className="entry new" onClick={onMeet}>+ New candidate</button>}
+          <button type="button" className="entry new" onClick={onMeet}>+ New candidate</button>
         </Part>
       )}
       {running.length > 0 && (

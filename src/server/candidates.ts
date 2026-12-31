@@ -5,10 +5,14 @@ import { z } from 'zod'
 import { isChat } from '../shared/chat.ts'
 import { isManIn } from '../shared/portraits.ts'
 import { COORDINATOR, isSameRole, SHARED_LIAISON } from '../shared/roles.ts'
-import type { Assignment, Obstacle, Person } from '../shared/types.ts'
+import type { Assignment, MeetingPlace, Obstacle, Person } from '../shared/types.ts'
 import { groupOfPlace, groupPlace } from '../shared/groups.ts'
 import { groupDir, liaisonOf } from './groups.ts'
 import { COORDINATION, coordinationDir, projectsOf } from './config.ts'
+import { folderOfProject, placeIn, realPath } from './projectFolders.ts'
+import type { ProjectPlace } from './projectFolders.ts'
+import { createPiMeetings, forget } from './piCandidates.ts'
+import { freshCommand, quote } from './roleCheck.ts'
 import type { Collector } from './collector.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
@@ -40,7 +44,8 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
   const underWay = new Set<string>()
   const { busy } = employer
   const find = (id: string) => store.people().find((p) => p.id === id && p.candidate)
-  const pathOf = (project: string) => store.config().repos.find((r) => r.name === project)?.path
+  const pathOf = (project: string) => folderOfProject(store, project)
+  const inPi = createPiMeetings({ store, collector })
   /** What someone may read besides the folder of their session. */
   const foldersFrom = (covers: string[], addDir?: string) => [...(addDir ? [addDir] : []), ...covers.flatMap((c) => pathOf(c) ?? [])]
   const roleIn = (path: string, role: string, folder?: string) => collector.rolesForNew(path, folder).find((r) => r.name === role)
@@ -108,13 +113,29 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     return find(id)!
   })
 
-  app.get<{ Querystring: { project?: string } }>('/api/candidates/roles', (request, reply) => {
-    const { project = '' } = request.query
-    const path = pathOf(project)
-    return path ? reply.header('cache-control', 'no-store').send(collector.rolesForNew(path)) : refuse(reply, 404, 'Unknown project')
+  /** A folder counts more than the name: it may be a project EverTower doesn't know yet. */
+  const placeOf = ({ project, folder }: { project?: string | undefined; folder?: string | undefined }): ProjectPlace | string => {
+    if (folder) return placeIn(store, folder)
+    const path = pathOf(project ?? '')
+    return path ? { project: project!, path } : 'Unknown project'
+  }
+  const wherever = { project: z.string().optional(), folder: z.string().max(1000).optional() }
+  app.get('/api/candidates/roles', (request, reply) => {
+    const { tool, session, ...where } = z.object({ ...wherever, tool: z.enum(['claude', 'pi']).default('claude'), /** An open pi session. */ session: z.string().optional() }).parse(request.query)
+    const place = placeOf(where)
+    if (typeof place === 'string') return refuse(reply, 404, place)
+    const roles = tool === 'pi' ? collector.rolesForPi(place.path, session ?? null) : collector.rolesForNew(place.path)
+    return roles ? reply.header('cache-control', 'no-store').send(roles) : refuse(reply, 404, 'This pi session is closed')
+  })
+  app.get('/api/candidates/place', (request, reply) => {
+    const { coordinator, ...where } = z.object({ ...wherever, coordinator: z.literal('yes').optional() }).parse(request.query)
+    const dir = coordinationDir(store.config())
+    const place = coordinator ? { project: COORDINATION, path: dir } : placeOf(where)
+    if (typeof place === 'string') return refuse(reply, 400, place)
+    return reply.header('cache-control', 'no-store').send({ project: place.project, path: realPath(place.path), command: `${coordinator ? `mkdir -p ${quote(realPath(dir))} && ` : ''}${freshCommand('pi', realPath(place.path))}` } satisfies MeetingPlace)
   })
   app.post('/api/candidates', async (request, reply) => {
-    const { id, project: asked, succeeds, isMan: said, covers: chosen, group: groupId } = z.object({ id: z.uuid(), project: z.string(), succeeds: z.string().optional(), /** Only needed when no photo tells. */ isMan: z.boolean().optional(), /** Only for a coordinator. */ covers: z.array(z.string()).max(30).default([]), /** Only for a shared liaison: its connected projects. */ group: z.string().optional() }).parse(request.body)
+    const { id, succeeds, isMan: said, covers: chosen, group: groupId, tool, sessionId, print, ...where } = z.object({ id: z.uuid(), ...wherever, tool: z.enum(['claude', 'pi']).default('claude'), /** Only in pi, where the user has opened the session. */ sessionId: z.string().optional(), /** The version of the role that the page showed. */ print: z.string().optional(), succeeds: z.string().optional(), /** Only needed when no photo tells. */ isMan: z.boolean().optional(), /** Only for a coordinator. */ covers: z.array(z.string()).max(30).default([]), /** Only for a shared liaison: its connected projects. */ group: z.string().optional() }).parse(request.body)
     const known = find(id)
     if (known) return reply.code(201).send(known)
     const person = schemas.person.parse(request.body)
@@ -128,13 +149,15 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     if (isCoordinator && covers.length === 0) return refuse(reply, 400, 'Choose at least one project for the coordinator')
     const projects = projectsOf(store.config())
     if (covers.some((c) => !projects.includes(c) || !pathOf(c))) return refuse(reply, 404, 'Unknown project')
-    const project = group ? groupPlace(group.id) : isCoordinator ? COORDINATION : asked
-    const path = group ? groupDir(store.config(), group.id) : isCoordinator ? coordinationDir(store.config()) : pathOf(project)
-    if (!path) return refuse(reply, 404, 'Unknown project')
+    const place = group ? { project: groupPlace(group.id), path: groupDir(store.config(), group.id) } : isCoordinator ? { project: COORDINATION, path: coordinationDir(store.config()) } : placeOf(where)
+    if (typeof place === 'string') return refuse(reply, 404, place)
+    const { project, path } = place
     if (group || isCoordinator) mkdirSync(path, { recursive: true, mode: 0o700 })
-    const role = roleIn(path, person.role)
-    if (!role) return refuse(reply, 400, 'Unknown role')
-    if (role.obstacle) return refuse(reply, 409, role.obstacle)
+    const session = tool === 'pi' ? inPi.sessionFor({ sessionId, path, role: person.role, print }) : null
+    if (session && 'reason' in session) return refuse(reply, 409, session)
+    const role = session ? null : roleIn(path, person.role)
+    if (role === undefined) return refuse(reply, 400, 'Unknown role')
+    if (role?.obstacle) return refuse(reply, 409, role.obstacle)
     const old = succeeds === undefined ? undefined : lostOne(succeeds)
     if (succeeds !== undefined && (!old || old.repo !== project || !isSameRole(old.role, person.role))) return refuse(reply, 409, 'Nobody can take over from this person like this')
     if (old && !starting.has(id) && (store.people().some((p) => p.succeeds === old.id) || [...reserved.values()].some((r) => r.succeeds === old.id))) return refuse(reply, 409, `You are already meeting a successor of ${old.name}`)
@@ -145,7 +168,13 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     const problem = starting.has(id) ? null : isTaken ? 'Someone with this name or photo is just being started.' : problemWith(person)
     if (problem) return refuse(reply, 409, problem)
     reserved.set(id, { ...person, succeeds })
-    const work = starting.get(id) ?? meet(id, { ...person, project, succession: old && isMan !== undefined ? { person: old.id, isMan } : null }, role, covers).finally(() => { starting.delete(id); reserved.delete(id) })
+    const newcomer = { ...person, project, succession: old && isMan !== undefined ? { person: old.id, isMan } : null }
+    const start = async () => {
+      if (!session) return meet(id, newcomer, role!, covers)
+      const obstacle = await inPi.meet({ id, ...newcomer }, session, covers)
+      return obstacle ?? find(id)!
+    }
+    const work = starting.get(id) ?? start().finally(() => { starting.delete(id); reserved.delete(id) })
     starting.set(id, work)
     const result = await work
     return 'reason' in result ? refuse(reply, 409, result) : reply.code(201).send(result)
@@ -165,8 +194,14 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     }
   }
   app.post<{ Params: { id: string } }>('/api/candidates/:id/employ', (request, reply) => once(request.params.id, reply, async (person, old) => {
-    const { id, assignment } = z.object({ id: z.uuid(), assignment: schemas.assignment }).parse(request.body)
+    const { id, assignment, print } = z.object({ id: z.uuid(), assignment: schemas.assignment, /** Only in pi: the version of the role that the page showed. */ print: z.string().optional() }).parse(request.body)
     if (!assignment.text) return refuse(reply, 400, 'Please write an assignment')
+    if (person.tool === 'pi') {
+      const before = person.succeeds === undefined ? undefined : lostOne(person.succeeds)
+      const obstacle = inPi.employ(person, old, assignment, print, before ? { person: before, theirs: collector.sessionsOf(before.id) } : null)
+      if (obstacle) return refuse(reply, 409, obstacle)
+      return begin(person, id, reply)
+    }
     const path = pathOf(person.repo)
     // An auditor from before 098 already talks in EverTower's folder, and goes on there.
     const elsewhere = store.config().people.find((p) => p.id === person.id)?.worksFrom
@@ -187,7 +222,10 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
       }
       return null
     })
-    if (obstacle) return refuse(reply, 409, obstacle)
+    return obstacle ? refuse(reply, 409, obstacle) : begin(person, id, reply)
+  }))
+  /** They have their whole role now, and hear about their assignment. */
+  const begin = async (person: Person, id: string, reply: FastifyReply) => {
     await show()
     const chat = store.conversations().find((c) => isChat(c) && c.members.length === 1 && c.members[0] === person.id)?.id
     const session = collector.states().find((s) => s.personId === person.id)?.sessions[0] ?? person.name
@@ -201,15 +239,13 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
       collector.outgoingChanged()
     }
     return reply.send({})
-  }))
+  }
   app.delete<{ Params: { id: string } }>('/api/candidates/:id', (request, reply) => once(request.params.id, reply, async (person, sessionId) => {
     await sweep().catch((error) => console.error(error))
-    const obstacle = await employer.stop(sessionId)
+    // A pi session is the user's, and stays open in its terminal.
+    const obstacle = person.tool === 'pi' ? inPi.problemOfEnding(person) : await employer.stop(sessionId)
     if (obstacle) return refuse(reply, 409, obstacle)
-    store.transaction(() => {
-      store.conversations().filter((c) => isChat(c) && c.members.length === 1 && c.members[0] === person.id).forEach((c) => store.deleteConversation(c.id))
-      store.forgetCandidate(person.id)
-    })
+    forget(store, person.id)
     await show()
     return reply.code(204).send()
   }))

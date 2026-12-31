@@ -14,7 +14,7 @@ export function pathParts(dir: string): { name: string; dir: string }[] {
 
 /** Folders to click through, until the right one is open. */
 export function FolderChoice({ tool, from, busy, onChoose, onCancel }: Props) {
-  const owner = tool === 'roles' ? 'your own roles' : tool === 'workflows' ? 'your workflows' : TOOL_NAMES[tool]
+  const owner = tool === 'roles' ? 'your own roles' : tool === 'workflows' ? 'your workflows' : tool === 'project' ? 'a project' : TOOL_NAMES[tool]
   const [list, setList] = useState<FolderList | null>(null)
   const [error, setError] = useState<string | null>(null)
   /** The folder the user has clicked last. A late answer for another one doesn't count. */
@@ -38,7 +38,7 @@ export function FolderChoice({ tool, from, busy, onChoose, onCancel }: Props) {
       {list && (
         <ul key={list.dir} aria-label="Folders">
           {list.folders.map(({ name, fits }) => (
-            <li key={name}><button type="button" className={fits ? 'entry fits' : 'entry'} onClick={() => void open(`${list.dir === '/' ? '' : list.dir}/${name}`)}><span aria-hidden="true">📁</span><span>{name}</span>{fits && <small>{owner} is here</small>}</button></li>
+            <li key={name}><button type="button" className={fits ? 'entry fits' : 'entry'} onClick={() => void open(`${list.dir === '/' ? '' : list.dir}/${name}`)}><span aria-hidden="true">📁</span><span>{name}</span>{fits && <small>{tool === 'project' ? 'project' : `${owner} is here`}</small>}</button></li>
           ))}
           {list.folders.length === 0 && <li className="role">No folders in here</li>}
         </ul>

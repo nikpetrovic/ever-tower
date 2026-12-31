@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import { roleTree } from './roleFolders.ts'
@@ -120,12 +120,14 @@ function isSafe(dir: string, uid: number): boolean {
 /** Why a folder can't be used for a tool, in words for the user, or null. */
 export function folderProblem(tool: FolderKind, dir: string, uid = process.getuid?.()): string | null {
   if (!isFolder(dir)) return `There is no folder ${dir}`
+  // An agent would read everything in there, and could change it once employed.
+  if (tool === 'project' && `${homedir()}${sep}`.startsWith(dir === sep ? sep : `${dir}${sep}`)) return 'Open the folder of one project.'
   const own = tool === 'pi' ? piAgentDir(dir) : dir
   const roles = tool === 'roles' ? roleTree(dir) : null
   if (roles?.problem) return roles.problem
   const isOpen = () => roles !== null && ![...roles.folders, ...roles.files].every((path) => isPrivate(path, uid!))
   if (uid !== undefined && isFolder(own) && (![dir, own].every((path) => isSafe(path, uid)) || isOpen())) return `EverTower can’t use ${dir}, because other accounts on this computer could change something in it, and agents would then run it as you.`
-  if (tool === 'roles' || tool === 'workflows') return null
+  if (tool === 'roles' || tool === 'workflows' || tool === 'project') return null
   return isUsedBy(tool, dir) ? null : `This doesn’t look like the folder of ${TOOL_NAMES[tool]}. It should contain ${SIGNS[tool].slice(0, 2).map((s) => `“${s}”`).join(' or ')}.`
 }
 
@@ -143,6 +145,7 @@ const PROTECTED = new Set(['Desktop', 'Documents', 'Downloads', 'Library', 'Movi
 function hasSessionsOf(tool: FolderKind, dir: string): boolean {
   if (tool === 'roles' || tool === 'workflows' || PROTECTED.has(dir)) return false
   try {
+    if (tool === 'project') return existsSync(join(dir, '.git'))
     if (tool === 'pi') return readdirSync(join(piAgentDir(dir), 'sessions')).some((name) => name.startsWith('--'))
     // Named after the path of a project. Other programs have a folder called "projects" too.
     if (tool === 'claude') return readdirSync(join(dir, 'projects')).some((name) => name.startsWith('-'))
@@ -169,7 +172,7 @@ export function listFolders(tool: FolderKind, asked: string): FolderList {
 }
 
 /** Puts a folder into the settings file, and leaves everything else there as it is. */
-export function saveFolder(file: string, tool: FolderKind, dir: string): void {
+export function saveFolder(file: string, tool: Exclude<FolderKind, 'project'>, dir: string): void {
   const before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Record<string, object> : {}
   const next = tool === 'roles' ? { ...before, rolesDir: dir } : tool === 'workflows' ? { ...before, workflowsDir: dir } : tool === 'claude' ? { ...before, claudeDir: dir } : { ...before, [tool]: { ...defaults()[tool], ...before[tool], dir } }
   // A half-written file would keep EverTower from starting.

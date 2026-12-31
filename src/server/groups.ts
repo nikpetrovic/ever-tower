@@ -10,6 +10,7 @@ import type { Item, Person, PersonState } from '../shared/types.ts'
 import { projectsOf } from './config.ts'
 import type { Config } from './config.ts'
 import type { Store } from './store.ts'
+import { folderOfProject } from './projectFolders.ts'
 
 const MOST_TEXT = 50_000
 const AGREEMENT = 'agreement.md'
@@ -28,11 +29,10 @@ export function connectionsText(store: Store, person: Person): string | undefine
   if (!isSameRole(person.role, 'worker') || person.candidate) return undefined
   const connected = connectedTo(store, person.repo)
   if (connected.length === 0) return undefined
-  const { repos } = store.config()
   const agreements = store.groups().filter((g) => g.projects.includes(person.repo) && store.agreementOf(g.id)).map((g) => join(groupDir(store.config(), g.id), AGREEMENT))
   return [
     `${person.repo} is connected with other projects, which I have chosen:`,
-    ...connected.map(({ name }) => `- ${name}, in the folder ${repos.find((r) => r.name === name)?.path ?? '(unknown)'}`),
+    ...connected.map(({ name }) => `- ${name}, in the folder ${folderOfProject(store, name) ?? '(unknown)'}`),
     'A question about a connected project: look it up there yourself, or let a short-lived helper that only reads do it, and name file and line. Never change anything there, and don’t interrupt its agents for it. If you may not read there, tell me.',
     'When something has to change there, write a request at the end of your answer to me, as a code block exactly like this. EverTower saves it as a draft for that project, and I decide about it. Never say that it is agreed.',
     '```task\nproject: the name of the connected project\ntitle: a short title\ngoal: |\n  What should change, and why.\nnot included: |\n  What isn’t part of it.\ndone when: |\n  How to tell that it is finished.\n```',
@@ -70,7 +70,7 @@ const readOrNull = (file: string): string | null => {
 
 export const groupStates = (store: Store): GroupState[] => store.groups().map((g) => ({
   ...g, agreement: store.agreementOf(g.id), folder: groupDir(store.config(), g.id),
-  paths: Object.fromEntries(g.projects.flatMap((p) => { const path = store.config().repos.find((r) => r.name === p)?.path; return path ? [[p, path]] : [] })),
+  paths: Object.fromEntries(g.projects.flatMap((p) => { const path = folderOfProject(store, p); return path ? [[p, path]] : [] })),
 }))
 /** Who keeps this group together now. */
 export const liaisonOf = (store: Store, id: string): Person | undefined => store.people().find((p) => p.repo === groupPlace(id) && isSameRole(p.role, SHARED_LIAISON) && !p.former)

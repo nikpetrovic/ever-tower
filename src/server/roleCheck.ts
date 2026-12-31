@@ -32,11 +32,16 @@ const PI_TOOLS: Readonly<Record<string, string[]>> = {
   Read: ['read'], Grep: ['grep'], Glob: ['find', 'ls'], LS: ['ls'], Bash: ['bash'], Edit: ['edit'], Write: ['write'], WebSearch: ['web_search'], WebFetch: ['fetch_content'],
 }
 
+/** As if a session had everything that pi can have. */
+export const ALL_PI_TOOLS = Object.values(PI_TOOLS).flat()
+/** All a candidate gets there. */
+const PI_READING_TOOLS = ['read', 'grep', 'find', 'ls']
+
 /** Any other role works without messages to other agents, but a liaison would only be a label. */
 const neededTools = ({ name, tools }: AgentFile): string[] => (tools ?? []).filter((t) => /(?:^|-)liaison$/i.test(name) || !TALK_TOOLS.includes(t))
 
 const list = new Intl.ListFormat('en-GB')
-const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
+export const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
 /** A folder's name can be in the name of its liaison. */
 const agentArgument = (name: string) => (/^[\w:-]+$/.test(name) ? name : quote(name))
 /** Whether two files compete. Upper and lower case don't tell them apart for sure. */
@@ -192,6 +197,13 @@ export function piRoleFor(role: string, session: SessionFacts, files: AgentFile[
   const tools = file.tools && [...new Set(file.tools.flatMap((t) => PI_TOOLS[t] ?? []))]
   const print = createHash('sha256').update(JSON.stringify([role, file.instructions, tools])).digest('hex')
   return { name: role, print, text: file.instructions, tools }
+}
+
+/** What someone has in pi until they are employed: their role, but only for reading. */
+export function piCandidateRole(name: string, role: PiRole | null): PiRole {
+  const tools = PI_READING_TOOLS.filter((t) => !role?.tools || role.tools.includes(t))
+  const text = [role?.text, 'You are a candidate for this role, and not employed yet. Until then you can only read files.'].filter(Boolean).join('\n\n')
+  return { name, text, tools, print: createHash('sha256').update(JSON.stringify(['candidate', name, text, tools])).digest('hex') }
 }
 
 /** Starts a new session. In pi, EverTower gives the role afterwards. */
