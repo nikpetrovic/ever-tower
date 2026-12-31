@@ -40,7 +40,7 @@ it('says for every tool where it looks and what is missing', () => {
   expect(row('Claude Code').textContent).toMatch(/isn’t installed.*Looks in \/h\/.claude/)
   expect(row('pi').textContent).toMatch(/pi is running, but.*npm run setup/)
   expect(row('GitHub Copilot').textContent).toContain('restart Copilot')
-  expect(screen.getByRole('button', { name: /Agents on this computer.*pi and GitHub Copilot: setup needed/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /^Settings pi and GitHub Copilot: setup needed/ })).toBeTruthy()
 })
 it('lets the user click through folders to another one', async () => {
   const lists: Record<string, object> = {

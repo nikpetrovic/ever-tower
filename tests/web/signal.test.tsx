@@ -15,8 +15,10 @@ const show = (o: Partial<TowerState> = {}, chats: Conversation[] = []) => {
   return render(<Tower state={{ ...state, conversations: [...state.conversations, ...chats] }} connected reload={async () => {}} />)
 }
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
+const openSignal = async (name: string) => { await click(/^Settings/); await click(name) }
 
 beforeEach(() => {
+  history.replaceState(null, '', '/')
   localStorage.clear()
   calls.length = 0
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -30,7 +32,7 @@ describe('connecting', () => {
   it('explains what leaves the computer before it starts', async () => {
     show({ signal: { status: 'off', undelivered: 0 } })
     expect(screen.queryByText('Your phone')).toBeNull()
-    await click('Connect Signal')
+    await openSignal('Connect Signal')
     const dialog = within(screen.getByRole('dialog', { name: 'Signal' }))
     expect(dialog.getByText(/Everything else stays on this computer/)).toBeTruthy()
     await userEvent.click(dialog.getByRole('button', { name: 'Connect Signal' }))
@@ -38,7 +40,9 @@ describe('connecting', () => {
   })
   it.each([['program', 'Not installed', /isn’t installed/], ['number', 'No number yet', /has no phone number/]] as const)('says when there is no %s, and offers no code', async (missing, note, text) => {
     show({ signal: { status: 'off', missing, undelivered: 0 } })
-    await click(`Connect Signal ${note}`)
+    await click(/^Settings/)
+    expect(screen.getByRole('region', { name: 'Signal' }).textContent).toContain(note)
+    await click('Connect Signal')
     const dialog = within(screen.getByRole('dialog', { name: 'Signal' }))
     expect(dialog.getByText(text)).toBeTruthy()
     expect(dialog.getByRole('link', { name: /installation guide/i }).getAttribute('href')).toBe('/guide/index.html#signal')
@@ -49,17 +53,20 @@ describe('connecting', () => {
   })
   it('looks again when the window opens, but not while connected', async () => {
     show({ signal: { status: 'off', undelivered: 0 } })
-    await click('Connect Signal')
+    await openSignal('Connect Signal')
     expect(calls).toEqual([{ method: 'POST', url: '/api/signal/check', body: undefined }])
     cleanup()
     calls.length = 0
     show()
-    await click('Signal: connected')
+    history.replaceState(null, '', '/')
+    cleanup()
+    show()
+    await openSignal('Manage Signal')
     expect(calls).toEqual([])
   })
   it('shows the number and the code', async () => {
     show({ signal: { status: 'pairing', account: '+1000', code: '123456', until: '2026-01-02T10:00:00.000Z', undelivered: 0 } })
-    await click(/^Signal: waiting/)
+    await openSignal('Manage Signal')
     expect(screen.getByLabelText('Code').textContent).toBe('123456')
     expect(screen.getByText('+1000')).toBeTruthy()
     await click('Cancel')
@@ -67,7 +74,7 @@ describe('connecting', () => {
   })
   it('lets the user choose a number, and says what went wrong', async () => {
     show({ signal: { status: 'off', accounts: ['+1', '+2'], problem: 'The code is no longer valid.', undelivered: 0 } })
-    await click('Connect Signal')
+    await openSignal('Connect Signal')
     expect(screen.getByText(/no longer valid/)).toBeTruthy()
     await click('+2')
     expect(calls.at(-1)!.body).toEqual({ account: '+2' })

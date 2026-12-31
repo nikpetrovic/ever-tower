@@ -2,7 +2,7 @@ import { currentStep } from '../shared/steps.ts'
 import type { Progress } from '../shared/steps.ts'
 import type { Task } from '../shared/tasks.ts'
 import { Bar, shownPercent } from './TaskProgress.tsx'
-import { useContext, useId, useState } from 'react'
+import { Fragment, useContext, useId, useState } from 'react'
 import { jobOf } from '../shared/profile.ts'
 import type { ReactNode } from 'react'
 import { isChat } from '../shared/chat.ts'
@@ -13,18 +13,18 @@ import type { Conversation, Person, Place, RunningAgent } from '../shared/types.
 import { needsSetup } from './Places.tsx'
 import { ChatButton } from './ChatButton.tsx'
 import { Logo } from './Logo.tsx'
-import { MailSwitch } from './MailSwitch.tsx'
+import { mailNote } from './MailSwitch.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { Lost, RoleOff } from './Obstacle.tsx'
 import { RoleChanged } from './RoleChange.tsx'
-import { MISSING_TEXT, SIGNAL_TEXT } from './signal.tsx'
+import { SIGNAL_TEXT } from './signal.tsx'
 import { SignalFace } from './SignalFace.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
-import { describing, DirectoryContext, Face, Reincarnated, useActivity, YourFace } from './people.tsx'
+import { describing, DirectoryContext, Face, Reincarnated, useActivity } from './people.tsx'
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; onMeet: () => void; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; mail?: MailState | undefined; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; onYou: () => void; places?: Place[] | undefined; onPlaces: () => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; mail?: MailState | undefined; onSignal: () => void; places?: Place[] | undefined; isOnSettings?: boolean; onSettings: () => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -83,13 +83,15 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, mail, suggests, onSuggests, onSignal, onYou, places, onPlaces }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, mail, onSignal, places, isOnSettings = false, onSettings }: Props) {
   const { states, signal } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
     <button key={c.id} type="button" className="entry" aria-current={c.id === current || undefined} onClick={() => onChoose(c.id)}>{c.name}<Badge count={unread[c.id]} /></button>
   )
   const waiting = (places ?? []).filter(needsSetup)
+  /** What needs the user in the settings. */
+  const notes = [waiting.length > 0 && `${waiting.map((p) => TOOL_NAMES[p.tool]).join(' and ')}: setup needed`, mail && mailNote(mail)].filter((n) => typeof n === 'string')
   const groups = conversations.filter((c) => c.members !== 'all' && !isChat(c))
   return (
     <aside className="sidebar">
@@ -157,14 +159,10 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
           ))}
         </Part>
       )}
-      <Part title="Settings">
-        <button type="button" className="entry" onClick={onYou}><YourFace size={26} /><span>Your photo</span></button>
+      <Part title="Setup">
         <button type="button" className="entry" onClick={onRoles}>Roles</button>
         <button type="button" className="entry" onClick={onWorkflows}>Workflows</button>
-        {places && <button type="button" className="entry" onClick={onPlaces}><span>Agents on this computer{waiting.length > 0 && <> <small>{waiting.map((p) => TOOL_NAMES[p.tool]).join(' and ')}: setup needed</small></>}</span></button>}
-        {mail && <MailSwitch mail={mail} />}
-        <button type="button" className="entry" aria-label="Suggested replies" aria-pressed={suggests} title="The question goes to the AI provider that its agent already uses" onClick={() => onSuggests(!suggests)}>Suggested replies: {suggests ? 'on' : 'off'}</button>
-        {signal && <button type="button" className="entry" onClick={onSignal}>{signal.status === 'off' ? <span>Connect Signal{signal.missing && <> <small>{MISSING_TEXT[signal.missing]}</small></>}</span> : `Signal: ${SIGNAL_TEXT[signal.status].toLowerCase()}`}</button>}
+        <button type="button" className="entry" aria-current={isOnSettings || undefined} onClick={onSettings}><span>Settings{notes.map((n) => <Fragment key={n}>{' '}<small>{n}</small></Fragment>)}</span></button>
       </Part>
       <Part title="Help"><a className="entry" href="/guide/index.html" target="_blank" title="Opens in a new tab">Installation guide</a></Part>
     </aside>

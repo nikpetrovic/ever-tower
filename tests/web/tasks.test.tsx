@@ -9,8 +9,8 @@ import type { TaskRequest } from '../../src/shared/requests.ts'
 import type { Item, Person, PersonState } from '../../src/shared/types.ts'
 import { DirectoryContext } from '../../src/web/people.tsx'
 import { TasksPage } from '../../src/web/TasksPage.tsx'
-import { parsePlace, placeHash } from '../../src/web/useTasksPlace.ts'
-import type { TasksPlace } from '../../src/web/useTasksPlace.ts'
+import { parsePlace, placeHash } from '../../src/web/usePage.ts'
+import type { TasksPlace } from '../../src/web/usePage.ts'
 import { item } from '../items.ts'
 
 const task = (id: string, o: Partial<Task> = {}): Task => ({ id, repo: 'ever-news', title: id, goal: 'G', notIncluded: '', doneWhen: '', status: 'draft', position: 1, at: '2026-12-30T10:00:00.000Z', author: null, workflow: null, startedAt: null, endedAt: null, report: null, ...o })

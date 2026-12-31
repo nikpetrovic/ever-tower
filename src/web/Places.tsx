@@ -3,7 +3,6 @@ import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Place } from '../shared/types.ts'
 import { chooseFolder } from './api.ts'
 import { FolderChoice } from './FolderChoice.tsx'
-import { Modal } from './Modal.tsx'
 
 const SETUP = 'npm run setup'
 const RELOAD: Readonly<Record<Place['tool'], string>> = { claude: '', pi: 'type /reload in every open pi session', copilot: 'restart Copilot and allow the extension “ever-tower”' }
@@ -62,14 +61,3 @@ function PlaceRow({ place }: { place: Place }) {
 
 /** Where EverTower looks for agents, for every tool. */
 export const PlaceList = ({ places }: { places: Place[] }) => <ul className="places" aria-label="Where EverTower looks">{places.map((p) => <PlaceRow key={p.tool} place={p} />)}</ul>
-
-export function PlacesDialog({ places, onClose }: { places: Place[]; onClose: () => void }) {
-  return (
-    <Modal label="Agents on this computer" className="dialog" onClose={onClose}>
-      <h1>Agents on this computer</h1>
-      <PlaceList places={places} />
-      <p className="hint">Copilot inside VS Code can’t be connected, only the program <code>copilot</code> in a terminal.</p>
-      <div className="actions"><button type="button" onClick={onClose}>Close</button></div>
-    </Modal>
-  )
-}
