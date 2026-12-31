@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { gather } from '../shared/broadcast.ts'
-import { isChat } from '../shared/chat.ts'
+import { directChat, isChat } from '../shared/chat.ts'
 import { attachReactions } from '../shared/reactions.ts'
 import { selectItems } from '../shared/select.ts'
 import type { Filters } from '../shared/select.ts'
@@ -26,7 +26,7 @@ import { DirectoryContext, PersonButton } from './people.tsx'
 import { Profile } from './Profile.tsx'
 import { ReadingContext, useReadMessages } from './reading.ts'
 import { RoleDialog } from './RoleDialog.tsx'
-import { send } from './api.ts'
+import { createConversation, send } from './api.ts'
 import { Sidebar } from './Sidebar.tsx'
 import { ToYouPanel } from './ToYouPanel.tsx'
 import { useNewAgents } from './useNewAgents.ts'
@@ -184,6 +184,22 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     if (!closed) setCurrentId(id)
     else if (id === conversation.id) setCurrentId(EVERYTHING)
   }
+  /** Whose text box gets the cursor once it is there. */
+  const [typesIn, setTypesIn] = useState<string | null>(null)
+  useEffect(() => {
+    if (typesIn === null || chat?.id !== typesIn) return
+    document.querySelector<HTMLElement>('.chat textarea')?.focus()
+    setTypesIn(null)
+  }, [typesIn, chat?.id])
+  const startChat = async (person: Person) => {
+    const before = directChat(state.conversations, person.id)
+    if (before?.closed) await setClosed(before, false)
+    else if (before) setCurrentId(before.id)
+    const id = before?.id ?? (await createConversation({ name: person.name, members: [person.id], updates: 'none' })).id
+    if (!before) await afterSave(id)
+    setProfileId(null)
+    setTypesIn(id)
+  }
   const [metId, setMetId] = useState<string | null>(null)
   // Their conversation can only be opened once it is known here.
   const metChat = metId === null ? undefined : chatWith(metId)
@@ -200,7 +216,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && (() => setShowsTasks(true))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou').length ?? 0} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
+        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && (() => setShowsTasks(true))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou').length ?? 0} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}
@@ -237,7 +253,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {showsRoles && <RoleDialog ai={state.imports?.ai ?? null} canMerge={state.imports !== undefined} places={state.places} rolesDir={state.rolesDir} roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} onClose={closeAgent} onAdded={reload} />}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
-        {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} workflows={state.workflows} onWorkflows={openWorkflows} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
+        {profile && <Profile key={profile.id} person={profile} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onChat={startChat} workflows={state.workflows} onWorkflows={openWorkflows} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
       </div>
     </ReadingContext></DirectoryContext>
   )

@@ -133,7 +133,7 @@ describe('on the page', () => {
   const people = [...testConfig.people, former, clara]
   it('someone lost is marked, and the profile says how to go on', async () => {
     show({ people: [...testConfig.people, marina], states: [gone] })
-    const entry = screen.getByRole('button', { name: /Marina R News.*Can’t come back/ })
+    const entry = screen.getByRole('button', { name: /^Marina R News.*Can’t come back/ })
     await userEvent.click(entry)
     const profile = within(screen.getByRole('complementary', { name: 'Profile of Marina R News' }))
     expect(profile.getByText(gone.lost!.reason)).toBeTruthy()
@@ -142,13 +142,13 @@ describe('on the page', () => {
   it('the new person is marked, and the old one is out of the menu but not out of the messages', async () => {
     show({ people, items: [item({ from: 'm', to: 'news-worker', text: 'Old news' })], conversations: [...towerState().conversations, { id: 'x', name: 'Weather', members: ['m', 'c'], updates: 'none' }] })
     const menu = within(screen.getByRole('region', { name: 'People' }))
-    expect(menu.getByRole('button', { name: /Clara R News.*Reincarnated/ })).toBeTruthy()
+    expect(menu.getByRole('button', { name: /^Clara R News.*Reincarnated/ })).toBeTruthy()
     expect(menu.queryByRole('button', { name: /Marina/ })).toBeNull()
     await userEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Open profile of Marina R News' }))
     const profile = within(screen.getByRole('complementary', { name: 'Profile of Marina R News' }))
     expect(profile.getByText(/Clara R News took over on 26 December 2026/)).toBeTruthy()
     for (const name of ['Edit profile', 'Remove from EverTower']) expect(profile.queryByRole('button', { name })).toBeNull()
-    await userEvent.click(menu.getByRole('button', { name: /Clara/ }))
+    await userEvent.click(menu.getByRole('button', { name: /^Clara/ }))
     expect(screen.getByText(/Took over from Marina R News on 26 December 2026/)).toBeTruthy()
     // Only the new one gets what is written in their conversation.
     await userEvent.click(screen.getByRole('button', { name: 'Weather' }))

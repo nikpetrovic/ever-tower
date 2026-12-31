@@ -10,6 +10,7 @@ import type { Console, Item, Obstacle, Person, PersonState, Role, WorkflowState 
 import { leads, whenText } from '../shared/workflows.ts'
 import { Refusal, send, sendPhoto } from './api.ts'
 import { AssignmentPart } from './Assignment.tsx'
+import { ChatButton } from './ChatButton.tsx'
 import { Consoles } from './Consoles.tsx'
 import { MessageText } from './MessageText.tsx'
 import { Command, ObstacleBox, RoleOff } from './Obstacle.tsx'
@@ -21,7 +22,7 @@ const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }
 
 interface Props {
   person: Person; roles: Role[]; state: PersonState; items: Item[]
-  onClose: () => void; onSaved: () => Promise<void>; onOnlyFrom: (personId: string) => void
+  onClose: () => void; onSaved: () => Promise<void>; onChat: (person: Person) => Promise<void>; onOnlyFrom: (personId: string) => void
   /** The user says that an open session isn't this person's. */
   onSomeoneElse: (console: Console) => void
   /** Missing when nobody can be started from here. */
@@ -92,7 +93,7 @@ const HelpersPart = ({ workflow, onOpen }: { workflow: WorkflowState | undefined
   )
 }
 
-export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyFrom, onSomeoneElse, onSuccessor, workflows = [], onWorkflows }: Props) {
+export function Profile({ person, roles, state, items, onClose, onSaved, onChat, onOnlyFrom, onSomeoneElse, onSuccessor, workflows = [], onWorkflows }: Props) {
   const [editing, setEditing] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -110,6 +111,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onOnlyF
         <Face person={person} size={96} />
         <h1>{person.name}</h1>
         <p className="role">{jobOf(person)} <Reincarnated person={person} />{state.roleProblem && <RoleOff />}</p>
+        {!person.former && <ChatButton person={person} onChat={onChat} />}
         {person.tookOver && <p className="role hint">Took over from {person.tookOver.name} on {formatDay(person.tookOver.at)}, and doesn’t know what {person.tookOver.name} did or said.</p>}
         {person.former && <p className="role hint">Couldn’t come back. {person.former.name} took over on {formatDay(person.former.at)}. Earlier messages stay here.</p>}
         {state.canMeetSuccessor && onSuccessor && <button type="button" className="button" onClick={onSuccessor}>Meet a successor</button>}

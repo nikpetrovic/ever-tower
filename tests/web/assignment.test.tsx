@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const profile = async (name: string) => {
-  await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: new RegExp(name) }))
+  await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: new RegExp(`^${name}`) }))
   return within(screen.getByRole('complementary', { name: `Profile of ${name}` }))
 }
 
