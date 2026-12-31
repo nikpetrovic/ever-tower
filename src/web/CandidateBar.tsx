@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { agreementState, ASK_FOR_AGREEMENT } from '../shared/agreement.ts'
+import { briefersOf } from '../shared/briefing.ts'
 import { writesEverywhere } from '../shared/roles.ts'
 import type { Assignment, Item, NewRole, Obstacle, Person } from '../shared/types.ts'
 import { employ, loadNewRoles, Refusal, send, sendMessage } from './api.ts'
@@ -13,6 +14,7 @@ import { RoleText } from './PersonWindow.tsx'
 import { toolsText } from './RoleChange.tsx'
 
 const obstacleOf = (e: unknown): Obstacle => (e instanceof Refusal && e.obstacle ? e.obstacle : { reason: e instanceof Error ? e.message : String(e), ways: [] })
+const names = (people: Person[]) => new Intl.ListFormat('en').format(people.map((p) => p.name))
 const EMPTY: Assignment = { topic: '', text: '' }
 
 interface DialogProps { person: Person; /** The candidate is writing the assignment. */ isWriting: boolean; onWriteMyself: () => void; /** Why there is nothing from the candidate. */ hint: string | null; value: Assignment; onChange: (value: Assignment) => void; onClose: () => void; onDone: () => Promise<void> }
@@ -23,7 +25,10 @@ function EmployDialog({ person, isWriting, onWriteMyself, hint, value, onChange,
   const [error, setError] = useState<Obstacle | null>(null)
   const [busy, setBusy] = useState(false)
   const [tries, setTries] = useState(0)
-  const state = useContext(DirectoryContext).states.find((s) => s.personId === person.id)
+  const { states, everyone } = useContext(DirectoryContext)
+  const briefers = briefersOf(person, everyone)
+  const [isBriefed, setIsBriefed] = useState(true)
+  const state = states.find((s) => s.personId === person.id)
   const session = state?.consoles?.[0]?.sessionId
   /** What is left to do in the terminal. It disappears by itself once that is done. */
   const toEmploy = state?.toEmploy
@@ -40,7 +45,7 @@ function EmployDialog({ person, isWriting, onWriteMyself, hint, value, onChange,
     setBusy(true)
     setError(null)
     try {
-      await employ(person.id, { id, assignment: value, ...(role?.file && { print: role.file.print }) })
+      await employ(person.id, { id, assignment: value, ...(isBriefed && briefers.length > 0 && { briefers: briefers.map((p) => p.id) }), ...(role?.file && { print: role.file.print }) })
       onClose()
       await onDone()
     } catch (e) {
@@ -69,6 +74,12 @@ function EmployDialog({ person, isWriting, onWriteMyself, hint, value, onChange,
         {/* While the assignment is being written, the session has to stay open. */ toEmploy && !isWriting && <ObstacleBox obstacle={toEmploy} />}
         {role?.file && <details><summary>Instructions of the role</summary><RoleText file={role.file} once /></details>}
         {role && person.tool !== 'pi' && !writesEverywhere(role.tools) && <p className="hint">The file of this role doesn’t allow messages to every other agent. For that, add SendMessage, ListAgents, send_message and mcp__ever-tower__send_message to its tools before you employ them.</p>}
+        {briefers.length > 0 && (
+          <div className="briefing">
+            <label className="check"><input type="checkbox" checked={isBriefed} onChange={(e) => setIsBriefed(e.target.checked)} /> {names(briefers)} will brief {person.name}</label>
+            <p className="hint">EverTower asks {briefers.length === 1 ? 'for that' : 'each of them'} in your name, and {person.name} then gives you one short summary. Whoever isn’t running, or can’t write to others yet, does it later. It costs one answer of each.</p>
+          </div>
+        )}
         <p className="role hint">{person.name} remembers this conversation, and starts to work at once. The assignment is an instruction, not a lock: what {person.name} can do is decided by the role.</p>
         {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
         <div className="actions">

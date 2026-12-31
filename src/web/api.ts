@@ -68,7 +68,7 @@ export const loadMeetingPlace = async (where: Partial<Where> & { coordinator?: '
 export const meetCandidate = async (candidate: Where & { id: string; /** Only in pi and Copilot: the session the user has opened. */ tool?: OtherTool; sessionId?: string; print?: string | undefined; role: string; name: string; photo: string; /** Someone who can't come back. */ succeeds?: string; isMan?: boolean; /** The projects of a coordinator. */ covers?: string[]; /** For a shared liaison. */ group?: string }): Promise<Person> =>
   (await check(await fetch('/api/candidates', json('POST', candidate)))).json() as Promise<Person>
 
-export async function employ(personId: string, body: { id: string; assignment: Assignment; /** Only in pi: the version of the role that was shown. */ print?: string | undefined }): Promise<void> {
+export async function employ(personId: string, body: { id: string; assignment: Assignment; /** Who briefs a new coordinator. */ briefers?: string[]; /** Only in pi: the version of the role that was shown. */ print?: string | undefined }): Promise<void> {
   await check(await fetch(`/api/candidates/${personId}/employ`, json('POST', body)))
 }
 

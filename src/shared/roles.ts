@@ -17,6 +17,8 @@ const COORDINATOR_ROLE: Role = { id: COORDINATOR, name: COORDINATOR, description
 export const SHARED_LIAISON = 'shared liaison'
 const SHARED_LIAISON_ROLE: Role = { id: 'shared-liaison', name: SHARED_LIAISON, description: 'Keeps connected projects in step while they change together: compares both sides, and proposes the agreement between them. Reads all of them, and never changes anything.' }
 /** They need projects to work for, so they only start on the page, where these are chosen. */
+/** Talks about work that others are doing, so it has to know how things stand. */
+export const needsBriefing = (role: string): boolean => isSameRole(role, COORDINATOR)
 export const needsProjects = (role: string): boolean => [COORDINATOR, SHARED_LIAISON].some((r) => isSameRole(r, role))
 
 const TESTER: Role = { id: 'tester', name: 'tester', description: 'Runs the tests and tries out what has just changed. Reports what doesn’t work, and changes nothing.' }

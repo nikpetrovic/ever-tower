@@ -103,6 +103,23 @@ describe('a candidate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Employ' }))
     expect(bodies('POST')).toEqual([['/api/candidates/c/employ', { id: expect.any(String), assignment: { topic: 'Weather API', text: 'Find one. Free.' } }]])
   })
+  it('is briefed by colleagues when it is a coordinator, unless the user doesn’t want that', async () => {
+    const henry: Person = { ...clara, role: 'coordinator', repo: 'coordination', covers: ['ever-news'] }
+    const usual = fetched.getMockImplementation()!
+    fetched.mockImplementation(async (url, r) => (url.startsWith('/api/candidates/roles') ? Response.json([{ name: 'coordinator', description: '', obstacle: null, tools: ['Read'] }]) : usual(url, r)))
+    const employIt = async (change?: () => Promise<void>) => {
+      show(withClara({ people: [...testConfig.people, henry], items: [said('Topic: News\nAssignment: Plan it.')] }))
+      await openChat()
+      await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
+      await change?.()
+      await userEvent.click(screen.getByRole('button', { name: 'Employ' }))
+      cleanup()
+    }
+    const choice = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Nora L News and Sam W News will brief Clara R News' })
+    await employIt()
+    await employIt(async () => { expect(choice().checked).toBe(true); await userEvent.click(choice()) })
+    expect(bodies('POST').map(([, b]) => (b as { briefers?: string[] }).briefers)).toEqual([['news-liaison', 'news-worker'], undefined])
+  })
   it('keeps a changed assignment while the user looks at something else', async () => {
     show(withClara({ items: [said('Topic: Weather API\nAssignment: Find one.')] }))
     await openChat()
