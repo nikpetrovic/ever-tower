@@ -892,13 +892,46 @@ test('writes a task, and gives it to a worker only after a click', async ({ page
   await shot('task-draft')
   await tasks.getByRole('button', { name: 'Put into the queue' }).click()
   const queue = tasks.getByRole('region', { name: 'In the queue' })
-  await expect(news.getByRole('list', { name: 'Who waits for whom' })).toContainText('Waiting:')
+  await expect(news.locator('.queue-hold')).toBeVisible()
   await shot('task-queue')
   await page.reload()
   await expect(queue).toContainText('Export all orders')
   if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await shot('task-narrow') }
   await tasks.getByRole('button', { name: 'Delete' }).click()
   await expect(tasks).toContainText('No tasks yet')
+})
+
+test('shows the questions that hold a queue, and goes on once they are put aside', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+  setAgents(nora(), robin(), { ...alex(), status: 'idle' })
+  const db = new DatabaseSync(join(root, 'data/tower.db'), { timeout: 2000 })
+  const add = (id: string, repo: string, title: string, after: string[]) => db.prepare("INSERT INTO tasks (id, repo, title, goal, not_included, done_when, status, position, at, request) VALUES (?, ?, ?, 'G', '', '', 'waiting', 1, '2026-12-31T10:00:00.000Z', ?)")
+    .run(id, repo, title, JSON.stringify({ id: 'h:0', name: 'Weather test', after, missing: [], showFirst: false, decision: null }))
+  const ask = (text: string) => append('ever-admin', 'aw', fx.closing(text, { sessionId: 'aw', cwd: repo('ever-admin'), at: new Date().toISOString(), id: randomUUID() }))
+  ask('The rain is shown in mm now. Do you want it as a chance instead?')
+  ask('The colours are ready. Should the button be blue or green?')
+  await page.goto(`http://localhost:${port}`)
+  add('h:0', 'ever-admin', 'Check the weather server', [])
+  add('h:1', 'ever-news', 'Test the weather in the app', ['h:0'])
+  await page.getByRole('button', { name: 'Tasks' }).click()
+  const admin = page.getByRole('region', { name: 'ever-admin' })
+  const news = page.getByRole('region', { name: 'ever-news' })
+  ask('One more thing. Should the text be big or small?')
+  await expect(news).toContainText('“Check the weather server” waits for your answer to Alex W Admin.', LIVE)
+  await shot('hold-closed')
+  await news.getByRole('button', { name: 'Go to it' }).click()
+  const held = admin.getByRole('region', { name: 'What holds the queue' })
+  await expect(held).toContainText('Should the text be big or small?')
+  await shot('hold-open')
+  const questions = held.getByRole('button', { name: 'Not needed' })
+  for (let left = await questions.count(); left > 0; left--) {
+    await expect(admin.getByRole('region', { name: 'In progress' })).not.toContainText('Check the weather server')
+    await questions.first().click()
+    await expect(questions).toHaveCount(left - 1)
+  }
+  await expect(admin.getByRole('region', { name: 'In progress' })).toContainText('Check the weather server', LIVE)
+  db.exec("DELETE FROM tasks WHERE id LIKE 'h:%'")
+  db.close()
 })
 
 test('shows one request for two projects, and starts it with one click', async ({ page }) => {

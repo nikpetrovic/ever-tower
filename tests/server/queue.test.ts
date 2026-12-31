@@ -73,7 +73,7 @@ it.each([
   const q = queue()
   q.look()
   expect([status(), send.mock.calls.length]).toEqual([{ first: 'waiting' }, 0])
-  expect(q.holdUp('ever-news')).toMatch(reason)
+  expect(q.holdUp('ever-news')?.text).toMatch(reason)
 })
 it('is done only when the worker says so, and then gives the next', () => {
   store.addTask(task('first'))
@@ -125,4 +125,28 @@ it('knows how far a task is from what its worker ticks, and nothing of anyone el
   wrote('sam', 25, ' ')
   expect(store.tasks()[0]).toMatchObject({ status: 'done', report: 'All good.' })
   expect(q.state().progress!.a!.at).toBe(at(13))
+})
+
+it('names the questions that hold a queue, oldest first, and goes on once they are gone', () => {
+  items = [said(SAM, 3, 'And this?', { forYou: 'open' }), said(SAM, 1, 'Shall I?', { forYou: 'open' }), said('news-liaison', 2, 'And mine?', { forYou: 'open' })]
+  store.addTask(task('first'))
+  const q = queue()
+  q.look()
+  expect(q.state().holdUps['ever-news']).toMatchObject({ kind: 'asking', personId: SAM, questions: [`${SAM}-1`, `${SAM}-3`] })
+  items = items.map((i) => (i.from.type === 'person' && i.from.personId === SAM ? { ...i, forYou: null } : i))
+  q.look()
+  expect(status()).toEqual({ first: 'working' })
+})
+it.each([
+  ['closed', () => sam('offline', [])],
+  ['sessions', () => sam('idle', ['a', 'b'])],
+  ['busy', () => sam('working')],
+])('says that a queue waits because of: %s', (kind, prepare) => {
+  prepare()
+  store.addTask(task('first'))
+  expect(queue().state().holdUps['ever-news']).toMatchObject({ kind, personId: SAM })
+})
+it('says when a project has no worker', () => {
+  store.addTask(task('first', { repo: 'nowhere' }))
+  expect(queue().state().holdUps['nowhere']).toEqual({ kind: 'none', text: 'nowhere has no worker yet.' })
 })

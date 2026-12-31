@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildServer } from '../../src/server/http.ts'
 import { createQueue, tasksFor } from '../../src/server/queue.ts'
 import { openStore } from '../../src/server/store.ts'
@@ -43,7 +43,7 @@ it('starts nothing before the one click, and then only what needs nothing else',
   expect([status(), send.mock.calls.length]).toEqual([{ 'Find an API': 'draft', 'Show it': 'draft', 'Store it': 'draft' }, 0])
   expect((await start()).statusCode).toBe(204)
   expect(status()).toEqual({ 'Find an API': 'working', 'Show it': 'waiting', 'Store it': 'waiting' })
-  expect(queue.state().holdUps['ever-news']).toBe('“Show it” waits for “Store it” in ever-admin.')
+  expect(queue.state().holdUps['ever-news']).toMatchObject({ kind: 'before', text: '“Show it” waits for “Store it” in ever-admin.' })
 })
 it('waits for the decision, hands it over with the result, and goes on in the other project', async () => {
   write(SPORTS)
@@ -51,7 +51,7 @@ it('waits for the decision, hands it over with the result, and goes on in the ot
   expect(send.mock.calls[0]![0].text).toContain('don’t end with a question')
   finish('admin-worker', 'Two are good.\nTake A.')
   expect(status()).toMatchObject({ 'Find an API': 'done', 'Store it': 'waiting' })
-  expect(queue.state().holdUps['ever-admin']).toMatch(/your decision about “Find an API”/)
+  expect(queue.state().holdUps['ever-admin']).toMatchObject({ kind: 'decision', text: expect.stringContaining('your decision about “Find an API”') })
   expect((await decide('Take B.')).statusCode).toBe(204)
   expect(status()).toMatchObject({ 'Store it': 'working', 'Show it': 'waiting' })
   const text = send.mock.calls[1]![0].text
@@ -115,4 +115,36 @@ it('tells the coordinator how far the request is', async () => {
   finish('admin-worker', 'Take A.')
   const text = tasksFor(store, { ...store.people().find((p) => p.id === 'cora')!, covers: ['ever-admin', 'ever-news'] })
   expect(text).toContain('“Find an API”, part of the request “Sports”, done (The tasks after it wait for the user’s decision)')
+})
+
+describe('what a chain of tasks comes down to', () => {
+  const add = (id: string, repo: string, after: string[], o: Partial<Task> = {}) => store.addTask({ id, repo, title: id, goal: 'G', notIncluded: '', doneWhen: '', status: 'waiting', position: 1, at: at(0), author: null, workflow: null, startedAt: null, endedAt: null, report: null, request: { id: 'r', name: 'R', after, missing: [], showFirst: false, decision: null }, ...o })
+  const cause = () => queue.state().holdUps['ever-news']?.cause
+  const question = { id: 'q', kind: 'closing', via: 'closing', at: at(0), dateOnly: false, from: { type: 'person', personId: 'admin-worker' }, to: { type: 'you' }, text: 'Shall I?', summary: null, delivery: null, edited: false, forYou: 'open', outgoing: null } as Item
+
+  it('is a question in the other project, also over several tasks', () => {
+    items = [question]
+    add('a', 'ever-admin', [])
+    add('b', 'ever-admin', ['a'])
+    add('c', 'ever-news', ['b'])
+    expect(cause()).toMatchObject({ repo: 'ever-admin', text: expect.stringMatching(/^“a” waits for your answer to /) })
+  })
+  it('is a task that needs the user, or a draft', () => {
+    add('a', 'ever-admin', [], { status: 'needsYou', startedAt: at(0) })
+    add('b', 'ever-news', ['a'])
+    expect(cause()).toEqual({ repo: 'ever-admin', task: 'a', text: '“a” needs you.' })
+    store.updateTask({ ...store.tasks().find((t) => t.id === 'a')!, status: 'draft' }, 'needsYou')
+    expect(cause()).toMatchObject({ task: 'a', text: expect.stringContaining('still a draft') })
+  })
+  it('is nothing while the other worker only works', () => {
+    add('a', 'ever-admin', [], { status: 'working', startedAt: at(0) })
+    add('b', 'ever-news', ['a'])
+    expect(cause()).toBeUndefined()
+  })
+  it('is nothing in a circle', () => {
+    add('a', 'ever-admin', ['b'])
+    add('b', 'ever-news', ['a'])
+    expect(queue.state().holdUps['ever-news']?.kind).toBe('before')
+    expect(cause()).toBeUndefined()
+  })
 })

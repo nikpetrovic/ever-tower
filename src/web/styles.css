@@ -876,6 +876,13 @@ button.sign:hover { border-color: currentColor; }
 .sign.in { background: #fbecf3; color: #8f2852; }
 .sign.after { background: var(--panel); color: var(--soft); }
 .sign-arrow { flex: none; }
+.queue-hold { display: grid; justify-items: start; gap: 8px; margin: 0; padding: 0 20px 14px 46px; font-size: 14.5px; }
+p.queue-hold { display: block; }
+.queue-hold p { margin: 0; }
+.queue-hold.questions { justify-items: stretch; margin: 0 20px 14px; padding: 14px 16px; border: 1px solid #e07b00; border-radius: 10px; background: #fffaf2; }
+.queue-hold.questions h3 { margin: 0; }
+.queue-hold.questions ul { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.queue-hold.questions li { min-width: 0; padding-top: 12px; border-top: 1px solid var(--strong-line); }
 .lane-parts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 20px 14px 46px; }
 .lane-parts button { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 5px; border: 1px solid var(--ink); border-radius: 15px; font-size: 14px; }
 .lane-parts i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 13px; font-style: normal; font-weight: 600; }

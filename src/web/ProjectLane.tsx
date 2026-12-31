@@ -1,6 +1,7 @@
 import { useContext, useState } from 'react'
 import type { ReactNode } from 'react'
 import { STATUS_TEXT as ACTIVITY_TEXT } from '../shared/profile.ts'
+import type { HoldUp } from '../shared/holdUps.ts'
 import { needsDecision } from '../shared/requests.ts'
 import { currentStep, doneOf } from '../shared/steps.ts'
 import type { Progress } from '../shared/steps.ts'
@@ -11,7 +12,9 @@ import { agoText, forUser, heldBack, isInside, sinceWhen, talksWithOutside, with
 import type { Talk } from '../shared/waiting.ts'
 import { leads } from '../shared/workflows.ts'
 import { activityOf, DirectoryContext, Face, PersonButton } from './people.tsx'
+import { QueueHold } from './QueueHold.tsx'
 import { Bar, shownPercent } from './TaskProgress.tsx'
+import type { TasksPlace } from './usePage.ts'
 
 const COLUMNS: { title: string; status: TaskStatus[]; about: string }[] = [
   { title: 'Drafts', status: ['draft'], about: 'Wait for you to start them' },
@@ -35,9 +38,9 @@ function useNames() {
   }
 }
 
-interface Actions { onOpen: (task?: string) => void; onClose: () => void; /** Goes to a message in the list. */ onShow: (itemId: string) => void }
+interface Actions { onOpen: (task?: string) => void; onClose: () => void; /** Goes to a message in the list. */ onShow: (itemId: string) => void; onPlace: (place: TasksPlace) => void; onMeet: () => void }
 interface Props extends Actions {
-  project: string; isOpen: boolean; own: Task[]; all: Task[]; progress: Record<string, Progress>; holdUp: string | undefined; people: Person[]; workflows: WorkflowState[]; items: Item[]; now: number
+  project: string; isOpen: boolean; own: Task[]; all: Task[]; progress: Record<string, Progress>; holdUp: HoldUp | undefined; people: Person[]; workflows: WorkflowState[]; items: Item[]; now: number
   /** The chosen task. */ taskId: string | undefined
   /** The tasks of the chosen request, in their order. */ request: Task[] | null
   onNew: (() => void) | null
@@ -45,13 +48,12 @@ interface Props extends Actions {
 }
 
 /** Who waits for whom. They say what has happened, because nobody can see whether an answer is expected. */
-function Signs({ own, all, holdUp, talks, now, onOpen, onShow }: Pick<Props, 'own' | 'all' | 'holdUp' | 'now' | 'onOpen' | 'onShow'> & { talks: Talk[] }) {
+function Signs({ own, all, talks, now, onOpen, onShow }: Pick<Props, 'own' | 'all' | 'now' | 'onOpen' | 'onShow'> & { talks: Talk[] }) {
   const nameOf = useNames()
   const held = heldBack(own, all)
   const yours = forUser(own, all)
   const unanswered = withoutAnswer(talks)
-  const isWaiting = own.some((t) => t.status === 'waiting')
-  if (yours.length === 0 && unanswered.length === 0 && !held && !(isWaiting && holdUp)) return null
+  if (yours.length === 0 && unanswered.length === 0 && !held) return null
   return (
     <ul className="signs" aria-label="Who waits for whom">
       {yours.map((t) => <li key={t.id}><button type="button" className="sign you" onClick={() => onOpen(t.id)}>{t.status === 'needsYou' ? 'Needs you' : 'Your decision'}: {t.title}</button></li>)}
@@ -60,7 +62,7 @@ function Signs({ own, all, holdUp, talks, now, onOpen, onShow }: Pick<Props, 'ow
           <Arrow direction={direction} />{direction === 'out' ? `Asked ${nameOf(outside)}, ${agoText(item.at, now)}` : `${nameOf(outside)} wrote ${agoText(item.at, now)}, no answer yet`}
         </button></li>
       ))}
-      {held ? <li><button type="button" className="sign after" onClick={() => onOpen(held.task.id)}>{held.why}</button></li> : isWaiting && holdUp && <li><span className="sign after">Waiting: {holdUp}</span></li>}
+      {held && <li><button type="button" className="sign after" onClick={() => onOpen(held.task.id)}>{held.why}</button></li>}
     </ul>
   )
 }
@@ -139,7 +141,7 @@ function Outside({ talks, onShow }: { talks: Talk[]; onShow: Actions['onShow'] }
 }
 
 /** One project: closed it says what happens now, open it shows everything. */
-export function ProjectLane({ project, isOpen, own, all, progress, holdUp, people, workflows, items, now, taskId, request, onNew, onOpen, onClose, onShow, children }: Props) {
+export function ProjectLane({ project, isOpen, own, all, progress, holdUp, people, workflows, items, now, taskId, request, onNew, onOpen, onClose, onShow, onPlace, onMeet, children }: Props) {
   const [showsAllDone, setShowsAllDone] = useState(false)
   const worker = people.find((p) => leads(p.role) && p.repo === project && !p.former && !p.candidate)
   const talks = talksWithOutside(project, people, items, sinceWhen(own, now))
@@ -159,7 +161,8 @@ export function ProjectLane({ project, isOpen, own, all, progress, holdUp, peopl
         {isOpen && onNew && <button type="button" className="button" onClick={onNew}>New task</button>}
       </header>
       {places.length > 0 && <p className="lane-parts">{places.map(({ task, place }) => <button key={task.id} type="button" onClick={() => onOpen(task.id)}><i>{place}</i>{task.title}</button>)}</p>}
-      <Signs {...{ own, all, holdUp, talks, now, onOpen, onShow }} />
+      <Signs {...{ own, all, talks, now, onOpen, onShow }} />
+      {holdUp && <QueueHold {...{ holdUp, items, people, isOpen, onPlace, onMeet }} onOpen={() => onOpen()} />}
       {isOpen && (
         <div className="lane-body">
           {!onNew && <p className="hint">EverTower knows no project with this name. Choose a task, click Edit, and pick the right one.</p>}
