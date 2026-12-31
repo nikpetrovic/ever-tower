@@ -4,7 +4,7 @@ import { LabelTag } from './Labels.tsx'
 import { DirectoryContext, listNames } from './people.tsx'
 
 const LATE_MS = 60_000
-const WORDS: Record<Outgoing['state'], string> = { sending: 'Sending…', sent: 'Sent, not read yet', read: 'Read', failed: 'Not sent.', unknown: 'Maybe not sent.' }
+const WORDS: Record<Outgoing['state'], string> = { waiting: 'Waiting until the agent can be reached.', sending: 'Sending…', sent: 'Sent, not read yet', read: 'Read', failed: 'Not sent.', unknown: 'Maybe not sent.' }
 const LATE = 'Not read yet. The agent may be busy, or waiting for your OK in its terminal.'
 
 /** Turns true once the time has passed. */
@@ -30,8 +30,9 @@ function CopiesState({ copies }: { copies: Item[] }) {
   return (
     <span>
       {copies[0]!.outgoing!.urgent && <><LabelTag label="urgent" />{' '}</>}
-      <span className="tag">{inState('sending').length > 0 ? 'Sending…' : `Read by ${read.length} of ${copies.length}${missing.length > 0 ? '.' : ''}`}</span>
+      <span className="tag">{inState('sending').length > 0 ? 'Sending…' : `Read by ${read.length} of ${copies.length}${missing.length + inState('waiting').length > 0 ? '.' : ''}`}</span>
       {missing.length > 0 && <>{' '}<span className="tag">No reply yet: {missing.map(nameOf).join(', ')}</span></>}
+      {inState('waiting').length > 0 && <>{' '}<span className="tag">{listNames(everyone.filter((p) => inState('waiting').some((c) => c.to?.type === 'person' && c.to.personId === p.id)))} can’t be reached and {inState('waiting').length > 1 ? 'get' : 'gets'} this later.</span></>}
       {inState('failed', 'unknown').map((c) => <span key={c.id}>{' '}<span className="tag failed">{c.outgoing!.state === 'failed' ? 'Not sent' : 'Maybe not sent'} to {nameOf(c)}. {c.outgoing!.reason}</span></span>)}
     </span>
   )

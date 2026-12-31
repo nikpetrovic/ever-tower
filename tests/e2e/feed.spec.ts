@@ -1137,6 +1137,49 @@ test('shows an agent that works in pi, and passes an answer on to it', async ({ 
   }
 })
 
+test('brings an agent up to date who couldn’t be reached, once and by itself', async ({ page }) => {
+  await stopTower()
+  setAgents(nora())
+  const dir = join(root, '.pi/agent/sessions', piFolderName(root))
+  const file = join(dir, '2026-01-02T10-00-00-000Z_p1.jsonl')
+  mkdirSync(dir, { recursive: true })
+  appendFileSync(file, `${header('p1', { cwd: root })}\n${answer('The logo is ready.')}\n`)
+  writeFileSync(join(root, 'config.json'), JSON.stringify({
+    ...piConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: piConfig.repos.map((r) => ({ ...r, path: repo(r.name) })),
+    pi: { dir: join(root, '.pi'), linkDir: join(root, 'link'), people: [{ path: root, person: 'max' }] },
+  }))
+  await startTower()
+  await page.goto(`http://localhost:${port}`)
+  const sessionsOf = async (id: string) => (await (await page.request.get(`http://localhost:${port}/api/state`)).json()).states.find((s: { personId: string }) => s.personId === id)?.sessions.length ?? 0
+  await expect.poll(async () => [await sessionsOf('max'), await sessionsOf('news-liaison')], { timeout: 8000 }).toEqual([0, 1])
+  await page.getByRole('button', { name: '+ New conversation' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Nora L News/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /Max W Eversoft/ }).click()
+  await page.getByLabel('Name').fill('Release')
+  await page.getByRole('button', { name: 'Create conversation' }).click()
+  const chat = page.locator('.chat')
+  await expect(chat).toContainText('Max W Eversoft is not running and gets this later.')
+  await chat.getByRole('combobox', { name: 'Message' }).fill('We ship on Monday.')
+  await page.keyboard.press('Enter')
+  await expect(chat.locator('.note.mine')).toContainText('Max W Eversoft can’t be reached and gets this later.', { timeout: 6000 })
+  append('ever-news', 'nl', fx.closing('The widgets are ready.', { sessionId: 'nl', cwd: repo('ever-news'), at: new Date(Date.now() + 1000).toISOString() }))
+  await expect(chat).toContainText('The widgets are ready.', LIVE)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/catchup.png` })
+
+  const pi = spawn(process.execPath, ['tests/e2e/fakePi.ts', file, root, 'p1'], { env: { ...process.env, EVER_TOWER_PI_DIR: join(root, 'link') }, stdio: 'inherit' })
+  try {
+    await expect(chat.locator('.note.mine')).toContainText('Read by 2 of 2', { timeout: 10_000 })
+    await expect(chat).toContainText('Merged. Anything else?', { timeout: 8000 })
+    const brought = readFileSync(file, 'utf8').split('\n').filter((l) => l.includes('CATCHING UP'))
+    expect(brought).toHaveLength(1)
+    expect(brought[0]).toContain('We ship on Monday.')
+    expect(brought[0]).toContain('> The widgets are ready.')
+    await expect(page.locator('.chat .note.mine')).toHaveCount(1)
+  } finally {
+    pi.kill()
+  }
+})
+
 test('introduces agents to themselves, and shows their reactions at the message', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   const panel = page.getByRole('complementary', { name: 'To you' })

@@ -144,7 +144,8 @@ export type Party =
 
 /** How a message from the user is doing. "read" means it is in the receiver's transcript. */
 export interface Outgoing {
-  state: 'sending' | 'sent' | 'read' | 'failed' | 'unknown'
+  /** "waiting" until someone can be reached who couldn't be when it was written. */
+  state: 'waiting' | 'sending' | 'sent' | 'read' | 'failed' | 'unknown'
   /** Why it failed, or what the user should know about it. */
   reason: string | null
   urgent: boolean

@@ -93,12 +93,27 @@ describe('a conversation you created', () => {
     await userEvent.keyboard('Alex W Admin hi')
     expect(main().getByText('Alex W Admin isn’t in this conversation and won’t get this.')).toBeTruthy()
   })
-  it('still reaches the others when a member can’t be woken', async () => {
+  it('reaches the others when a member can’t be woken, who gets it later', async () => {
     render(tower([], states.map((s) => (s.personId === 'news-liaison' ? { ...s, asleep: undefined } : s))))
     await open()
-    expect(main().getByText('Nora L News is not running and won’t get this.')).toBeTruthy()
+    expect(main().getByText('Nora L News is not running and gets this later.')).toBeTruthy()
     await userEvent.type(main().getByRole('combobox', { name: 'Message' }), 'Hello{Enter}')
     expect(sent().to.map((t: { personId: string }) => t.personId)).toEqual(['news-worker'])
+    expect(sent().waits).toEqual(['news-liaison'])
+  })
+  it('keeps a message for someone whose role isn’t active', async () => {
+    render(tower([], states.map((s) => (s.personId === 'news-liaison' ? { ...s, roleProblem: { reason: 'Not started with it.', ways: [] } } : s))))
+    await open()
+    expect(main().getByText('Role not active, so Nora L News gets this later.')).toBeTruthy()
+    await userEvent.type(main().getByRole('combobox', { name: 'Message' }), 'Hello{Enter}')
+    expect(sent().waits).toEqual(['news-liaison'])
+  })
+  it('says who gets a message later', async () => {
+    const [nora, sam] = mine('How far are you?', 0)
+    show({ ...nora!, outgoing: { ...nora!.outgoing!, state: 'waiting' } }, sam!)
+    await open()
+    expect(main().getByText('Read by 1 of 2.')).toBeTruthy()
+    expect(main().getByText('Nora L News can’t be reached and gets this later.')).toBeTruthy()
   })
   it('writes again only to those who did not get it', async () => {
     const [nora, sam] = mine('Hi', 0)

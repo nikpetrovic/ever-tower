@@ -165,12 +165,13 @@ describe('someone whose role isn’t active', () => {
     await click('Send')
     expect((posted()[0]![1] as { to: { personId: string }[] }).to.map((t) => t.personId)).toEqual(['news-worker'])
   })
-  it('gets no message in a chat', async () => {
+  it('gets a message in a chat only later', async () => {
     show({ ...now, conversations: [...towerState().conversations, { id: 'c1', name: 'Two', members: ['m', 'news-worker'], updates: 'none' }] })
     await click(/^Two/)
-    expect(screen.getByText('Role not active, so nothing is sent to Marina R News.')).toBeTruthy()
+    expect(screen.getByText('Role not active, so Marina R News gets this later.')).toBeTruthy()
     await userEvent.type(screen.getByRole('combobox', { name: 'Message' }), 'Hi{Enter}')
     expect((posted()[0]![1] as { to: { personId: string }[] }).to.map((t) => t.personId)).toEqual(['news-worker'])
+    expect((posted()[0]![1] as { waits: string[] }).waits).toEqual(['m'])
   })
 })
 

@@ -1,0 +1,170 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createCatchUp } from '../../src/server/catchUp.ts'
+import type { SendOutcome } from '../../src/server/courier.ts'
+import { createJoiner } from '../../src/server/join.ts'
+import { createOutbox } from '../../src/server/outbox.ts'
+import type { NewMessage } from '../../src/server/outbox.ts'
+import { openStore } from '../../src/server/store.ts'
+import type { OutgoingRow, Store } from '../../src/server/store.ts'
+import { parseLine } from '../../src/server/transcript.ts'
+import { catchUpText } from '../../src/shared/catchUp.ts'
+import type { PersonState } from '../../src/shared/types.ts'
+import { testConfig } from '../config.ts'
+import * as fx from '../fixtures.ts'
+
+const NORA = 'news-liaison', SAM = 'news-worker', ALEX = 'admin-worker'
+const chat = { id: 'chat1', name: 'Three of us', members: [NORA, SAM, ALEX], updates: 'none' as const }
+const open = (personId: string, name: string): PersonState => ({ personId, status: 'idle', sessions: [name] })
+const closed = (personId: string): PersonState => ({ personId, status: 'offline', sessions: [] })
+const noRole = { reason: 'Not started with it.', ways: [] }
+let store: Store, joiner: ReturnType<typeof createJoiner>, states: PersonState[], now: number
+let outcome: SendOutcome | Error
+const courier = vi.fn(async (_to: string, _text: string): Promise<SendOutcome> => { if (outcome instanceof Error) throw outcome; return outcome })
+const items = () => { joiner.outgoingChanged(); joiner.flush(); return joiner.items() }
+const make = () => {
+  const outbox = createOutbox({ store, courier, states: () => states, onChange: () => {} })
+  return { outbox, catchUp: createCatchUp({ store, items, states: () => states, outbox, now: () => now }) }
+}
+let { outbox, catchUp } = {} as ReturnType<typeof make>
+const write = (id: string, text: string, waits: string[], more: Partial<NewMessage> = {}) =>
+  outbox.send({ id, to: [{ personId: NORA, session: 'ever-news-liaison' }, { personId: ALEX, session: 'Admin' }], text, urgent: false, answers: null, chat: 'chat1', waits, ...more })
+const row = (id: string): OutgoingRow | undefined => store.facts().outgoing.find((o) => o.id === id)
+const toSam = () => courier.mock.calls.filter(([to]) => to === 'Build widgets').map(([, text]) => text)
+const look = async () => { catchUp.look(); await new Promise((done) => setTimeout(done, 5)) }
+const samIsBack = () => { states = [...states.filter((s) => s.personId !== SAM), open(SAM, 'Build widgets')] }
+
+beforeEach(() => {
+  store = openStore(':memory:', testConfig)
+  store.saveConversation(chat)
+  joiner = createJoiner(store)
+  states = [open(NORA, 'ever-news-liaison'), closed(SAM), open(ALEX, 'Admin')]
+  now = Date.now()
+  outcome = { ok: true, msgId: null, exact: true }
+  courier.mockClear();
+  ({ outbox, catchUp } = make())
+})
+
+describe('someone who couldn’t be reached', () => {
+  it('gets everything once, in order and with the answers of the others, when they are back', async () => {
+    await write('a', 'Let us plan the release.', [SAM])
+    expect(row(`a:${SAM}`)).toMatchObject({ state: 'waiting', text: 'Let us plan the release.' })
+    expect(courier.mock.calls[0]![1]).toMatch(/TO YOU AND .*SAM W NEWS/)
+    parseLine(fx.received(courier.mock.calls[1]![1], { sessionId: 'aw', cwd: '/x/ever-admin', at: new Date().toISOString(), msgId: `a:${ALEX}`, name: 'EverTower' })).events.forEach((e) => joiner.apply(e))
+    parseLine(fx.closing('The API is ready.\nI approve the merge.', { sessionId: 'aw', cwd: '/x/ever-admin', at: new Date(Date.now() + 5).toISOString() })).events.forEach((e) => joiner.apply(e))
+    await new Promise((done) => setTimeout(done, 10))
+    await write('b', 'Then we ship on Monday.', [SAM])
+    await look()
+    expect(toSam()).toEqual([])
+
+    samIsBack()
+    await Promise.all([look(), look()])
+    await look()
+    expect(toSam()).toHaveLength(1)
+    const [text] = toSam()
+    const places = ['CATCHING UP', 'Let us plan the release.', 'Alex W Admin answered me. This is not from me:\n> The API is ready.\n> I approve the merge.', 'Then we ship on Monday.', '(End of what you missed)'].map((t) => text!.indexOf(t))
+    expect(places).not.toContain(-1)
+    expect(places).toEqual(places.toSorted((a, b) => a - b))
+    expect(row(`a:${SAM}`)).toMatchObject({ state: 'sent', session: 'Build widgets' })
+  })
+  it('shows the original messages as read once the one that brought them is, and not that one', async () => {
+    await write('a', 'Plan it.', [SAM])
+    samIsBack()
+    outcome = { ok: true, msgId: 'm9', exact: true }
+    await look()
+    const mine = () => items().filter((i) => i.outgoing && i.to?.type === 'person' && i.to.personId === SAM).map((i) => [i.text, i.outgoing!.state])
+    expect(mine()).toEqual([['Plan it.', 'sent']])
+    parseLine(fx.received(toSam()[0]!, { sessionId: 'nw', cwd: '/x/ever-news', at: new Date().toISOString(), msgId: 'm9', name: 'EverTower' })).events.forEach((e) => joiner.apply(e))
+    parseLine(fx.closing('I am up to date.', { sessionId: 'nw', cwd: '/x/ever-news', at: new Date(Date.now() + 5).toISOString() })).events.forEach((e) => joiner.apply(e))
+    expect(mine()).toEqual([['Plan it.', 'read']])
+    expect(items().find((i) => i.text === 'I am up to date.')?.chat).toBe('chat1')
+  })
+  it.each([
+    ['has a role that isn’t active', () => { samIsBack(); states = states.map((s) => (s.personId === SAM ? { ...s, roleProblem: noRole } : s)) }],
+    ['would have to be woken', () => { states = states.map((s) => (s.personId === SAM ? { ...s, asleep: { sessionId: 's1', name: 'Build widgets', lastUsed: '' } } : s)) }],
+    ['has left the conversation', () => { samIsBack(); store.saveConversation({ ...chat, members: [NORA, ALEX] }) }],
+  ])('gets nothing yet when he %s', async (_why, change) => {
+    await write('a', 'Plan it.', [SAM])
+    change()
+    await look()
+    expect(toSam()).toEqual([])
+    expect(row(`a:${SAM}`)?.state).toBe('waiting')
+  })
+  it('doesn’t get what the user has taken back, or is just changing', async () => {
+    await write('a', 'Delete it.', [SAM])
+    await write('b', 'Keep it.', [SAM])
+    await outbox.withdraw('a')
+    await outbox.hold('b')
+    samIsBack()
+    await look()
+    expect(toSam()).toEqual([])
+    await outbox.release('b')
+    await look()
+    expect(toSam()).toHaveLength(1)
+    expect(toSam()[0]).toContain('Keep it.')
+    expect(toSam()[0]).not.toContain('Delete it.')
+  })
+  it('waits on when it couldn’t be sent, and is tried again after a minute', async () => {
+    await write('a', 'Plan it.', [SAM])
+    samIsBack()
+    outcome = { ok: false, reason: 'Gone.', unknown: false }
+    await look()
+    await look()
+    expect(toSam()).toHaveLength(1)
+    expect(row(`a:${SAM}`)).toMatchObject({ state: 'waiting' })
+    expect(row(`a:${SAM}`)?.carrier).toBeUndefined()
+    now += 61_000
+    outcome = { ok: true, msgId: null, exact: true }
+    await look()
+    expect(row(`a:${SAM}`)?.state).toBe('sent')
+  })
+  it('never gets it twice when nobody knows whether it arrived', async () => {
+    await write('a', 'Plan it.', [SAM])
+    samIsBack()
+    outcome = new Error('broken')
+    await look()
+    now += 61_000
+    await look()
+    expect(toSam()).toHaveLength(1)
+    expect(row(`a:${SAM}`)?.state).toBe('unknown')
+  })
+  it('keeps waiting over a restart, but not what was just being brought', async () => {
+    await write('a', 'Plan it.', [SAM])
+    await write('b', 'And this.', [SAM])
+    store.setCarrier(`a:${SAM}`, 'catchup-x')
+    make()
+    expect([row(`a:${SAM}`)?.state, row(`b:${SAM}`)?.state]).toEqual(['unknown', 'waiting'])
+  })
+  it('isn’t kept anything urgent, or from a conversation they aren’t in', async () => {
+    await write('a', 'Stop!', [SAM], { urgent: true })
+    await write('b', 'Hi', ['admin-liaison', NORA, 'nobody'])
+    expect(store.waitingOutgoing()).toEqual([])
+  })
+})
+
+describe('messages from before they waited', () => {
+  const old = (id: string, to: string, more: Partial<OutgoingRow> = {}) => store.addOutgoing({ id: `${id}:${to}`, at: new Date(now - 3_600_000).toISOString(), to, text: id, urgent: false, answers: null, chat: 'chat1', state: 'sent', reason: null, msgId: null, ...more })
+  it('are found once, for the members without a copy, and marked as background', async () => {
+    old('Shared', NORA, { also: 'Alex W Admin' }); old('Shared', ALEX, { also: 'Nora L News' })
+    old('Only for Nora', NORA, { answers: 'q1' })
+    old('Long ago', NORA, { also: 'x', at: new Date(now - 8 * 86_400_000).toISOString() })
+    catchUp.findOlder()
+    expect(store.waitingOutgoing().map((r) => [r.text, r.to, r.background])).toEqual([['Shared', SAM, true]])
+    samIsBack()
+    await look()
+    expect(toSam()[0]).toMatch(/only as background, and ask me before you act on it/)
+    old('Later', NORA, { also: 'x' })
+    catchUp.findOlder()
+    expect(store.waitingOutgoing()).toEqual([])
+  })
+})
+
+describe('the text', () => {
+  it('leaves out the beginning when it is too long, says so, and hides secrets of others', () => {
+    const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString()
+    const text = catchUpText('X', [{ at: at(3), by: 'Alex', text: `key sk-ant-api03-${'a1B2'.repeat(12)}` }, { at: at(1), by: null, text: `first ${'x'.repeat(30_000)}` }, { at: at(2), by: null, text: `second ${'y'.repeat(30_000)}` }])
+    expect(text).toContain('The beginning is left out, because it is too long: 1 of 3 messages.')
+    expect(text).not.toContain('first x')
+    expect(text).toContain('second y')
+    expect(text).not.toContain('a1B2a1B2')
+  })
+})
