@@ -1,3 +1,4 @@
+import { queueKey } from './tasks.ts'
 import type { Task } from './tasks.ts'
 
 /** What a task has to do with the others of the same request. */
@@ -56,10 +57,10 @@ export function requestsIn(tasks: Task[]): RequestView[] {
 }
 
 /** Why a request can't be started. Null when it can. */
-export function requestProblem({ tasks }: RequestView, projects: string[], withWorker: string[]): string | null {
+export function requestProblem({ tasks }: RequestView, projects: string[], /** The queues that belong to someone. */ withWorker: string[]): string | null {
   for (const t of tasks) {
     if (!projects.includes(t.repo)) return `EverTower knows no project called “${t.repo}”. Edit “${t.title}” and choose one.`
-    if (!withWorker.includes(t.repo)) return `${t.repo} has no worker yet. Add one first.`
+    if (!withWorker.includes(queueKey(t))) return t.lead ? `${t.repo} has no research lead at the moment. Employ one first, or give “${t.title}” to the worker.` : `${t.repo} has no worker yet. Add one first.`
     const { missing, after } = t.request!
     if (missing.length > 0) return `“${t.title}” should come after “${missing[0]}”, which isn’t in this request. Ask for a new version of it.`
     if (after.some((id) => !tasks.some((x) => x.id === id))) return `“${t.title}” needs a task that no longer exists.`

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, symlinkSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, symlinkSync } from 'node:fs'
 import { EXAMPLE } from '../../src/shared/imports.ts'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
@@ -770,7 +770,7 @@ test('defines a role once and keeps it', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Delete editor' }).click()
   await expect(dialog).toContainText('No role matches')
   await dialog.getByRole('searchbox').fill('')
-  await expect(dialog.locator('.role-card')).toHaveCount(13)
+  await expect(dialog.locator('.role-card')).toHaveCount(15)
   if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await page.screenshot({ path: join(process.env.SHOTS, 'roles-narrow.png') }) }
 })
 
@@ -1011,6 +1011,75 @@ test('follows the steps of a task live, in the menu and on the page', async ({ p
   await page.getByRole('button', { name: 'Show more' }).first().click()
   await expect(page.locator('.task-card').first()).toContainText('with location allowed')
   await shot('card')
+})
+
+test('a research lead works beside the worker, and its report becomes a task', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) { await page.waitForTimeout(700); await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) } }
+  const cwd = repo('ever-news')
+  symlinkSync(join(import.meta.dirname, '../../roles'), join(root, '.claude/agents/ever-tower'))
+  append('ever-news', 'nw', fx.closing('Ready.', { sessionId: 'nw', cwd, id: 'nw0' }))
+  append('ever-news', 'mi', fx.agentSetting('tower-research-lead', 'mi'), fx.closing('Hello.', { sessionId: 'mi', cwd, id: 'mi0' }))
+  setAgents(nora(), robin(), sam(), agentNamed('ever-news', 'mi', 'Research', 'idle'))
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: '1 new agent' }).click({ timeout: 8000 })
+  const details = page.getByRole('dialog', { name: 'Agent details' })
+  await pick(details.getByLabel('Role'), 'research lead')
+  await details.getByLabel('Name').fill('Mia L Research')
+  await details.getByRole('button', { name: 'Add to EverTower' }).click()
+  await expect(page.locator('.sidebar .entry', { hasText: 'Mia L Research' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Workflows' }).click()
+  const flows = page.getByRole('dialog', { name: 'Workflows' })
+  await flows.getByRole('navigation', { name: 'Projects' }).getByRole('button', { name: /ever-news/ }).first().click()
+  await flows.getByRole('button', { name: /^Study/ }).click()
+  await expect(flows.getByRole('combobox', { name: 'Who leads it' })).toContainText('The research lead')
+  await shot('lead-workflow')
+  await flows.getByRole('button', { name: 'Save' }).click()
+  await expect(flows.getByText('Default')).toBeVisible()
+  await expect(flows.locator('.obstacle')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await page.goto(`http://localhost:${port}/#tasks?project=ever-news`)
+  const tasks = page.locator('.tasks-page')
+  const news = tasks.getByRole('region', { name: 'ever-news' })
+  const add = async (title: string, who?: string) => {
+    await news.getByRole('button', { name: 'New task' }).click()
+    await tasks.getByLabel('Title').fill(title)
+    await tasks.getByLabel('What should be reached').fill(`${title}, for the app.`)
+    if (who) { await pick(tasks.getByRole('combobox', { name: 'Who does it' }), who); await shot('lead-task') }
+    await tasks.getByRole('button', { name: 'Save' }).click()
+    await news.getByRole('button', { name: new RegExp(title) }).first().click()
+    await tasks.getByRole('button', { name: 'Put into the queue' }).click()
+  }
+  await add('Build the map')
+  await add('Compare speech tools', 'Mia L Research, research lead')
+  // The worker's queue waits for an answer. That doesn't hold the lead.
+  await expect(news.getByText('Nothing starts: Sam W News has 1 question for you')).toBeVisible()
+  await expect(news.getByRole('region', { name: 'In progress' })).toContainText('Compare speech tools', { timeout: 8000 })
+  await shot('lead-open')
+  await news.getByRole('button', { name: 'Not needed' }).click()
+  // Both at once, each told their own.
+  await expect(async () => {
+    const told = (id: string) => readFileSync(agentNamed('ever-news', id, '', 'idle').transcript, 'utf8')
+    expect([told('nw').includes('Build the map'), told('mi').includes('Compare speech tools'), told('mi').includes('Build the map')]).toEqual([true, true, false])
+  }).toPass({ timeout: 15_000 })
+  await news.locator('.lane-toggle').click()
+  await expect(news.getByRole('group', { name: 'Mia L Research, research lead' })).toContainText('Compare speech tools')
+  await shot('lead-lane')
+
+  append('ever-news', 'mi', fx.closing('I recommend tool B.\n\nTASK DONE', { sessionId: 'mi', cwd, at: new Date().toISOString(), id: 'mi9' }))
+  const folder = join(root, 'data/research/ever-news')
+  await expect(() => expect(readdirSync(folder)).toHaveLength(1)).toPass({ timeout: 10_000 })
+  expect(readFileSync(join(folder, readdirSync(folder)[0]!), 'utf8')).toContain('I recommend tool B.')
+  await news.locator('.lane-toggle').click()
+  await news.getByRole('button', { name: /Compare speech tools/ }).first().click()
+  await expect(tasks.getByRole('region', { name: 'The chosen task' })).toContainText('I recommend tool B.')
+  await shot('lead-report')
+  await tasks.getByRole('button', { name: 'Make a task from it' }).click()
+  await tasks.getByLabel('Title').fill('Add tool B')
+  await tasks.getByRole('button', { name: 'Save' }).click()
+  await expect(news.getByRole('button', { name: /Add tool B/ })).toBeVisible()
+  await shot('lead-draft')
 })
 
 test('connects two projects, and offers a shared liaison', async ({ page }) => {

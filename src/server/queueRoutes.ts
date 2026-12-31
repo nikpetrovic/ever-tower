@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import { isNeeded, needsDecision, requestProblem, requestsIn } from '../shared/requests.ts'
+import { queueKey } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import { projectsOf } from './config.ts'
 import type { Queue } from './queue.ts'
@@ -14,6 +15,7 @@ const content = z.object({
   goal: text.min(1, 'Please say what should be reached'),
   notIncluded: text, doneWhen: text,
   workflow: z.string().nullable(),
+  lead: z.boolean().default(false),
 })
 /** What the page showed, so that nobody approves something else. */
 const action = z.object({ do: z.enum(['queue', 'draft', 'next', 'done', 'again']), seen: content.omit({ workflow: true }).optional() })
@@ -21,15 +23,17 @@ const shown = content.omit({ workflow: true }).extend({ id: z.string() })
 const started = z.object({ seen: z.array(shown) })
 const decided = z.object({ text, /** The result the user has read. */ seen: z.string().nullable() })
 const SHOWN = ['repo', 'title', 'goal', 'notIncluded', 'doneWhen'] as const
+type Shown = Pick<Task, (typeof SHOWN)[number] | 'lead'>
+const isAsShown = (a: Shown, b: Shown): boolean => SHOWN.every((k) => a[k] === b[k]) && Boolean(a.lead) === Boolean(b.lead)
 const CHANGED = 'This task has changed in the meantime. Look at it again.'
 const refuse = (reply: FastifyReply, status: number, message: string) => reply.code(status).send({ message })
 
 /** The user's own buttons. Agents have no way in here: they only write drafts in their replies. */
 export function addQueue(app: FastifyInstance, { store, queue, changed }: { store: Store; queue: Queue; changed: () => void }): void {
   const find = (id: string) => store.tasks().find((t) => t.id === id)
-  const problemWith = ({ repo, workflow }: Pick<Task, 'repo' | 'workflow'>): string | null => {
+  const problemWith = ({ repo, workflow, lead }: Pick<Task, 'repo' | 'workflow' | 'lead'>): string | null => {
     if (!projectsOf(store.config()).includes(repo)) return `EverTower knows no project called “${repo}”. Choose one.`
-    return workflow !== null && !store.workflows().some((w) => w.repo === repo && w.name === workflow) ? 'This workflow no longer exists in the project' : null
+    return workflow !== null && !store.workflows().some((w) => w.repo === repo && w.name === workflow && Boolean(w.lead) === Boolean(lead)) ? 'This workflow no longer exists in the project, or someone else leads it' : null
   }
   const finish = (reply: FastifyReply, isSaved: boolean) => {
     if (!isSaved) return refuse(reply, 409, CHANGED)
@@ -65,17 +69,17 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
       if (task.request) return refuse(reply, 409, 'This task belongs to a request. Start it there.')
       const problem = problemWith(task)
       if (problem) return refuse(reply, 400, problem)
-      if (!seen || SHOWN.some((k) => seen[k] !== task[k])) return refuse(reply, 409, CHANGED)
+      if (!seen || !isAsShown(seen, task)) return refuse(reply, 409, CHANGED)
       return finish(reply, store.updateTask({ ...task, status: 'waiting', position: last }, 'draft'))
     }
     if (what === 'draft' && task.status === 'waiting') return finish(reply, store.updateTask({ ...task, status: 'draft' }, 'waiting'))
     if (what === 'next' && task.status === 'waiting') {
-      const first = Math.min(...store.tasks().filter((t) => t.repo === task.repo && t.status === 'waiting').map((t) => t.position))
+      const first = Math.min(...store.tasks().filter((t) => queueKey(t) === queueKey(task) && t.status === 'waiting').map((t) => t.position))
       return finish(reply, store.updateTask({ ...task, position: first - 1 }, 'waiting'))
     }
     // The worker may have forgotten to say so, or the task has become pointless.
     if (what === 'done' && (task.status === 'working' || task.status === 'needsYou')) return finish(reply, store.updateTask({ ...task, status: 'done', endedAt: new Date().toISOString() }, task.status))
-    if (what === 'again' && (task.status === 'needsYou' || task.status === 'done')) return finish(reply, store.updateTask({ ...task, status: 'draft', position: last, startedAt: null, endedAt: null, report: null, ...(task.request && { request: { ...task.request, decision: null } }) }, task.status))
+    if (what === 'again' && (task.status === 'needsYou' || task.status === 'done')) return finish(reply, store.updateTask({ ...task, status: 'draft', position: last, startedAt: null, endedAt: null, report: null, file: undefined, ...(task.request && { request: { ...task.request, decision: null } }) }, task.status))
     return refuse(reply, 409, CHANGED)
   })
   app.delete<{ Params: { id: string } }>('/api/tasks/:id', (request, reply) => {
@@ -93,10 +97,10 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
     if (!found) return refuse(reply, 404, 'This request no longer exists')
     const { seen } = started.parse(request.body)
     const drafts = found.tasks.filter((t) => t.status === 'draft')
-    const isAsSeen = seen.length === drafts.length && drafts.every((t) => seen.some((s) => s.id === t.id && SHOWN.every((k) => s[k] === t[k])))
+    const isAsSeen = seen.length === drafts.length && drafts.every((t) => seen.some((s) => s.id === t.id && isAsShown(s, t)))
     if (drafts.length === 0 || !isAsSeen) return refuse(reply, 409, 'This request has changed in the meantime. Look at it again.')
     const projects = projectsOf(store.config())
-    const problem = requestProblem(found, projects, projects.filter(queue.hasWorker)) ?? drafts.map(problemWith).find((p) => p !== null)
+    const problem = requestProblem(found, projects, found.tasks.filter(queue.hasWorker).map(queueKey)) ?? drafts.map(problemWith).find((p) => p !== null)
     if (problem) return refuse(reply, 400, problem)
     // In their order, so that they also have it within one project.
     return finish(reply, drafts.map((t) => store.updateTask({ ...t, status: 'waiting', position: queue.lastPlace(t.repo) + 1 }, 'draft')).every(Boolean))

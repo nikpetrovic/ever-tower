@@ -14,9 +14,9 @@ import { StepBoxes, TaskProgress } from './TaskProgress.tsx'
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-interface TaskProps { task: Task; all: Task[]; progress: Progress | undefined; worker: Person | undefined; isFirst: boolean; author: string | undefined; isKnown: boolean; /** Where the user answers the worker. */ answer?: ReactNode; onEdit: () => void; /** Missing inside the request itself. */ onRequest?: (id: string) => void }
+interface TaskProps { task: Task; all: Task[]; progress: Progress | undefined; worker: Person | undefined; isFirst: boolean; author: string | undefined; isKnown: boolean; /** Where the user answers the worker. */ answer?: ReactNode; onEdit: () => void; /** Begins a draft for the worker from the report of a research lead. */ onDraft?: () => void; /** Missing inside the request itself. */ onRequest?: (id: string) => void }
 
-export function TaskView({ task, all, progress, worker, isFirst, author, isKnown, answer, onEdit, onRequest }: TaskProps) {
+export function TaskView({ task, all, progress, worker, isFirst, author, isKnown, answer, onEdit, onDraft, onRequest }: TaskProps) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const url = `/api/tasks/${encodeURIComponent(task.id)}`
@@ -51,14 +51,15 @@ export function TaskView({ task, all, progress, worker, isFirst, author, isKnown
         </div>
         <span className={`pill ${status}`}>{STATUS_TEXT[status]}</span>
       </header>
-      <TaskProgress task={task} progress={progress} worker={worker?.name ?? 'The worker'} />
-      {task.report && (status === 'needsYou' || needsDecision(task, all)) && <div className="task-report">{part(status === 'needsYou' ? 'What the worker said last' : 'Result', task.report)}</div>}
+      <TaskProgress task={task} progress={progress} worker={worker?.name ?? (task.lead ? 'The research lead' : 'The worker')} />
+      {task.report && (status === 'needsYou' || needsDecision(task, all)) && <div className="task-report">{part(status === 'needsYou' ? `What the ${task.lead ? 'lead' : 'worker'} said last` : 'Result', task.report)}</div>}
       {status === 'needsYou' && answer}
       {status === 'waiting' && waits && <p className="role">{waits}</p>}
       {request && !onRequest && status === 'draft' && before.length > 0 && <p className="role">Starts after {before.map((b) => `“${b.title}”`).join(' and ')}</p>}
       {request?.showFirst && <p className="role">{request.decision !== null ? `You decided: ${request.decision || 'agreed'}` : 'You see the result first, before the next tasks start.'}</p>}
       {request && onRequest && <p className="role">Part of the request <button type="button" className="quiet" onClick={() => onRequest(request.id)}>{request.name}</button></p>}
-      {status === 'done' && task.report && !needsDecision(task, all) && <details><summary>Result</summary><MessageText text={task.report} isExact /></details>}
+      {status === 'done' && task.report && !needsDecision(task, all) && <details open={task.lead}><summary>{task.lead ? 'Report' : 'Result'}</summary><MessageText text={task.report} isExact /></details>}
+      {status === 'done' && task.file && <p className="role">Saved as <code>{task.file}</code></p>}
       {status === 'done' && progress && <details><summary>Steps</summary><StepBoxes steps={progress.steps} /></details>}
       <details open={status === 'draft'}>
         <summary>What to do</summary>
@@ -72,6 +73,7 @@ export function TaskView({ task, all, progress, worker, isFirst, author, isKnown
         {status === 'waiting' && !isFirst && button('Do this next', () => void act('next'))}
         {status === 'waiting' && button('Back to drafts', () => void act('draft'))}
         {(status === 'working' || status === 'needsYou') && button('Mark as done', () => void act('done'))}
+        {status === 'done' && task.lead && isKnown && onDraft && button('Make a task from it', onDraft, 'primary')}
         {status === 'done' && button('Copy back to drafts', () => void act('again'))}
         {!(request && !onRequest) && status !== 'working' && status !== 'needsYou' && button('Delete', () => void run(() => send('DELETE', url)), 'quiet')}
       </div>

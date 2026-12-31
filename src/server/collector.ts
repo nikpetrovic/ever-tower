@@ -15,7 +15,8 @@ import { parsePiLines, piFolderName, piSessionsDir, sessionIdOf } from './pi.ts'
 import type { AddOnSession, PiRole, PiSession } from './piLink.ts'
 import { roleFolders } from './roleFolders.ts'
 import type { HelperFor } from './workflows.ts'
-import { leads } from '../shared/workflows.ts'
+import { leads, leaderRole } from '../shared/workflows.ts'
+import { cantBeStarted, canOnlyRead } from '../shared/lead.ts'
 import { isSameRole } from '../shared/roles.ts'
 import { onlyReads } from './roleCheck.ts'
 import { createRolesInUse } from './rolesInUse.ts'
@@ -291,20 +292,22 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   }
 
   const currentPeople = () => store.config().people.filter(isCurrent)
-  const leaderOf = (repo: string) => currentPeople().find((p) => p.repo === repo && isSameRole(p.role, 'worker') && !p.candidate)
-  /** Whether the worker of a project could start a helper with this role. Before there is one, as in Claude Code. */
-  const helperFor: HelperFor = (repo, role, print) => {
-    const worker = leaderOf(repo)
+  const leaderOf = (repo: string, lead = false) => currentPeople().find((p) => p.repo === repo && isSameRole(p.role, leaderRole(lead)) && !p.candidate)
+  /** Whether the worker of a project, or its research lead, could start a helper with this role. Before there is one, as in Claude Code. */
+  const helperFor: HelperFor = (repo, role, print, lead = false) => {
+    const worker = leaderOf(repo, lead)
     const session = worker && openSessionsOf(worker)[0]
     const path = session?.agent.path ?? store.config().repos.find((r) => r.name === repo)?.path ?? (worker && lastPlaceOf(worker, homeOf(worker))?.path) ?? homedir()
-    return roles.helperFor(role, session ? session.agent.tool ?? 'claude' : worker ? homeOf(worker) : 'claude', path, session?.pi, print)
+    const helper = roles.helperFor(role, session ? session.agent.tool ?? 'claude' : worker ? homeOf(worker) : 'claude', path, session?.pi, print)
+    if (!lead || helper.obstacle || canOnlyRead(helper.tools)) return helper
+    return { ...helper, obstacle: { reason: cantBeStarted(role), ways: [{ title: 'Choose another role', steps: [{ text: 'For checking claims, take the fact checker. An own role only needs “Read files and search the web” in Roles.' }] }] } }
   }
   /** Tells every open pi session which helpers its worker can start, and takes them from everyone else. True when something changed. */
   const applyHelpers = async (): Promise<boolean> => {
     const changes = open.inPi.flatMap((s) => {
       if (!s.helpers) return []
       const worker = currentPeople().find((p) => p.id === piPersonFor(store.config(), s.sessionId, s.cwd) && leaderOf(p.repo)?.id === p.id)
-      const steps = worker ? store.workflows().filter((w) => w.repo === worker.repo).flatMap((w) => w.steps).filter((x) => !leads(x.role)) : []
+      const steps = worker ? store.workflows().filter((w) => w.repo === worker.repo && !w.lead).flatMap((w) => w.steps).filter((x) => !leads(x.role)) : []
       const found = steps.flatMap((x) => roles.helperFor(x.role, 'pi', s.cwd, s, x.print ?? '').inPi ?? [])
       const helpers = found.filter((h, i) => found.findIndex((x) => x.name === h.name) === i)
       return isDeepStrictEqual(helpers.map((h) => h.print), s.helpers) ? [] : [setPiHelpers(s.sessionId, helpers)]

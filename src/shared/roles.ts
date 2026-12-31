@@ -21,6 +21,13 @@ const SHARED_LIAISON_ROLE: Role = { id: 'shared-liaison', name: SHARED_LIAISON, 
 export const needsBriefing = (role: string): boolean => isSameRole(role, COORDINATOR)
 export const needsProjects = (role: string): boolean => [COORDINATOR, SHARED_LIAISON].some((r) => isSameRole(r, role))
 
+/** Takes research tasks of a project beside its worker, and leads helpers of its own. */
+export const RESEARCH_LEAD = 'research lead'
+const RESEARCH: Role[] = [
+  { id: 'research-lead', name: RESEARCH_LEAD, description: 'Takes research tasks while the worker builds: starts helpers one after another, puts their results together, and recommends something with sources. Only reads and searches the web, and so do its helpers.' },
+  { id: 'fact-checker', name: 'fact checker', description: 'Opens the sources of a text, and reports every claim they don’t support. Changes nothing.' },
+]
+
 const TESTER: Role = { id: 'tester', name: 'tester', description: 'Runs the tests and tries out what has just changed. Reports what doesn’t work, and changes nothing.' }
 
 /** They review from time to time, and leave the fixing to the worker. */
@@ -33,7 +40,7 @@ const AUDITORS: Role[] = [
 ]
 
 /** Every database gets each of these once, so new ones also reach an existing list and deleted ones stay away. */
-export const DEFAULT_ROLES: Role[] = [...FIRST_ROLES, COORDINATOR_ROLE, SHARED_LIAISON_ROLE, TESTER, ...AUDITORS]
+export const DEFAULT_ROLES: Role[] = [...FIRST_ROLES, COORDINATOR_ROLE, SHARED_LIAISON_ROLE, TESTER, ...AUDITORS, ...RESEARCH]
 
 /** Lists from before EverTower noted what it had offered already contained these. */
 export const FIRST_ROLE_IDS: string[] = FIRST_ROLES.map((r) => r.id)

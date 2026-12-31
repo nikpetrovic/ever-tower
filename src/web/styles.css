@@ -866,6 +866,10 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .lane-now { display: grid; gap: 6px; min-width: 0; }
 .lane-now .bar { height: 8px; }
 p.lane-now { display: block; }
+.lane-second { display: grid; grid-template-columns: minmax(210px, 270px) minmax(0, 1fr); align-items: center; gap: 12px 24px; padding: 0 20px 14px 12px; }
+.lane-second > span { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 32px; }
+.lane-second > span b { display: block; color: var(--ink); }
+.board-card .for-lead { padding: 1px 8px; border-radius: 9px; background: #e9edfb; color: #3f479c; }
 .lane-task { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
 .signs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0 20px 14px 46px; list-style: none; }
 .signs li { min-width: 0; }
@@ -908,5 +912,6 @@ p.queue-hold { display: block; }
 .outside-talks button:hover { border-color: var(--ink); }
 .outside-talks span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.4; }
 @media (max-width: 1080px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lane-details { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 760px) { .tasks-page { padding: 16px 12px 30px; } .project-lane > header { grid-template-columns: minmax(0, 1fr); } .project-lane > header > .button { justify-self: start; } .board { grid-template-columns: minmax(0, 1fr); } .signs, .lane-parts { padding-left: 20px; } }
+@media (max-width: 760px) { .tasks-page { padding: 16px 12px 30px; } .project-lane > header, .lane-second { grid-template-columns: minmax(0, 1fr); } .project-lane > header > .button { justify-self: start; } .board { grid-template-columns: minmax(0, 1fr); } .signs, .lane-parts { padding-left: 20px; } }
 @media (max-width: 760px) { .settings-page { padding: 16px 12px 30px; } .your-photo { grid-template-columns: minmax(0, 1fr); } }
+.flow-lead { display: grid; gap: 6px; margin: 12px 0 14px; }

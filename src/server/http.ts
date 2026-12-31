@@ -12,7 +12,7 @@ import { canSuggest } from '../shared/suggest.ts'
 import type { Conversation, TowerEvent, TowerState } from '../shared/types.ts'
 import { serveFiles } from './files.ts'
 import type { Collector } from './collector.ts'
-import { isCurrent } from './config.ts'
+import { isCurrent, repoForPath } from './config.ts'
 import type { Config } from './config.ts'
 import { addCandidates } from './candidates.ts'
 import { projectsToMeetIn } from './projectFolders.ts'
@@ -40,7 +40,7 @@ import type { Suggester } from './suggest.ts'
 import { createdIsMan, fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
 import { isFixed, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
 import type { RoleAccess } from '../shared/roles.ts'
-import { addPerson, changeRole, comesBack, continueIn, succeed } from './roster.ts'
+import { addPerson, changeRole, problemOfLead, projectName, comesBack, continueIn, succeed } from './roster.ts'
 import type { Store } from './store.ts'
 
 const PAGE_DIR = resolve(import.meta.dirname, '../../dist')
@@ -291,6 +291,8 @@ function addPeople(app: FastifyInstance, { store, collector, outbox, employer, b
     if (!choice) return refuse(reply, 400, 'Unknown role')
     if (choice.obstacle) return refuse(reply, 409, choice.obstacle.reason)
     if (found.tool === 'pi' && choice.file?.print !== print) return refuse(reply, 409, 'The file of this role has changed. Look at what it allows, then add the agent again.')
+    const taken = problemOfLead(store, repoForPath(store.config(), found.path)?.name ?? projectName(store.config(), found.path), person.role, [before?.id])
+    if (taken) return refuse(reply, 409, taken)
     if (!store.roles().some((r) => r.name === choice.name)) store.saveRole({ id: randomUUID(), name: choice.name, description: choice.description.slice(0, 500) })
     const added = addPerson(store, found, person, collector.sessionsWithAgent(found))
     // If the file changes at this very moment, the profile asks once more.
@@ -320,6 +322,8 @@ function addPeople(app: FastifyInstance, { store, collector, outbox, employer, b
       if (!person.added) return refuse(reply, 400, 'This person’s role is in ever-tower.config.json')
       const problem = collector.problemOfChange(id, role)
       if (problem) return reply.code(409).send({ message: problem.reason, obstacle: problem })
+      const taken = problemOfLead(store, person.repo, role, [id])
+      if (taken) return refuse(reply, 409, taken)
       changeRole(store, id, role)
       collector.peopleChanged()
       await collector.refreshStates()
@@ -506,7 +510,7 @@ export function buildServer(deps: Deps): FastifyInstance {
   addItems(app, deps)
   if (queue) addQueue(app, { store, queue, changed: queue.changed })
   addGroups(app, { store, states: collector.states })
-  if (workflows) addWorkflows(app, { store, helperFor: collector.helperFor })
+  if (workflows) addWorkflows(app, { store, helperFor: collector.helperFor, allowHelpers: ownRoles.allowHelpers })
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {

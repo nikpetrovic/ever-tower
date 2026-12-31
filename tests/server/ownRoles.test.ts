@@ -45,7 +45,7 @@ afterEach(async () => { await app.close(); store.close() })
 describe('roles that come with EverTower', () => {
   it('have instructions and limits that can be told for sure', () => {
     const files = readAgentFiles([join(REPO, 'roles')])
-    expect(files.map((f) => f.name)).toEqual(['accessibility auditor', 'code quality auditor', 'coordinator', 'liaison', 'performance auditor', 'researcher', 'reviewer', 'security auditor', 'shared liaison', 'test auditor', 'tester', 'writer'].map(includedNameOf))
+    expect(files.map((f) => f.name)).toEqual(['accessibility auditor', 'code quality auditor', 'coordinator', 'fact checker', 'liaison', 'performance auditor', 'research lead', 'researcher', 'reviewer', 'security auditor', 'shared liaison', 'test auditor', 'tester', 'writer'].map(includedNameOf))
     for (const f of files) {
       expect([f.name, f.unclear, f.tools !== null && f.tools.length > 0]).toEqual([f.name, undefined, true])
       expect(DEFAULT_ROLES.some((r) => includedNameOf(r.name) === f.name)).toBe(true)

@@ -12,7 +12,7 @@ import type { Person, Role, TowerState } from '../../src/shared/types.ts'
 import { testConfig } from '../config.ts'
 import * as fx from '../fixtures.ts'
 
-const AUDITORS = ['security auditor', 'performance auditor', 'code quality auditor', 'test auditor', 'accessibility auditor']
+const AUDITORS = ['security auditor', 'performance auditor', 'code quality auditor', 'test auditor', 'accessibility auditor', 'research lead', 'fact checker']
 
 let config: Config, app: ReturnType<typeof buildServer>, root: string
 const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => app.inject({ method, url, payload, headers: { host: 'localhost:4317' } })
@@ -62,12 +62,12 @@ describe('roles', () => {
     await start()
     expect((await roles()).at(-1)).toEqual({ id, name: 'editor', description: 'Corrects all texts.', file: null })
     expect((await call('DELETE', `/api/roles/${id}`)).statusCode).toBe(204)
-    expect(await roles()).toHaveLength(13)
+    expect(await roles()).toHaveLength(15)
   })
   it('that are new in EverTower join an older list, without changing what the user did', async () => {
     // A list from before the auditors: one role edited, one deleted, one of the user's own.
     const db = new DatabaseSync(join(config.dataDir, 'tower.db'))
-    db.exec(`DROP TABLE offered_roles; DELETE FROM roles WHERE name LIKE '%auditor' OR id IN ('writer', 'tester', 'coordinator', 'shared-liaison');
+    db.exec(`DROP TABLE offered_roles; DELETE FROM roles WHERE name LIKE '%auditor' OR id IN ('writer', 'tester', 'coordinator', 'shared-liaison', 'research-lead', 'fact-checker');
       UPDATE roles SET description = 'Mine.' WHERE id = 'worker'; INSERT INTO roles VALUES ('own', 'Security Auditor', 'My own.')`)
     db.close()
     await start()

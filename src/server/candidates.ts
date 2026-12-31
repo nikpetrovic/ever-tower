@@ -18,7 +18,7 @@ import type { Collector } from './collector.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
 import type { NewStart } from './rolesInUse.ts'
-import { employCandidate, saveCandidate } from './roster.ts'
+import { employCandidate, problemOfLead, saveCandidate } from './roster.ts'
 import type { Store } from './store.ts'
 
 /** How often to look for what is left of a failed start, and when to give up. */
@@ -166,6 +166,8 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     const role = session ? null : roleIn(path, person.role)
     if (role === undefined) return refuse(reply, 400, 'Unknown role')
     if (role?.obstacle) return refuse(reply, 409, role.obstacle)
+    const taken = problemOfLead(store, project, person.role, [succeeds])
+    if (taken) return refuse(reply, 409, taken)
     const old = succeeds === undefined ? undefined : lostOne(succeeds)
     if (succeeds !== undefined && (!old || old.repo !== project || !isSameRole(old.role, person.role))) return refuse(reply, 409, 'Nobody can take over from this person like this')
     if (old && !starting.has(id) && (store.people().some((p) => p.succeeds === old.id) || [...reserved.values()].some((r) => r.succeeds === old.id))) return refuse(reply, 409, `You are already meeting a successor of ${old.name}`)

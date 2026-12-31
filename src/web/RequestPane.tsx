@@ -9,7 +9,7 @@ import { send } from './api.ts'
 import { Bar, shownPercent } from './TaskProgress.tsx'
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const shown = ({ id, repo, title, goal, notIncluded, doneWhen }: Task) => ({ id, repo, title, goal, notIncluded, doneWhen })
+const shown = ({ id, repo, title, goal, notIncluded, doneWhen, lead }: Task) => ({ id, repo, title, goal, notIncluded, doneWhen, lead: Boolean(lead) })
 
 /** What the user says about a result before the next tasks start. */
 export function Decision({ task }: { task: Task }) {

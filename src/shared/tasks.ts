@@ -1,4 +1,6 @@
+import { isLead } from './lead.ts'
 import type { TaskRequest } from './requests.ts'
+import { RESEARCH_LEAD } from './roles.ts'
 
 /** Drafts wait for the user. Only the user moves one into the queue. */
 export type TaskStatus = 'draft' | 'waiting' | 'working' | 'needsYou' | 'done'
@@ -12,10 +14,12 @@ export interface WrittenTask extends TaskContent {
   /** Titles of tasks in the same request. */
   after?: string[]
   showFirst?: boolean
+  /** For the research lead, not the worker. */
+  lead?: true
 }
 
-const FIELDS = { project: 'project', title: 'title', goal: 'goal', 'not included': 'notIncluded', 'done when': 'doneWhen', request: 'request', after: 'after', 'show me first': 'showFirst' } as const
-const FIELD = /^(project|title|goal|not included|done when|request|after|show me first):[ \t]*(.*)$/i
+const FIELDS = { project: 'project', title: 'title', goal: 'goal', 'not included': 'notIncluded', 'done when': 'doneWhen', request: 'request', after: 'after', 'show me first': 'showFirst', who: 'who' } as const
+const FIELD = /^(project|title|goal|not included|done when|request|after|show me first|who):[ \t]*(.*)$/i
 
 /** A task as it is now. */
 export interface Task extends TaskContent {
@@ -34,9 +38,16 @@ export interface Task extends TaskContent {
   endedAt: string | null
   /** What the worker said at the end, or what it needs. */
   report: string | null
+  /** The research lead does it, not the worker. */
+  lead?: boolean | undefined
+  /** Where EverTower has saved the report of a research lead. */
+  file?: string | undefined
   /** Missing for a task on its own. */
   request?: TaskRequest
 }
+
+/** The worker and the research lead of a project each have a queue. */
+export const queueKey = ({ repo, lead }: Pick<Task, 'repo' | 'lead'>): string => (lead ? `${repo} (${RESEARCH_LEAD})` : repo)
 
 /** The worker ends its last answer with this line. Without it, nobody knows whether the task is finished. */
 export const TASK_DONE = 'TASK DONE'
@@ -60,8 +71,8 @@ function readBlock(lines: string[]): WrittenTask | null {
     const rest = withoutIndent(lines.slice(at + 1, starts[i + 1]?.at))
     return [field, [/^[|>][+-]?$/.test(first) ? '' : first, rest].filter((t) => t !== '').join('\n')] as const
   })
-  const { request, after, showFirst, ...content } = Object.fromEntries(values) as Record<string, string>
-  const task: WrittenTask = { project: '', title: '', goal: '', notIncluded: '', doneWhen: '', ...content }
+  const { request, after, showFirst, who, ...content } = Object.fromEntries(values) as Record<string, string>
+  const task: WrittenTask = { project: '', title: '', goal: '', notIncluded: '', doneWhen: '', ...content, ...(who && isLead(who) && { lead: true as const }) }
   if (!task.project || !task.title || !task.goal) return null
   return request ? { ...task, request, after: (after ?? '').split('\n').map((l) => l.replace(/^[-*]\s+/, '').trim()).filter((l) => l !== ''), showFirst: /^yes\b/i.test(showFirst ?? '') } : task
 }
