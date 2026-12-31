@@ -75,7 +75,7 @@ export function TagBox({ box, text, people, onChange, onEnter, placeholder, offe
   return (
     <div className="tag-box">
       {matches.length > 0 && (
-        <ul id={listId} role="listbox" aria-label="People">
+        <ul id={listId} role="listbox" aria-label="Agents">
           {matches.map((p, i) => (
             <li key={p.name} id={`${listId}-${i}`} role="option" aria-label={p.name} aria-selected={i === active}
               onMouseDown={(e) => e.preventDefault()} onClick={() => choose(p)}>

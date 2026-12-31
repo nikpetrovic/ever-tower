@@ -22,7 +22,7 @@ import { describing, DirectoryContext, Face, Reincarnated, useActivity } from '.
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; /** Whether new ones can be started. */ canMeet: boolean; onMeet: () => void; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ onTasks?: ((id?: string) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -81,7 +81,7 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, atWork = [], tasksForYou, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
   const { states, signal } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
@@ -99,12 +99,12 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
       </nav>
       {onTasks && (
         <Part title="Work">
-          <button type="button" className="entry" onClick={() => onTasks()}>Tasks<Badge count={tasksForYou} /></button>
+          <button type="button" className="entry" aria-current={isOnTasks || undefined} onClick={() => onTasks()}>Tasks<Badge count={tasksForYou} /></button>
           {atWork.map(({ task, progress }) => {
             const percent = shownPercent(task, progress)
             const now = progress && currentStep(progress.steps)
             return (
-              <button key={task.id} type="button" className={`entry running-task ${task.status}`} onClick={() => onTasks(task.id)}>
+              <button key={task.id} type="button" className={`entry running-task ${task.status}`} onClick={() => onTasks(task)}>
                 <span className="running-head"><b>{task.repo}</b><span>{task.status === 'needsYou' ? 'Needs you' : percent === null ? 'Working' : `${percent}%`}</span></span>
                 <Bar percent={percent} label={`${task.repo}: ${task.title}`} tone={task.status === 'needsYou' ? 'needsYou' : 'working'} />
                 <small>{task.status === 'working' && now ? now.text : task.title}</small>
@@ -113,7 +113,7 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
           })}
         </Part>
       )}
-      <Part title="People">
+      <Part title="Agents">
         {people.length === 0 && <p className="hint">Nobody yet</p>}
         {people.map((p) => (
           <div key={p.id} className="closable">

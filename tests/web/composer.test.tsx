@@ -21,7 +21,7 @@ const panel = () => within(screen.getByRole('complementary', { name: 'To you' })
 const box = () => panel().getByRole<HTMLTextAreaElement>('combobox', { name: 'Message' })
 const sendButton = () => panel().getByRole<HTMLButtonElement>('button', { name: 'Send' })
 const click = (name: string | RegExp) => userEvent.click(panel().getByRole('button', { name }))
-const options = () => [...panel().queryByRole('listbox', { name: 'People' })?.querySelectorAll('[role="option"]') ?? []].map((o) => o.getAttribute('aria-label'))
+const options = () => [...panel().queryByRole('listbox', { name: 'Agents' })?.querySelectorAll('[role="option"]') ?? []].map((o) => o.getAttribute('aria-label'))
 const fetched = vi.fn<typeof fetch>()
 const body = (n = 0) => JSON.parse(String(fetched.mock.calls[n]![1]!.body))
 

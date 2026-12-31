@@ -30,6 +30,43 @@ describe('short messages', () => {
   })
 })
 
+describe('the width of the menu', () => {
+  const edge = () => screen.getByRole('separator', { name: 'Width of the menu' })
+  const width = () => Number(edge().getAttribute('aria-valuenow'))
+  const drag = (from: number, to: number) => {
+    fireEvent.pointerDown(edge(), { button: 0, clientX: from, pointerId: 1 })
+    fireEvent.pointerMove(edge(), { clientX: to, pointerId: 1 })
+    fireEvent.pointerUp(edge(), { clientX: to, pointerId: 1 })
+  }
+  beforeEach(() => { Object.assign(window, { innerWidth: 1440 }) })
+  it('follows its right edge, and is remembered', () => {
+    const { unmount } = show()
+    expect(width()).toBe(290)
+    drag(290, 400)
+    expect(width()).toBe(400)
+    expect(document.querySelector<HTMLElement>('.app')!.style.getPropertyValue('--menu-chosen')).toBe('400px')
+    unmount()
+    show()
+    expect(width()).toBe(400)
+  })
+  it('stays between its limits, and leaves room for the panel on the right', () => {
+    show()
+    drag(290, 1300)
+    expect(width()).toBe(520)
+    expect(panel().getByRole('separator', { name: 'Width of the panel' }).getAttribute('aria-valuemax')).toBe('496')
+    drag(520, 0)
+    expect(width()).toBe(200)
+  })
+  it('can be changed with the arrow keys, and goes back with a double click', async () => {
+    show()
+    edge().focus()
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowLeft}')
+    expect(width()).toBe(310)
+    await userEvent.dblClick(edge())
+    expect(width()).toBe(290)
+  })
+})
+
 describe('the width of the panel', () => {
   const edge = () => panel().getByRole('separator', { name: 'Width of the panel' })
   const width = () => screen.getByRole('complementary', { name: 'To you' }).style.width
@@ -53,7 +90,7 @@ describe('the width of the panel', () => {
   it('leaves room for the messages, and never gets too narrow to read', () => {
     show()
     drag(1100, 0)
-    expect(width()).toBe('780px')
+    expect(width()).toBe('726px')
     drag(600, 1440)
     expect(width()).toBe('280px')
   })

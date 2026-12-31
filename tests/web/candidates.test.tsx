@@ -68,7 +68,7 @@ describe('meeting someone', () => {
 describe('a candidate', () => {
   it('is apart from the people, and only in their own conversation', async () => {
     show(withClara())
-    expect(within(screen.getByRole('region', { name: 'People' })).queryByText('Clara R News')).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Agents' })).queryByText('Clara R News')).toBeNull()
     expect(within(screen.getByRole('region', { name: 'Your conversations' })).queryByText('Clara R News')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: '+ New conversation' }))
     expect(within(screen.getByRole('dialog')).queryByRole('button', { name: /Clara/ })).toBeNull()
@@ -170,7 +170,7 @@ describe('a successor', () => {
   const marina: Person = { id: 'm', repo: 'ever-news', role: 'researcher', added: true, name: 'Marina R News', photo: '/faces/emma.jpg', assignment: { topic: 'Stocks', text: 'Watch them.', at: '2026-12-26T10:00:00.000Z' } }
   it('is met from the profile, with the same role and gender', async () => {
     show(towerState({ people: [...testConfig.people, marina], states: [{ personId: 'm', status: 'offline', sessions: [], canMeetSuccessor: true, lost: { reason: 'Gone.', ways: [] } }] }))
-    await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: /^Marina/ }))
+    await userEvent.click(within(screen.getByRole('region', { name: 'Agents' })).getByRole('button', { name: /^Marina/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Meet a successor' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Successor of Marina R News' }))
     expect(dialog.queryByLabelText('Project')).toBeNull()
@@ -189,7 +189,7 @@ describe('a successor', () => {
   })
   it('isn’t offered when the server says that it wouldn’t work', async () => {
     show(towerState({ people: [...testConfig.people, marina], states: [{ personId: 'm', status: 'offline', sessions: [], lost: { reason: 'Gone.', ways: [] } }] }))
-    await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: /^Marina/ }))
+    await userEvent.click(within(screen.getByRole('region', { name: 'Agents' })).getByRole('button', { name: /^Marina/ }))
     expect(screen.queryByRole('button', { name: 'Meet a successor' })).toBeNull()
   })
 })

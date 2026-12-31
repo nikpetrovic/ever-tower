@@ -28,7 +28,7 @@ describe('the menu', () => {
     expect(section('Your conversations').getByRole('button', { name: '+ New conversation' })).toBeTruthy()
     expect(section('Your conversations').queryByRole('button', { name: 'Liaisons' })).toBeNull()
     expect(section('Teams and groups').getByRole('button', { name: 'Liaisons' })).toBeTruthy()
-    expect(section('People').getByRole('button', { name: /^Sam W News/ })).toBeTruthy()
+    expect(section('Agents').getByRole('button', { name: /^Sam W News/ })).toBeTruthy()
   })
   it('offers to close only what you created', () => {
     render(tower())

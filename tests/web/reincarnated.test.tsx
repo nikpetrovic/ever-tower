@@ -141,7 +141,7 @@ describe('on the page', () => {
   })
   it('the new person is marked, and the old one is out of the menu but not out of the messages', async () => {
     show({ people, items: [item({ from: 'm', to: 'news-worker', text: 'Old news' })], conversations: [...towerState().conversations, { id: 'x', name: 'Weather', members: ['m', 'c'], updates: 'none' }] })
-    const menu = within(screen.getByRole('region', { name: 'People' }))
+    const menu = within(screen.getByRole('region', { name: 'Agents' }))
     expect(menu.getByRole('button', { name: /^Clara R News.*Reincarnated/ })).toBeTruthy()
     expect(menu.queryByRole('button', { name: /Marina/ })).toBeNull()
     await userEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Open profile of Marina R News' }))
