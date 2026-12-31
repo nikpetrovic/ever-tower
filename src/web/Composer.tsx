@@ -60,12 +60,12 @@ function Everyone({ audience, receivers, people }: { audience: 'all' | 'affected
 }
 
 /** Who of a chat doesn't get the message. */
-function ChatHints({ draft, onDraft, chat, unreachable, blocked, outsiders }: Props & { chat: Chat; unreachable: Person[]; blocked: Person[]; outsiders: Person[] }) {
+function ChatHints({ draft, onDraft, chat, getsLater, unreachable, blocked, outsiders }: Props & { chat: Chat; /** Someone else gets it now, and it isn't urgent. */ getsLater: boolean; unreachable: Person[]; blocked: Person[]; outsiders: Person[] }) {
   return (
     <>
       {draft.only && <p className="role" role="status">Only to {listNames(chat.members.filter((p) => draft.only!.includes(p.id)))}. <button type="button" className="quiet" onClick={() => onDraft({ ...draft, only: undefined, onlyAsker: undefined })}>Send to everyone here</button></p>}
-      {unreachable.length > 0 && <p className="error" role="status">{listNames(unreachable)} {unreachable.length > 1 ? 'are' : 'is'} not running and won’t get this.</p>}
-      {blocked.length > 0 && <p className="error" role="status">Role not active, so nothing is sent to {listNames(blocked)}.</p>}
+      {unreachable.length > 0 && <p className={getsLater ? 'role' : 'error'} role="status">{listNames(unreachable)} {unreachable.length > 1 ? 'are' : 'is'} not running and {getsLater ? `${unreachable.length > 1 ? 'get' : 'gets'} this later` : 'won’t get this'}.</p>}
+      {blocked.length > 0 && <p className={getsLater ? 'role' : 'error'} role="status">Role not active, so {getsLater ? <>{listNames(blocked)} {blocked.length > 1 ? 'get' : 'gets'} this later</> : <>nothing is sent to {listNames(blocked)}</>}.</p>}
       {outsiders.length > 0 && <p className="error" role="status">{listNames(outsiders)} {outsiders.length > 1 ? 'aren’t' : 'isn’t'} in this conversation and won’t get this.</p>}
     </>
   )
@@ -145,8 +145,9 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
     setWarnsOfSecret(false)
     onDraft(next)
   }
+  const unreached = chosen.filter(isUnreachable).map((r) => r.person)
   const sendTo = async (chosen: DraftReceiver[]) => {
-    if (!await send(chosen)) return
+    if (!await send(chosen, unreached)) return
     setConfirming(false)
     // What was typed in the meantime is kept.
     const isSame = latest.current.text === draft.text
@@ -196,7 +197,7 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
       {draft.edits && <p className="role" role="status">You are editing a message you sent. What you send now replaces it.</p>}
       {audience && <Everyone audience={audience} receivers={receivers} people={people} />}
       {listed.length > 0 && <ul className="receivers" aria-label="Receivers">{listed.map((r) => <Receiver key={r.person.id} receiver={r} draft={draft} onDraft={change} />)}</ul>}
-      {chat && <ChatHints draft={draft} onDraft={change} chat={chat} unreachable={chosen.filter((r) => isUnreachable(r) && !r.blocked).map((r) => r.person)} blocked={chosen.filter((r) => r.blocked).map((r) => r.person)} outsiders={taggedPeople(draft.text, people).filter((p) => !chat.members.some((m) => m.id === p.id))} />}
+      {chat && <ChatHints draft={draft} onDraft={change} chat={chat} getsLater={receivers.length > 0 && !draft.urgent} unreachable={chosen.filter((r) => isUnreachable(r) && !r.blocked).map((r) => r.person)} blocked={chosen.filter((r) => r.blocked).map((r) => r.person)} outsiders={taggedPeople(draft.text, people).filter((p) => !chat.members.some((m) => m.id === p.id))} />}
       {question && <AnswerPlaceHint item={question} />}
       {asker && <Suggested name={asker.name} state={ready !== null ? 'ready' : seen ? 'loading' : 'unread'} quoted={draft.text === '' ? null : ready} onUse={useSuggested} onHide={hideSuggested} />}
       <TagBox box={box} text={draft.text} people={chat?.members ?? people} suggestion={ready !== null ? { use: useSuggested, hide: hideSuggested } : undefined} placeholder={ready !== null ? ready : chat ? `Write to ${listNames(chat.members)}. Shift+Enter starts a new line.` : EVERYONE_HINT} offersAll={!chat} onChange={(text) => change(withText(draft, text))} onEnter={onEnter} />

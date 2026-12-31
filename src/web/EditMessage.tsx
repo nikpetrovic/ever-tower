@@ -48,7 +48,7 @@ export function EditMessage({ item, feed, draft, onDraft, chatSize }: Props) {
   // One at a time: the text box holds only one.
   if (draft.edits || !copies.every((c) => c.outgoing!.canEdit)) return problem || null
   const isRunning = (id: string) => (states.find((s) => s.personId === id)?.sessions.length ?? 0) > 0
-  const absent = everyone.filter((p) => !isRunning(p.id) && copies.some((c) => c.outgoing!.state !== 'failed' && c.to?.type === 'person' && c.to.personId === p.id))
+  const absent = everyone.filter((p) => !isRunning(p.id) && copies.some((c) => !['failed', 'waiting'].includes(c.outgoing!.state) && c.to?.type === 'person' && c.to.personId === p.id))
   if (!asks) return <><button type="button" onClick={() => (absent.length > 0 ? setAsks(true) : void start())}>Edit</button>{problem}</>
   return (
     <div className="remove" role="group" aria-label="Edit this message?">

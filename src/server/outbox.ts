@@ -17,7 +17,9 @@ import { folderOfProject } from './projectFolders.ts'
 
 export interface Receiver { personId: string; /** Name of the session that gets the message. */ session: string; /** ID of the closed session to wake for it. */ wake?: string }
 /** `id` is made by the page, so that a repeated request can't send the message again. */
-export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null; /** The conversation it is written in. */ chat?: string; /** The message that this one is a new version of. */ replaces?: string }
+export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null; /** The conversation it is written in. */ chat?: string; /** The message that this one is a new version of. */ replaces?: string; /** Members of the conversation who can't be reached now. They get it when they are back. */ waits?: string[] }
+/** Several messages in one, for someone who couldn't be reached before. */
+export interface Carried { id: string; to: Receiver; chat: Conversation; text: string; rows: OutgoingRow[] }
 
 /** Notes that ask an agent to wait begin with this. */
 export const HOLD = 'hold-'
@@ -156,7 +158,7 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
   const deliverNotes = (notes: OutgoingRow[]): Promise<void> =>
     Promise.all(notes.flatMap((n) => (n.session ? [inTurn(n.removes, () => deliver(n, { session: n.session! }))] : []))).then(() => undefined)
   /** How the message begins that its agent has: when a new version didn't arrive, that is still the one before. */
-  const knownText = (row: OutgoingRow): string | undefined => (row.state === 'failed' ? row.replaces : row.text)
+  const knownText = (row: OutgoingRow): string | undefined => (row.state === 'failed' || row.state === 'waiting' ? row.replaces : row.text)
   const removalNotes = (rows: OutgoingRow[], at: string): OutgoingRow[] => rows.filter((r) => !r.removes).flatMap((r) => {
     const text = knownText(r)
     return text === undefined ? [] : noteAbout(r, at, `removal-${r.id}`, removalText(text))
@@ -172,6 +174,8 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
     if (rows.length === 0 || rows.some((r) => !r.editingAt)) throw new MessageRefused('The message you were editing no longer exists, or isn’t being edited any more.')
     return rows
   }
+  /** Also when another message is bringing it. */
+  const isOnItsWay = (r: OutgoingRow): boolean => r.state === 'sending' || (r.state === 'waiting' && r.carrier !== undefined)
   const nameOf = (id: string) => store.people().find((p) => p.id === id)?.name ?? id
   /** Whether a receiver is the session that has the old version. */
   const hasOld = (o: OutgoingRow, r: Receiver): boolean => r.personId === o.to && (r.wake ? [undefined, r.wake].includes(store.readerOf(o)) : r.session === sessionOf(o))
@@ -182,16 +186,45 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
   }
   /** Those who got the old version, but don't get the new one in the same session. */
   const leftOut = (old: OutgoingRow[], to: Receiver[], at: string): OutgoingRow[] => removalNotes(old.filter((o) => !to.some((r) => hasOld(o, r))), at)
+  /** Copies for those who get it later. Whoever isn't in the conversation, or gets it now, isn't meant. */
+  const waitingRows = ({ id, to, text, urgent, answers, waits = [] }: NewMessage, chat: Conversation | undefined, at: string): OutgoingRow[] => {
+    if (!chat || urgent) return []
+    const members = store.people().filter((p) => waits.includes(p.id) && chat.members.includes(p.id) && !p.former && !p.candidate && !to.some((r) => r.personId === p.id))
+    return members.map((p) => ({ id: `${id}:${p.id}`, at, to: p.id, text, urgent, answers, chat: chat.id, state: 'waiting', reason: null, msgId: null }))
+  }
   return {
+    /** Brings waiting messages to someone who is back. False when nothing was sent, and they wait on. Never twice: when it isn't known whether it arrived, it counts as sent. */
+    async carry({ id, to, chat, text, rows }: Carried): Promise<boolean> {
+      checkReceiver(to)
+      const at = new Date().toISOString()
+      const intro = introFor(to, false, at)
+      const row: OutgoingRow = { id, at, to: to.personId, session: to.session, text, urgent: false, answers: null, chat: chat.id, ...(hasSignal(chat) && { phone: true }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null }
+      store.transaction(() => {
+        store.addOutgoing(row)
+        rows.forEach((r) => store.setCarrier(r.id, id))
+      })
+      await deliver(row, to)
+      const sent = store.outgoingOf(id)[0]
+      if (!sent || sent.state === 'failed') {
+        store.dropCarrier(id)
+        return false
+      }
+      store.transaction(() => rows.forEach((r) => {
+        store.setOutgoing(r.id, { state: sent.state, reason: sent.reason, msgId: sent.msgId ?? id })
+        store.setOutgoingSession(r.id, to.session)
+      }))
+      onChange()
+      return true
+    },
     /** The user begins to write a new version of a message: its agents are asked to wait. Throws at once when that isn't possible. */
     hold(id: string): Promise<void> {
       const rows = store.outgoingOf(id)
       if (rows.length === 0 || rows.some((r) => r.removes)) throw new MessageRefused('This message no longer exists.', 404)
-      if (rows.some((r) => r.state === 'sending')) throw new MessageRefused('This message is still being sent. Try again in a moment.')
+      if (rows.some(isOnItsWay)) throw new MessageRefused('This message is still being sent. Try again in a moment.')
       if (rows.some((r) => store.hasLaterOutgoing(r))) throw new MessageRefused('You have already sent something newer. Write a new message instead.')
       const fresh = rows.filter((r) => !r.editingAt)
       const at = new Date().toISOString()
-      const notes = fresh.filter((r) => r.state !== 'failed').flatMap((r) => noteAbout(r, at, holdId(r, at), holdText(r.text)))
+      const notes = fresh.filter((r) => r.state !== 'failed' && r.state !== 'waiting').flatMap((r) => noteAbout(r, at, holdId(r, at), holdText(r.text)))
       store.transaction(() => {
         fresh.forEach((r) => store.setEditing(r.id, at))
         notes.forEach((n) => store.addOutgoing(n))
@@ -222,7 +255,7 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
     withdraw(id: string): Promise<void> {
       const rows = store.outgoingOf(id)
       if (rows.length === 0) throw new MessageRefused('This message no longer exists.', 404)
-      if (rows.some((r) => r.state === 'sending')) throw new MessageRefused('This message is still being sent. Try again in a moment.')
+      if (rows.some(isOnItsWay)) throw new MessageRefused('This message is still being sent. Try again in a moment.')
       const at = new Date().toISOString()
       const notes = removalNotes(rows, at)
       store.transaction(() => {
@@ -240,8 +273,9 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
       const to = message.to.map(({ wake: sleeper, ...r }) => (sleeper && !retired.has(sleeper) ? { ...r, wake: sleeper } : r))
       if ((audience || to.length > 1) && store.people().some((p) => p.candidate && to.some((r) => r.personId === p.id))) throw new MessageRefused('A candidate only gets messages in their own conversation.')
       const chat = chatFor(message)
-      const isShared = chat !== undefined && to.length > 1
       const at = new Date().toISOString()
+      const later = waitingRows(message, chat, at)
+      const isShared = chat !== undefined && to.length + later.length > 1
       // Asked again after a lost connection, the old version is gone already.
       const old = to.every((r) => store.hasOutgoing(`${id}:${r.personId}`)) ? [] : replacedBy(message)
       checkMissing(old, to)
@@ -251,7 +285,7 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
         return known && startOf(known)
       }
       const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at), due: dueFor(receiver, urgent), start: replaces(receiver) })).map(({ receiver, intro, due, start }) => ({
-        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat: chat.id }), ...(chat && hasSignal(chat) && { phone: true }), ...(isShared && { also: othersIn(to, receiver.personId) }), ...(start && { replaces: start }), ...(due && { due }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
+        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat: chat.id }), ...(chat && hasSignal(chat) && { phone: true }), ...(isShared && { also: othersIn([...to, ...later.map((r) => ({ personId: r.to, session: '' }))], receiver.personId) }), ...(start && { replaces: start }), ...(due && { due }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
       }))
       const isNew = planned.filter(({ row }) => !store.hasOutgoing(row.id))
       isNew.forEach(({ receiver }) => checkReceiver(receiver))
@@ -259,6 +293,7 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
       const saved = store.transaction(() => {
         old.forEach((o) => store.removeOutgoing(o.id, at))
         notes.forEach((n) => store.addOutgoing(n))
+        later.forEach((r) => store.addOutgoing(r))
         return isNew.filter(({ row }) => store.addOutgoing(row))
       })
       if (saved.length > 0) onChange()

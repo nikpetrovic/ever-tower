@@ -205,13 +205,15 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     return add({ key: `${ANSWERED}${id}`, kind: 'copy', chat, item: id, text: summary ? `${name}: ${plainText(summary)}` : note, state: 'waiting' })
   }
 
+  interface Unreached { person: Person; why: string }
   /** The session of a member that gets a message: where the work is, or the one that is woken. */
-  const receiverFor = (person: Person): Receiver | string => {
+  const receiverFor = (person: Person): Receiver | Unreached => {
     const s = states().find((x) => x.personId === person.id)
-    if (s?.roleProblem) return `${person.name} didn’t get it: the role isn’t active at the moment.`
-    if (!s || s.sessions.length === 0) return s?.asleep ? { personId: person.id, session: s.asleep.name, wake: s.asleep.sessionId } : `${person.name} didn’t get it: not running.`
+    if (s?.roleProblem) return { person, why: 'the role isn’t active at the moment' }
+    if (!s || s.sessions.length === 0) return s?.asleep ? { personId: person.id, session: s.asleep.name, wake: s.asleep.sessionId } : { person, why: 'not running' }
     return { personId: person.id, session: s.consoles?.find((c) => c.status === 'working')?.name ?? s.sessions[0]! }
   }
+  const sayUnreached = ({ person, why }: Unreached): string => `${person.name} didn’t get it: ${why}.`
   /** The last message from the phone to each agent, so that “No, wait” never overtakes what it is about. */
   const lastTo = new Map<string, Promise<unknown>>()
   const quoteOf = (text: string) => `“${text.slice(0, 80)}${text.length > 80 ? '…' : ''}”`
@@ -253,13 +255,13 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
       const isStillFor = left.has(chat.id) && store.conversations().some((c) => c.id === chat.id && !c.closed)
       if (open()?.id !== chat.id && !isStillFor) return refuse('Signal has left the conversation.')
       const receivers = to.map(receiverFor)
-      const reached = receivers.filter((r) => typeof r !== 'string')
-      const problems = receivers.filter((r) => typeof r === 'string')
-      if (reached.length === 0) return refuse(problems.join(' '))
+      const reached = receivers.filter((r): r is Receiver => !('why' in r))
+      const problems = receivers.filter((r): r is Unreached => 'why' in r)
+      if (reached.length === 0) return refuse(problems.map(sayUnreached).join(' '))
       const id = phoneMessageId(sentAt)
       const isAnswer = item?.forYou === 'open' && !about?.key.startsWith(ANSWERED) && reached.some((r) => r.personId === asker)
       try {
-        const sending = send({ id, to: reached, text, urgent: false, answers: isAnswer ? item.id : null, chat: chat.id })
+        const sending = send({ id, to: reached, text, urgent: false, answers: isAnswer ? item.id : null, chat: chat.id, ...(problems.length > 0 && { waits: problems.map((p) => p.person.id) }) })
         setRow(key, 'passed')
         await sending
       } catch (error) {
@@ -267,7 +269,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
       }
       const nameOf = (person: string) => members.find((p) => p.id === person)?.name ?? person
       const lost = store.outgoingOf(id).filter((o) => o.state === 'failed' || o.state === 'unknown').map((o) => `${nameOf(o.to)} ${o.state === 'failed' ? 'didn’t get it' : 'may not have got it'}. ${o.reason ?? ''}`.trim())
-      if (problems.length + lost.length > 0) tell([...problems, ...lost].join(' '), phone)
+      if (problems.length + lost.length > 0) tell([...problems.map((p) => `${p.person.name} gets it later: ${p.why}.`), ...lost].join(' '), phone)
     }
   }
 
@@ -312,7 +314,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   const membersOf = (chat: Conversation | undefined): Person[] => known().filter((p) => chat?.members.includes(p.id))
   const namesOf = (people: Person[]) => list.format(people.map((p) => p.name))
   const unreachable = (people: Person[]): string => {
-    const away = people.filter((p) => typeof receiverFor(p) === 'string')
+    const away = people.filter((p) => 'why' in receiverFor(p))
     return away.length > 0 ? ` Can’t be reached now: ${namesOf(away)}.` : ''
   }
   const welcome = (chat: Conversation) => {
@@ -365,7 +367,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   const notClear = (names: string[]) => tell(`it isn’t clear who ${list.format(names)} is, so nothing has changed. You can talk to: ${namesOf(known())}. Write the whole name if two have the same first name.`)
   /** “Hey Max” to someone who isn't in the conversation: Signal moves there, and takes the message along. */
   const greet = (people: Person[], text: string, sentAt: number, tooOld: string | null): void => {
-    const away = people.map(receiverFor).filter((r) => typeof r === 'string')
+    const away = people.map(receiverFor).filter((r) => 'why' in r).map(sayUnreached)
     const reason = tooOld ? `it ${tooOld}` : away.length === people.length ? away.join(' ') : null
     const chat = reason === null ? chatWith(people) : open()
     if (!add({ key: `phone:${sentAt}`, kind: 'phone', chat: chat?.id ?? '', text, state: reason === null ? 'waiting' : 'received', ...(reason !== null && { reason: `Not passed on. ${reason}` }) })) return
@@ -388,7 +390,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     if (command.type === 'back') return goBack(sentAt)
     if (command.type === 'unclear') return notClear(command.names)
     const here = membersOf(open())
-    const others = known().filter((p) => !here.some((h) => h.id === p.id) && typeof receiverFor(p) !== 'string')
+    const others = known().filter((p) => !here.some((h) => h.id === p.id) && !('why' in receiverFor(p)))
     tell(`you are ${here.length > 0 ? `talking with ${namesOf(here)}` : 'not talking with any agent'}.${others.length > 0 ? ` You can also write “Hey” and a name: ${namesOf(others)}.` : ''}${unreachable(known())}`)
   }
 

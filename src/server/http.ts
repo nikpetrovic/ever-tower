@@ -349,6 +349,7 @@ function addMessages(app: FastifyInstance, { store, outbox }: Deps): void {
     audience: z.enum(['all', 'affected']).nullable().optional(),
     chat: z.string().min(1).optional(),
     replaces: z.string().min(1).optional(),
+    waits: z.array(z.string().min(1)).max(100).optional(),
   })
   app.post('/api/messages', (request, reply) => {
     // The result arrives as a live event: sending takes a few seconds.

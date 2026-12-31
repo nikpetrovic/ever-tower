@@ -49,6 +49,10 @@ export interface OutgoingRow extends Outgoing { id: string; at: string; /** Pers
   replaces?: string
   /** Since when the user has been writing a new version. */
   editingAt?: string
+  /** The message that brought it to someone who couldn't be reached before. It has no copy of its own in the session. */
+  carrier?: string
+  /** It may not have been meant for them: found later, in a conversation from before messages waited. */
+  background?: boolean
 }
 export interface Facts {
   sessions: SessionRow[]; subagents: Set<string>; sends: SendRow[]; receipts: ReceiptRow[]
@@ -79,6 +83,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS touches (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE TABLE IF NOT EXISTS closings (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS typed (session TEXT, at TEXT, PRIMARY KEY (session, at));
+  CREATE TABLE IF NOT EXISTS caught_up (id INTEGER PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT, session TEXT, removed_at TEXT, removes TEXT, intro TEXT, chat TEXT, also TEXT, replaces TEXT, editing_at TEXT, phone TEXT, due TEXT);
   CREATE TABLE IF NOT EXISTS introduced (session TEXT PRIMARY KEY, text TEXT, at TEXT);
   CREATE TABLE IF NOT EXISTS hidden (item TEXT PRIMARY KEY);
@@ -142,11 +147,11 @@ function preparePrivateFile(file: string): void {
 
 export type Store = ReturnType<typeof openStore>
 
-type StoredOutgoing = Omit<OutgoingRow, 'urgent' | 'audience' | 'session' | 'removedAt' | 'removes' | 'intro' | 'chat' | 'also' | 'phone' | 'replaces' | 'editingAt' | 'due'>
-  & { urgent: number; audience: 'all' | 'affected' | null; session: string | null; removedAt: string | null; removes: string | null; intro: string | null; chat: string | null; also: string | null; phone: string | null; replaces: string | null; editingAt: string | null; due: string | null }
-const SELECT_OUTGOING = 'SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId, audience, session, removed_at AS removedAt, removes, intro, chat, also, phone, replaces, editing_at AS editingAt, due FROM outgoing'
-const outgoingFrom = ({ urgent, audience, session, removedAt, removes, intro, chat, also, phone, replaces, editingAt, due, ...o }: StoredOutgoing): OutgoingRow =>
-  ({ ...o, urgent: urgent === 1, ...(audience && { audience }), ...(session && { session }), ...(removedAt && { removedAt }), ...(removes && { removes }), ...(intro && { intro }), ...(chat && { chat }), ...(also && { also }), ...(phone && { phone: true }), ...(replaces && { replaces }), ...(editingAt && { editingAt }), ...(due && { due }) })
+type StoredOutgoing = Omit<OutgoingRow, 'urgent' | 'audience' | 'session' | 'removedAt' | 'removes' | 'intro' | 'chat' | 'also' | 'phone' | 'replaces' | 'editingAt' | 'due' | 'carrier' | 'background'>
+  & { urgent: number; audience: 'all' | 'affected' | null; session: string | null; removedAt: string | null; removes: string | null; intro: string | null; chat: string | null; also: string | null; phone: string | null; replaces: string | null; editingAt: string | null; due: string | null; carrier: string | null; background: string | null }
+const SELECT_OUTGOING = 'SELECT id, at, person AS "to", text, urgent, answers, state, reason, msg_id AS msgId, audience, session, removed_at AS removedAt, removes, intro, chat, also, phone, replaces, editing_at AS editingAt, due, carrier, background FROM outgoing'
+const outgoingFrom = ({ urgent, audience, session, removedAt, removes, intro, chat, also, phone, replaces, editingAt, due, carrier, background, ...o }: StoredOutgoing): OutgoingRow =>
+  ({ ...o, urgent: urgent === 1, ...(audience && { audience }), ...(session && { session }), ...(removedAt && { removedAt }), ...(removes && { removes }), ...(intro && { intro }), ...(chat && { chat }), ...(also && { also }), ...(phone && { phone: true }), ...(replaces && { replaces }), ...(editingAt && { editingAt }), ...(due && { due }), ...(carrier && { carrier }), ...(background && { background: true }) })
 
 type StoredSignal = Omit<SignalRow, 'stamps'> & { stamps: string }
 const signalFrom = (r: StoredSignal): SignalRow => ({ ...r, stamps: JSON.parse(r.stamps) as number[] })
@@ -159,7 +164,7 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request']]] as const) {
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due', 'carrier', 'background']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
   }
@@ -276,8 +281,8 @@ export function openStore(file: string, config: Config) {
 
     // The user's own messages
     /** False when a message with this id exists already. */
-    addOutgoing: (o: OutgoingRow) => run(`INSERT OR IGNORE INTO outgoing (id, at, person, text, urgent, answers, state, reason, msg_id, audience, session, removes, intro, chat, also, phone, replaces, due)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId, o.audience ?? null, o.session ?? null, o.removes ?? null, o.intro ?? null, o.chat ?? null, o.also ?? null, o.phone ? '1' : null, o.replaces ?? null, o.due ?? null),
+    addOutgoing: (o: OutgoingRow) => run(`INSERT OR IGNORE INTO outgoing (id, at, person, text, urgent, answers, state, reason, msg_id, audience, session, removes, intro, chat, also, phone, replaces, due, background)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, o.id, o.at, o.to, o.text, Number(o.urgent), o.answers, o.state, o.reason, o.msgId, o.audience ?? null, o.session ?? null, o.removes ?? null, o.intro ?? null, o.chat ?? null, o.also ?? null, o.phone ? '1' : null, o.replaces ?? null, o.due ?? null, o.background ? '1' : null),
     /** One message, or all copies of a message to several people, unless it is removed. */
     outgoingOf: (id: string): OutgoingRow[] => all<StoredOutgoing>(`${SELECT_OUTGOING} WHERE (id = ? OR id LIKE ? ESCAPE '!') AND removed_at IS NULL ORDER BY rowid`, id, `${id.replace(/[!%_]/g, '!$&')}:%`).map(outgoingFrom),
     removeOutgoing: (id: string, at: string) => run('UPDATE outgoing SET removed_at = ? WHERE id = ? AND removed_at IS NULL', at, id),
@@ -293,12 +298,25 @@ export function openStore(file: string, config: Config) {
     hasOutgoing: (id: string) => get('SELECT 1 FROM outgoing WHERE id = ?', id) !== undefined,
     /** Messages to a person that may have been sent, but aren't in a session file yet. */
     unreadOutgoing: (person: string): OutgoingRow[] => all<StoredOutgoing>(`${SELECT_OUTGOING}
-      WHERE person = ? AND state != 'failed' AND id NOT IN (SELECT msg_id FROM receipts WHERE msg_id IS NOT NULL) ORDER BY at, rowid`, person).map(outgoingFrom),
+      WHERE person = ? AND state NOT IN ('failed', 'waiting') AND carrier IS NULL AND id NOT IN (SELECT msg_id FROM receipts WHERE msg_id IS NOT NULL) ORDER BY at, rowid`, person).map(outgoingFrom),
     setOutgoing: (id: string, o: Pick<OutgoingRow, 'state' | 'reason' | 'msgId'>) => run('UPDATE outgoing SET state = ?, reason = ?, msg_id = ? WHERE id = ?', o.state, o.reason, o.msgId, id),
     /** A session may have another name once it is awake. */
     setOutgoingSession: (id: string, session: string) => run('UPDATE outgoing SET session = ? WHERE id = ?', session, id),
     /** For the start: whatever was being sent when EverTower stopped has an unknown end. */
-    forgetSending: () => run("UPDATE outgoing SET state = 'unknown', reason = 'EverTower was stopped while sending. The message may or may not have been sent.' WHERE state = 'sending'"),
+    forgetSending: () => run("UPDATE outgoing SET state = 'unknown', reason = 'EverTower was stopped while sending. The message may or may not have been sent.' WHERE state = 'sending' OR (state = 'waiting' AND carrier IS NOT NULL)"),
+
+    /** What nobody has begun to bring to its agent yet, oldest first. Not while the user is changing it. */
+    waitingOutgoing: (): OutgoingRow[] => all<StoredOutgoing>(`${SELECT_OUTGOING} WHERE state = 'waiting' AND carrier IS NULL AND removed_at IS NULL AND editing_at IS NULL ORDER BY at, rowid`).map(outgoingFrom),
+    setCarrier: (id: string, carrier: string | null) => run("UPDATE outgoing SET carrier = ? WHERE id = ? AND state = 'waiting'", carrier, id),
+    /** Only for a message that brought others and didn't arrive: they wait again. */
+    dropCarrier(id: string): void {
+      store.transaction(() => {
+        run("UPDATE outgoing SET carrier = NULL WHERE carrier = ? AND state = 'waiting'", id)
+        run("DELETE FROM outgoing WHERE id = ? AND state = 'failed'", id)
+      })
+    },
+    /** True only the first time. */
+    beginCatchingUp: (): boolean => run('INSERT OR IGNORE INTO caught_up VALUES (1)'),
 
     /** What a session was told about itself and the team, and when. */
     introduction: (session: string) => get<{ text: string; at: string }>('SELECT text, at FROM introduced WHERE session = ?', session),

@@ -1,3 +1,4 @@
+import { isCatchUp } from '../shared/catchUp.ts'
 import { isSameRole } from '../shared/roles.ts'
 import { isFromPhone } from '../shared/signal.ts'
 import { createHash } from 'node:crypto'
@@ -142,6 +143,7 @@ function pairReplies({ outgoing, receipts }: Facts, d: Directory): Map<ReceiptRo
   const pairs = new Map<ReceiptRow, OutgoingRow>()
   const taken = new Set<OutgoingRow>()
   const isSame = (o: OutgoingRow, r: ReceiptRow) => {
+    if (o.carrier || o.state === 'waiting') return false
     if (o.msgId || r.msgId === o.id) return (o.msgId ?? o.id) === r.msgId
     // The copy can arrive before the helper has told us the id.
     return (o.state === 'sending' || o.state === 'unknown') && d.personForSession(r.sessionId) === o.to
@@ -154,10 +156,16 @@ function pairReplies({ outgoing, receipts }: Facts, d: Directory): Map<ReceiptRo
   return pairs
 }
 
-function replyItems(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): Item[] {
-  const read = new Set(replies.values())
+/** Everything its agent has read. What was brought later is read when the message that brought it is. */
+function readOf({ outgoing }: Facts, replies: Map<ReceiptRow, OutgoingRow>): Set<OutgoingRow> {
+  const own = new Set(replies.values())
+  const carriers = new Set([...own].map((o) => o.id))
+  return new Set([...own, ...outgoing.filter((o) => o.carrier && carriers.has(o.carrier))])
+}
+
+function replyItems(facts: Facts, read: Set<OutgoingRow>, d: Directory): Item[] {
   // A note about a removed message matters to the user only when it didn't arrive.
-  const isShown = (o: OutgoingRow) => !o.removedAt && (!o.removes || (!o.id.startsWith(HOLD) && !read.has(o) && (o.state === 'failed' || o.state === 'unknown')))
+  const isShown = (o: OutgoingRow) => !o.removedAt && !isCatchUp(o.id) && (!o.removes || (!o.id.startsWith(HOLD) && !read.has(o) && (o.state === 'failed' || o.state === 'unknown')))
   const latest = new Map(facts.outgoing.filter((o) => !o.removes && !o.removedAt).map((o) => [o.to, o]))
   const holds = new Map(facts.outgoing.filter((o) => o.id.startsWith(HOLD)).map((o) => [o.id, o]))
   const editing = (o: OutgoingRow): Outgoing['editing'] => {
@@ -188,7 +196,7 @@ function stillCounts({ closings }: Facts, replies: Map<ReceiptRow, OutgoingRow>)
 }
 
 /** A message to several agents at once says nothing about what one of them has asked. */
-const isPersonal = (o: Pick<OutgoingRow, 'audience' | 'answers' | 'also'>) => !o.also && (!o.audience || o.answers !== null)
+const isPersonal = (o: Pick<OutgoingRow, 'id' | 'audience' | 'answers' | 'also'>) => !o.also && !isCatchUp(o.id) && (!o.audience || o.answers !== null)
 
 /** Where the user last wrote to a session before a time: in a conversation, or in the session itself. */
 type LastWritten = (sessionId: string, at: string) => { chat?: string | undefined; typedAt?: string }
@@ -425,7 +433,7 @@ export function createJoiner(store: Store) {
     const speaks = speaksToYou(facts, replies, d)
     const answers = answersToYou(facts, replies, speaks)
     // A message that didn't reach its agent settles nothing.
-    const read = new Set(replies.values())
+    const read = readOf(facts, replies)
     const counts = stillCounts(facts, replies)
     const settling = facts.outgoing.filter((o) => counts(o) && (read.has(o) || o.state === 'sending' || o.state === 'sent'))
     const answering = new Map([...replies].filter(([, o]) => counts(o)))
@@ -437,7 +445,7 @@ export function createJoiner(store: Store) {
     // Nobody is left who could take the answer. A note stays: it is in the project, for whoever works there now.
     const withoutFormer = (i: Item): Item => (i.forYou === 'open' && i.via !== 'note' && d.isFormer(i.from) ? { ...i, forYou: 'done' } : i)
     const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
-    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, replies, d), ...answerItems(settling, answers, d, chats), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks, chats)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(withoutFormer).map(putAside)
+    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, read, d), ...answerItems(settling, answers, d, chats), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks, chats)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(withoutFormer).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {

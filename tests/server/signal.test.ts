@@ -310,11 +310,12 @@ describe('with agents', () => {
     expect(send).toHaveBeenCalledTimes(1)
     expect(texts().at(-1)).toContain('more than an hour late')
   })
-  it('wakes an agent, and names those who can’t get it', async () => {
+  it('wakes an agent, and names those who get it later', async () => {
     states = [open('news-liaison', { sessions: [], status: 'offline', asleep: { sessionId: 's1', name: 'old' } as PersonState['asleep'] }), open('news-worker', { sessions: [], status: 'offline' })]
     await from('Go on')
     expect(send.mock.lastCall![0].to).toEqual([{ personId: 'news-liaison', session: 'old', wake: 's1' }])
-    expect(texts()[0]).toContain(`${nameOf('news-worker')} didn’t get it`)
+    expect(texts()[0]).toContain(`${nameOf('news-worker')} gets it later`)
+    expect(send.mock.lastCall![0].waits).toEqual(['news-worker'])
   })
   it('says when sending failed', async () => {
     send.mockRejectedValue(new Error('No such session.'))

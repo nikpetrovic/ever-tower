@@ -11,7 +11,7 @@ function useConsequence(item: Item): string {
   const { everyone, states } = useContext(DirectoryContext)
   const author = useParty(item.from).name
   if (!item.outgoing) return `It disappears only here. ${author} isn’t told.`
-  const sent = (item.copies ?? [item]).filter((c) => c.outgoing!.state !== 'failed' || c.outgoing!.edited)
+  const sent = (item.copies ?? [item]).filter((c) => !['failed', 'waiting'].includes(c.outgoing!.state) || c.outgoing!.edited)
   if (sent.length === 0) return 'It was not sent, so nobody has to be told.'
   const receivers = everyone.filter((p) => sent.some((c) => c.to?.type === 'person' && c.to.personId === p.id))
   const isRunning = (id: string) => (states.find((s) => s.personId === id)?.sessions.length ?? 0) > 0
