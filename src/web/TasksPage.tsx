@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { needsDecision, requestsIn } from '../shared/requests.ts'
 import { queueKey } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
-import { isLead } from '../shared/lead.ts'
+import { isLead, ONLY_INFORMATION } from '../shared/lead.ts'
 import type { Item, Person, QueueState, WorkflowState } from '../shared/types.ts'
 import { forUser } from '../shared/waiting.ts'
 import { leads } from '../shared/workflows.ts'
@@ -16,7 +16,7 @@ import type { TasksPlace } from './usePage.ts'
 
 const MINUTE = 60_000
 /** Where a draft for the worker begins. The user says what should become of it. */
-const fromReport = ({ title, repo, file, report }: Task): Content => ({ ...emptyTask(repo), goal: `The research “${title}” is done.${file ? ` Read its report first: ${file}` : `\n\n${report}`}\n\nWhat should be built from it: ` })
+const fromReport = ({ title, repo, file, report }: Task): Content => ({ ...emptyTask(repo), goal: `The research “${title}” is done.${file ? ` Read its report first: ${file}` : ''}\n${ONLY_INFORMATION}${file ? '' : `\n\n${(report ?? '').split('\n').map((l) => `> ${l}`).join('\n')}`}\n\nWhat should be built from it: ` })
 
 interface Props { place: TasksPlace; onPlace: (place: TasksPlace) => void; queue: QueueState; projects: string[]; people: Person[]; workflows: WorkflowState[]; items: Item[]; onSaved: () => Promise<void>; onShow: (itemId: string) => void; onMeet: () => void }
 
