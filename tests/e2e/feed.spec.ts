@@ -533,6 +533,11 @@ test('announces a new agent, and adds it with a name and a photo', async ({ page
   expect(box.y).toBeGreaterThan(field.y)
   expect(field.height).toBeCloseTo((await dialog.getByLabel('Topic').boundingBox())!.height, 0)
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'dropdown.png') })
+  // Beside the window: only the list closes.
+  await page.mouse.click(5, 5)
+  await expect(page.getByRole('listbox')).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('combobox', { name: 'Role' }).click()
   await page.keyboard.press('Escape')
   await expect(list).toHaveCount(0)
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'details.png') })
