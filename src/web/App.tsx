@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { gather } from '../shared/broadcast.ts'
 import { needsDecision } from '../shared/requests.ts'
@@ -37,7 +38,10 @@ import { useTower } from './useTower.ts'
 import { WorkflowDialog } from './WorkflowDialog.tsx'
 import { GroupsDialog } from './GroupsDialog.tsx'
 import type { GroupState } from '../shared/groups.ts'
-import { TasksDialog } from './TasksDialog.tsx'
+import { MENU, useMenuWidth, widestMenu } from './menuWidth.ts'
+import { ResizeEdge } from './ResizeEdge.tsx'
+import { TasksPage } from './TasksPage.tsx'
+import { useTasksPlace } from './useTasksPlace.ts'
 import { useUnread } from './useUnread.ts'
 import { Welcome } from './Welcome.tsx'
 import { PlacesDialog } from './Places.tsx'
@@ -59,9 +63,20 @@ export function App() {
 const sessionOf = ({ repo, tool }: Person, { sessionId, name, status }: Console): RunningAgent =>
   ({ sessionId: sessionId!, name, project: repo, path: '…', status, ...(tool && { tool }) })
 
+const Notices = ({ connected, warnings }: { connected: boolean; warnings: string[] }) => (
+  <>
+    {!connected && <p className="notice" role="status">Reconnecting… New messages will appear when ever-tower is back.</p>}
+    {warnings.map((w) => <p key={w} className="notice" role="status">{w}</p>)}
+  </>
+)
+
 export function Tower({ state, connected, reload }: { state: TowerState; connected: boolean; reload: () => Promise<void> }) {
   const [storedView, setView] = useStored('view', 'List')
-  const [currentId, setCurrentId] = useStored('conversation', EVERYTHING)
+  const [currentId, storeCurrentId] = useStored('conversation', EVERYTHING)
+  const [menuWidth, setMenuWidth] = useMenuWidth()
+  /** Set while the Tasks page is open instead of a conversation. */
+  const [tasksPlace, setTasksPlace] = useTasksPlace()
+  const setCurrentId = (id: string) => { setTasksPlace(null); storeCurrentId(id) }
   /** What the user has turned off, so that everything is shown at first. */
   const [turnedOff, setTurnedOff] = useStored('kindsOff', '')
   const kinds = useMemo(() => new Set(KINDS.map((k) => k.kind).filter((k) => !turnedOff.split(' ').includes(k))), [turnedOff])
@@ -91,14 +106,12 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const conversations = useMemo(() => inUse.filter((c) => !c.closed), [inUse])
   const [showsRoles, setShowsRoles] = useState(false)
   const [showsWorkflows, setShowsWorkflows] = useState(false)
-  const [showsTasks, setShowsTasks] = useState(false)
-  const [firstTask, setFirstTask] = useState<string | null>(null)
   const [showsPlaces, setShowsPlaces] = useState(false)
   const closePlaces = useCallback(() => setShowsPlaces(false), [])
   const [showsSignal, setShowsSignal] = useState(false)
   const closeSignal = useCallback(() => setShowsSignal(false), [])
   const closeRoles = useCallback(() => setShowsRoles(false), [])
-  const closeTasks = useCallback(() => setShowsTasks(false), [])
+  const isOnTasks = tasksPlace !== null && state.queue !== undefined
   const closeWorkflows = useCallback(() => setShowsWorkflows(false), [])
   /** What is due and when it last ran changes while the page is open. */
   const openWorkflows = () => { setShowsWorkflows(true); void reload() }
@@ -147,17 +160,18 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const closeProfile = useCallback(() => setProfileId(null), [])
   // The windows show several conversations at once, so they have the panel too.
   const hasPanel = conversation.id === EVERYTHING || view === 'Windows'
-  const showsPanel = hasPanel && everyone.length > 0 && toYou === 'open' && profileId === null
+  const showsPanel = !isOnTasks && hasPanel && everyone.length > 0 && toYou === 'open' && profileId === null
   const chatItems = useMemo(() => (chat ? selectItems(allItems, chat, filters) : []), [allItems, chat, filters])
   const toYouItems = useMemo(() => forYou.filter((i) => !i.outgoing), [forYou])
   const windows = useMemo(() => conversations.filter((c) => !candidates.some((p) => c.members.includes(p.id))), [conversations, candidates])
   const inChats = useMemo(() => allForYou.filter((i) => !i.outgoing), [allForYou])
   const onScreen = useMemo(() => {
+    if (isOnTasks) return []
     if (chat) return chatItems.filter((i) => !i.outgoing)
     // Only what the windows show, so without the kinds that are turned off.
     const inWindows = view === 'Windows' ? windows.filter(isChat).flatMap((c) => selectItems(items, c, filters)) : []
     return [...(showsPanel ? toYouItems : []), ...inWindows.filter((i) => !i.outgoing)]
-  }, [chat, chatItems, showsPanel, toYouItems, view, windows, items, filters])
+  }, [isOnTasks, chat, chatItems, showsPanel, toYouItems, view, windows, items, filters])
   const countUnread = useUnread(inChats, onScreen)
   const unread = Object.fromEntries(state.conversations.flatMap((c) => (c.id === EVERYTHING ? [[c.id, countUnread(toYouItems)]] : isChat(c) ? [[c.id, countUnread(inChats.filter((i) => i.chat === c.id))]] : [])))
 
@@ -211,15 +225,22 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     setMetId(null)
   }, [metChat, setCurrentId])
   const isNew = everyone.length === 0 && !chat
-  const inWindows = view === 'Windows' && !isNew
+  const inWindows = view === 'Windows' && !isNew && !isOnTasks
   const profile = everyone.find((p) => p.id === profileId)
   const newConversation = () => setDialog({ editing: null })
 
   return (
     <DirectoryContext value={directory}><ReadingContext value={reading}>
-      <div className="app">
-        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && ((id) => { setFirstTask(id ?? null); setShowsTasks(true) })} atWork={(state.queue?.tasks ?? []).filter((t) => t.status === 'working' || t.status === 'needsYou').map((task) => ({ task, progress: state.queue?.progress?.[task.id] }))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou' || needsDecision(t, state.queue!.tasks)).length ?? 0} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
-        <main>
+      <div className="app" style={{ '--menu-chosen': `${menuWidth}px` } as CSSProperties}>
+        {!inWindows && <div className="menu">
+          <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={isOnTasks ? '' : conversation.id} isOnTasks={isOnTasks} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && ((task) => setTasksPlace(task ? { project: task.repo, task: task.id } : {}))} atWork={(state.queue?.tasks ?? []).filter((t) => t.status === 'working' || t.status === 'needsYou').map((task) => ({ task, progress: state.queue?.progress?.[task.id] }))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou' || needsDecision(t, state.queue!.tasks)).length ?? 0} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />
+          <ResizeEdge label="Width of the menu" side="right" width={menuWidth} min={MENU.min} max={widestMenu} standard={MENU.standard} onWidth={setMenuWidth} />
+        </div>}
+        {isOnTasks && <main>
+          <Notices connected={connected} warnings={warnings} />
+          <TasksPage place={tasksPlace} onPlace={setTasksPlace} queue={state.queue!} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} items={items} onSaved={reload} onShow={showInList} />
+        </main>}
+        {!isOnTasks && <main>
           <header className="top">
             {inWindows && <Logo />}
             <h1>{isNew ? 'Welcome to EverTower' : inWindows ? 'Your windows' : conversation.name}</h1>
@@ -236,21 +257,19 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
             {unseen.length > 0 && !isNew && <button type="button" className="new-agents" onClick={() => openAgent(unseen[0]!)}>{unseen.length} new agent{unseen.length > 1 && 's'}</button>}
             {hasPanel && !isNew && <button type="button" className={openCount > 0 ? 'to-you-button waiting' : 'to-you-button'} aria-pressed={toYou === 'open'} onClick={() => setToYou(toYou === 'open' ? 'closed' : 'open')}>To you ({openCount})</button>}
           </header>
-          {!connected && <p className="notice" role="status">Reconnecting… New messages will appear when ever-tower is back.</p>}
-          {warnings.map((w) => <p key={w} className="notice" role="status">{w}</p>)}
+          <Notices connected={connected} warnings={warnings} />
           {chat && <ChatView key={chat.id} conversation={chat} members={[...people, ...candidates].filter(isMember)} items={chatItems} feed={allItems} draft={draft} onDraft={setDraft} typed={typed[chat.id]} onTyped={(t) => setTyped((all) => ({ ...all, [chat.id]: t }))} onDecided={reload} />}
           {isNew && <Welcome running={running} places={state.places ?? []} onConnect={openAgent} />}
           {view === 'List' && !isNew && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
           {view === 'List' && !isNew && <AtWork people={people.filter(isMember)} />}
           {inWindows && <WindowsView conversations={windows} people={people} items={items} filters={filters} filterKey={filterKey} repos={repos} />}
           {view === 'Lanes' && !isNew && <LanesView key={`${conversation.id} ${filterKey}`} conversationId={conversation.id} conversationName={conversation.name} items={shown} people={people.filter(isMember)} missing={people.filter((p) => !isMember(p))} onShowEveryone={showEveryoneInLanes} repos={repos} />}
-        </main>
+        </main>}
         {dialog && <ConversationDialog people={people} canChooseSignal={canJoin(state.signal)} signalIn={conversations.find(hasSignal)?.name ?? null} editing={dialog.editing} onClose={closeDialog} onSaved={afterSave} />}
         {isMeeting && <CandidateDialog projects={state.projects} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} succeeds={isMeeting.succeeds} group={isMeeting.group} onClose={closeMeeting} onMet={async ({ id }) => { await reload(); setMetId(id) }} />}
         {showsSignal && state.signal && <SignalDialog signal={state.signal} onClose={closeSignal} />}
         {showsPlaces && state.places && <PlacesDialog places={state.places} onClose={closePlaces} />}
         {showsGroups && state.groups && <GroupsDialog groups={state.groups} projects={state.projects} people={everyone} onClose={closeGroups} onSaved={reload} onLiaison={(group) => { closeGroups(); setMeeting({ group }) }} onPerson={(id) => { closeGroups(); setProfileId(id) }} />}
-        {showsTasks && state.queue && <TasksDialog first={firstTask} queue={state.queue} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} onClose={closeTasks} onSaved={reload} />}
         {showsWorkflows && <WorkflowDialog imports={state.imports} roles={roles} workflows={state.workflows ?? []} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={people} states={states} onClose={closeWorkflows} onSaved={reload} />}
         {showsRoles && <RoleDialog ai={state.imports?.ai ?? null} canMerge={state.imports !== undefined} places={state.places} rolesDir={state.rolesDir} roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} onClose={closeAgent} onAdded={reload} />}

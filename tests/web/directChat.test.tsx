@@ -16,7 +16,7 @@ function Page() {
   return <Tower state={towerState({ conversations })} connected reload={async () => setConversations([...server])} />
 }
 const show = (own: Conversation[] = []) => { server = [...towerState().conversations, ...own]; render(<Page />) }
-const start = () => userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: 'Chat with Sam W News' }))
+const start = () => userEvent.click(within(screen.getByRole('region', { name: 'Agents' })).getByRole('button', { name: 'Chat with Sam W News' }))
 const title = () => within(screen.getByRole('main')).getByRole('heading', { level: 1 }).textContent
 const requests = () => vi.mocked(fetch).mock.calls.filter(([, r]) => r?.method).map(([url, r]) => [r!.method, url, r!.body ? JSON.parse(String(r!.body)) : null])
 

@@ -24,13 +24,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const profile = async (name: string) => {
-  await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: new RegExp(`^${name}`) }))
+  await userEvent.click(within(screen.getByRole('region', { name: 'Agents' })).getByRole('button', { name: new RegExp(`^${name}`) }))
   return within(screen.getByRole('complementary', { name: `Profile of ${name}` }))
 }
 
 it('the topic tells people with the same role apart', async () => {
   show()
-  expect(within(screen.getByRole('region', { name: 'People' })).getByText('ever-news researcher · Weather API')).toBeTruthy()
+  expect(within(screen.getByRole('region', { name: 'Agents' })).getByText('ever-news researcher · Weather API')).toBeTruthy()
   expect(matchPeople([...testConfig.people, marina], 'weather').map((p) => p.id)).toEqual(['m'])
 })
 it('is shown in the profile and can be changed there', async () => {

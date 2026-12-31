@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
+import { useState } from 'react'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Progress } from '../../src/shared/steps.ts'
 import type { Task } from '../../src/shared/tasks.ts'
 import type { TaskRequest } from '../../src/shared/requests.ts'
-import type { Person } from '../../src/shared/types.ts'
-import { TasksDialog } from '../../src/web/TasksDialog.tsx'
+import type { Item, Person, PersonState } from '../../src/shared/types.ts'
+import { DirectoryContext } from '../../src/web/people.tsx'
+import { TasksPage } from '../../src/web/TasksPage.tsx'
+import { parsePlace, placeHash } from '../../src/web/useTasksPlace.ts'
+import type { TasksPlace } from '../../src/web/useTasksPlace.ts'
+import { item } from '../items.ts'
 
 const task = (id: string, o: Partial<Task> = {}): Task => ({ id, repo: 'ever-news', title: id, goal: 'G', notIncluded: '', doneWhen: '', status: 'draft', position: 1, at: '2026-12-30T10:00:00.000Z', author: null, workflow: null, startedAt: null, endedAt: null, report: null, ...o })
 const people = ['ever-admin', 'ever-news'].map((repo): Person => ({ id: repo, repo, role: 'worker', name: repo, photo: '/x.jpg' }))
@@ -14,9 +19,18 @@ const part = (o: Partial<TaskRequest> = {}): TaskRequest => ({ id: 'r', name: 'S
 const find = task('find', { repo: 'ever-admin', request: part({ showFirst: true }) })
 const build = task('build', { request: part({ after: ['find'] }) })
 const calls = vi.fn(async (_url: string, _init?: { method: string; body?: string }) => new Response(null, { status: 204 }))
-const show = (tasks: Task[], holdUps = {}, progress: Record<string, Progress> = {}, first: string | null = null) => render(<TasksDialog first={first} queue={{ tasks, holdUps, progress }} projects={['ever-admin', 'ever-news']} people={people} workflows={[]} onClose={() => {}} onSaved={async () => {}} />)
+const show = (tasks: Task[], holdUps = {}, progress: Record<string, Progress> = {}, first: TasksPlace = { project: 'ever-news' }, o: { items?: Item[]; states?: PersonState[]; people?: Person[] } = {}) => {
+  const all = o.people ?? people
+  function Page() {
+    const [place, setPlace] = useState(first)
+    return <DirectoryContext value={{ people: all, everyone: all, states: o.states ?? [], yourPhoto: null, openPerson: () => {} }}><TasksPage place={place} onPlace={setPlace} queue={{ tasks, holdUps, progress }} projects={['ever-admin', 'ever-news']} people={all} workflows={[]} items={o.items ?? []} onSaved={async () => {}} onShow={shown} /></DirectoryContext>
+  }
+  return render(<Page />)
+}
+const shown = vi.fn()
+const lane = (name: string) => within(screen.getByRole('region', { name }))
 const click = (name: string) => userEvent.click(screen.getByRole('button', { name }))
-beforeEach(() => { calls.mockClear(); vi.stubGlobal('fetch', calls) })
+beforeEach(() => { calls.mockClear(); shown.mockClear(); vi.stubGlobal('fetch', calls) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 it('puts a draft into the queue with what it shows', async () => {
@@ -28,18 +42,18 @@ it('puts a draft into the queue with what it shows', async () => {
 })
 it('shows what needs the user first, and why the queue waits', () => {
   show([task('b', { status: 'waiting' }), task('a', { status: 'needsYou', report: 'May I merge?' })], { 'ever-news': 'Sam has another task.' })
-  expect(within(screen.getByRole('region', { name: 'Needs you' })).getByText('May I merge?')).toBeTruthy()
+  expect(within(screen.getByRole('region', { name: 'The chosen task' })).getByText('May I merge?')).toBeTruthy()
   expect(screen.getByText('Waiting: Sam has another task.')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Do this next' })).toBeNull()
 })
 it('doesn’t queue a task of an unknown project, but lets the user choose one', async () => {
-  show([task('a', { repo: 'nowhere' })])
+  show([task('a', { repo: 'nowhere' })], {}, {}, { project: 'nowhere' })
   expect(screen.queryByRole('button', { name: 'Put into the queue' })).toBeNull()
   await click('Edit')
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true)
 })
 it('writes a new task', async () => {
-  show([])
+  show([], {}, {}, {})
   await click('New task')
   await userEvent.type(screen.getByLabelText('Title'), 'Export')
   await userEvent.type(screen.getByLabelText('What should be reached'), 'All orders')
@@ -53,7 +67,7 @@ it('says when something went wrong', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe('It has changed.')
 })
 it('shows a request in its order, and starts all of it with one click', async () => {
-  show([build, find])
+  show([build, find], {}, {}, { request: 'r' })
   expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['find', 'build'])
   expect(screen.queryByRole('button', { name: 'Put into the queue' })).toBeNull()
   await click('Start all')
@@ -62,14 +76,14 @@ it('shows a request in its order, and starts all of it with one click', async ()
   expect(JSON.parse(init!.body!).seen.map((t: Task) => t.id)).toEqual(['find', 'build'])
 })
 it('says why a request can’t start', () => {
-  show([task('a', { request: part({ missing: ['x'] }) })])
+  show([task('a', { request: part({ missing: ['x'] }) })], {}, {}, { request: 'r' })
   expect(screen.getByRole('status').textContent).toContain('“x”, which isn’t in this request')
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start all' }).disabled).toBe(true)
 })
 it('asks for a decision about the result, and sends it', async () => {
-  show([{ ...find, status: 'done', report: 'Take A.', endedAt: '2026-12-31T10:00:00.000Z' }, { ...build, status: 'waiting' }])
+  show([{ ...find, status: 'done', report: 'Take A.', endedAt: '2026-12-31T10:00:00.000Z' }, { ...build, status: 'waiting' }], {}, {}, { request: 'r' })
   expect(screen.getByText('Take A.')).toBeTruthy()
-  expect(screen.getByText('“build” waits for your decision about “find”.')).toBeTruthy()
+  expect(within(screen.getByRole('region', { name: 'Tasks of the request' })).getByText('“build” waits for your decision about “find”.')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Agree and continue' })).toBeTruthy()
   await userEvent.type(screen.getByLabelText('Your decision'), 'B')
   await click('Send and continue')
@@ -77,9 +91,8 @@ it('asks for a decision about the result, and sends it', async () => {
 })
 it('leads from a task of a project to its request, and deletes the request', async () => {
   show([find, build])
-  await userEvent.click(within(screen.getByRole('navigation', { name: 'Projects' })).getByRole('button', { name: /^ever-news/ }))
   expect(screen.queryByRole('button', { name: 'Start all' })).toBeNull()
-  await userEvent.click(within(screen.getByRole('region', { name: 'Tasks of the project' })).getByRole('button', { name: 'Sports' }))
+  await userEvent.click(within(screen.getByRole('region', { name: 'The chosen task' })).getByRole('button', { name: 'Sports' }))
   await click('Delete this request')
   expect(calls.mock.calls[0]).toMatchObject(['/api/requests/r', { method: 'DELETE' }])
 })
@@ -107,8 +120,8 @@ it('says that a task waits for the user instead of looking busy', () => {
   expect(screen.getByText('1 of 2 steps done. It waits for you.')).toBeTruthy()
   expect(bar('Progress of “a”').className).toContain('needsYou')
 })
-it('shows the tasks of a request in boxes, and opens the one that was clicked in the menu', () => {
-  show([{ ...find, status: 'working' }, { ...build, status: 'waiting' }, task('other')], {}, { find: progress('x>') }, 'find')
+it('shows the tasks of a request in boxes', () => {
+  show([{ ...find, status: 'working' }, { ...build, status: 'waiting' }, task('other')], {}, { find: progress('x>') }, { request: 'r' })
   const track = screen.getByRole('list', { name: 'Tasks in their order' })
   expect(within(track).getAllByRole('button').map((b) => b.querySelector('.pill')!.textContent)).toEqual(['In progress 50%', 'In the queue'])
   expect(screen.getByText(/0 of 2 tasks done/)).toBeTruthy()
@@ -117,4 +130,66 @@ it('shows every part of a draft before it is started', () => {
   const block = (text: string) => `\`\`\`task\n${text}\nproject: a\ntitle: b\ngoal: c\n\`\`\``
   show([task('a', { goal: block('Hidden one'), notIncluded: block('Hidden two'), doneWhen: '```steps\n[x] Fine\nHidden three\n```' })])
   for (const t of [/Hidden one/, /Hidden two/, /Hidden three/]) expect(screen.getByText(t)).toBeTruthy()
+})
+
+const news = people[1]!
+const running: PersonState[] = [{ personId: 'ever-news', status: 'idle', sessions: ['news'], consoles: [{ name: 'news', status: 'idle', attachId: null, sessionId: 's1' }] }]
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+const message = (id: string, from: string, to: string, min: number): Item => ({ ...item({ from, to }), id, at: ago(min), via: 'message', delivery: 'confirmed', text: `Text of ${id}` })
+
+it('says in a closed lane what happens now, and opens it with a click', async () => {
+  show([task('Export', { status: 'working', startedAt: ago(30) }), task('Later', { status: 'waiting' })], {}, { Export: progress('x>  ') }, {})
+  const news = lane('ever-news')
+  expect(news.getByText('1 of 4 steps done. Now: Step 2. Next task: Later')).toBeTruthy()
+  expect(bar('In short: “Export”').getAttribute('aria-valuenow')).toBe('25')
+  expect(lane('ever-admin').getByText('Free, nothing in the queue.')).toBeTruthy()
+  await userEvent.click(news.getByRole('button', { name: /^ever-news/, expanded: false }))
+  expect(within(screen.getByRole('region', { name: 'In the queue' })).getByText('Later')).toBeTruthy()
+  expect(within(screen.getByRole('region', { name: 'Participants' })).getByText('ever-news')).toBeTruthy()
+  await userEvent.click(news.getByRole('button', { name: /^ever-news/, expanded: true }))
+  expect(screen.queryByRole('region', { name: 'Participants' })).toBeNull()
+})
+it('shows in both lanes that a message has no answer yet, and leads to it', async () => {
+  show([task('Export', { status: 'working', startedAt: ago(30) })], {}, {}, {}, { items: [message('m1', 'ever-news', 'ever-admin', 5)] })
+  await userEvent.click(lane('ever-news').getByRole('button', { name: 'Asked ever-admin (ever-admin), 5 min ago' }))
+  expect(shown).toHaveBeenCalledWith('m1')
+  expect(lane('ever-admin').getByRole('button', { name: 'ever-news (ever-news) wrote 5 min ago, no answer yet' })).toBeTruthy()
+})
+it('names who covers a project among its participants, and the messages with those outside', () => {
+  const henry: Person = { ...news, id: 'henry', name: 'Henry', role: 'coordinator', repo: 'coordination', covers: ['ever-news'] }
+  show([], {}, {}, { project: 'ever-news' }, { people: [...people, henry], items: [message('m1', 'henry', 'ever-news', 9)] })
+  expect(within(screen.getByRole('region', { name: 'Participants' })).getByText(/coordinator, for this project/)).toBeTruthy()
+  expect(within(screen.getByRole('region', { name: 'Messages with agents outside' })).getByText('Text of m1')).toBeTruthy()
+})
+it('says which task in another project the queue waits for, and opens a task that needs the user', async () => {
+  show([{ ...find, status: 'needsYou', report: 'Which one?' }, { ...build, status: 'waiting' }], {}, {}, {})
+  expect(lane('ever-news').getByText('“build” waits for “find” in ever-admin.')).toBeTruthy()
+  await userEvent.click(lane('ever-admin').getByRole('button', { name: 'Needs you: find' }))
+  expect(within(screen.getByRole('region', { name: 'The chosen task' })).getByText('Which one?')).toBeTruthy()
+})
+it('numbers the tasks of a request in their lanes, and fades the others', () => {
+  const other = task('x', { repo: 'third' })
+  show([find, build, other], {}, {}, { request: 'r' })
+  expect(lane('ever-news').getByRole('button', { name: '2build' })).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'third' }).className).toContain('faded')
+  expect(screen.getByRole('region', { name: 'ever-news' }).className).not.toContain('faded')
+})
+it('answers the worker from the task, and never twice', async () => {
+  const asked: Item = { ...item({ from: 'ever-news', to: 'ever-news' }), id: 'q1', kind: 'closing', via: 'closing', sessionId: 's1', to: { type: 'you' }, forYou: 'open', chat: 'c1', text: 'Which?' }
+  show([task('a', { status: 'needsYou', report: 'Which?', startedAt: ago(9) })], {}, {}, { project: 'ever-news' }, { states: running, items: [asked] })
+  await userEvent.type(screen.getByLabelText('Your answer to ever-news'), 'The first')
+  await click('Send')
+  expect(calls.mock.calls[0]![0]).toBe('/api/messages')
+  expect(JSON.parse(calls.mock.calls[0]![1]!.body!)).toMatchObject({ to: [{ personId: 'ever-news', session: 'news' }], text: 'The first', answers: 'q1', chat: 'c1', audience: null })
+  expect(await screen.findByText(/^Sent\./)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
+})
+it('offers no answer to a worker who isn’t there', () => {
+  show([task('a', { status: 'needsYou', report: 'Which?' })])
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
+  expect(screen.getByText('ever-news isn’t running.')).toBeTruthy()
+})
+it('keeps its place in the address', () => {
+  for (const place of [{}, { project: 'a b&c' }, { project: 'x', task: 'm:0' }, { request: 'r:1' }]) expect(parsePlace(placeHash(place))).toEqual(place)
+  expect(['', '#other', '#tasksx'].map(parsePlace)).toEqual([null, null, null])
 })

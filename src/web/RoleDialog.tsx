@@ -250,7 +250,7 @@ export function RoleDialog({ ai = null, canMerge = false, places, roles, people,
     <Modal label="Roles" className="dialog role-window" onClose={onClose}>
       <header>
         <h1>Roles</h1>
-        <input type="search" aria-label="Search roles" placeholder="Search by name, task or person" value={search} onChange={(e) => { setSearch(e.target.value); edit(null) }} />
+        <input type="search" aria-label="Search roles" placeholder="Search by name, task or agent" value={search} onChange={(e) => { setSearch(e.target.value); edit(null) }} />
         <button type="button" className="new-agents" onClick={() => edit('new')}>+ New role</button>
         <button type="button" className="button" onClick={onClose}>Done</button>
       </header>
