@@ -10,7 +10,7 @@ import { TaskAnswer } from './TaskAnswer.tsx'
 import { contentOf, emptyTask, TaskEditor } from './TaskEditor.tsx'
 import type { Content } from './TaskEditor.tsx'
 import { TaskView } from './TaskView.tsx'
-import type { TasksPlace } from './useTasksPlace.ts'
+import type { TasksPlace } from './usePage.ts'
 
 const MINUTE = 60_000
 

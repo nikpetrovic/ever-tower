@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useState } from 'react'
-import { MailSwitch } from '../../src/web/MailSwitch.tsx'
+import { mailNote, MailSwitch } from '../../src/web/MailSwitch.tsx'
 import { Profile } from '../../src/web/Profile.tsx'
 import { RoleFields } from '../../src/web/RoleFields.tsx'
 import type { RoleContent } from '../../src/shared/imports.ts'
@@ -16,16 +16,23 @@ it('pauses and continues, and says who has reached the limit', async () => {
   vi.stubGlobal('fetch', fetched)
   const view = render(<MailSwitch mail={{ paused: false, limited: ['Alex and Sam'], cant: {} }} />)
   expect(screen.getByRole('status').textContent).toMatch(/Alex and Sam.*stopped them/)
-  await userEvent.click(screen.getByRole('button', { name: 'Pause messages between agents' }))
+  await userEvent.click(screen.getByRole('switch', { name: 'Messages between agents', checked: true }))
   expect(fetched).toHaveBeenLastCalledWith('/api/mail', expect.objectContaining({ method: 'PUT', body: '{"paused":true}' }))
   view.rerender(<MailSwitch mail={{ paused: true, limited: [], cant: {} }} />)
   view.rerender(<MailSwitch mail={{ paused: true, alarm: 'It was changed.', limited: [], cant: {} }} />)
   expect(screen.getByRole('alert').textContent).toBe('It was changed.')
   view.rerender(<MailSwitch mail={{ paused: true, limited: [], cant: {} }} />)
   fetched.mockResolvedValue(Response.json({ error: 'No' }, { status: 500 }))
-  await userEvent.click(screen.getByRole('button', { name: 'Pause messages between agents', pressed: true }))
+  await userEvent.click(screen.getByRole('switch', { name: 'Messages between agents', checked: false }))
   expect(fetched).toHaveBeenLastCalledWith('/api/mail', expect.objectContaining({ body: '{"paused":false}' }))
   expect(await screen.findByRole('alert')).toBeTruthy()
+})
+it('says in the menu when messages don’t go through', () => {
+  const mail = { paused: false, limited: [], cant: {} }
+  expect(mailNote(mail)).toBeNull()
+  expect(mailNote({ ...mail, limited: ['Alex and Sam'] })).toMatch(/too much/)
+  expect(mailNote({ ...mail, paused: true })).toMatch(/paused/)
+  expect(mailNote({ ...mail, paused: true, alarm: 'It was changed.' })).toMatch(/stopped/)
 })
 it('says in the profile why someone can’t write yet', () => {
   render(<Profile person={testConfig.people[0]!} roles={[]} items={[]} state={{ personId: 'admin-worker', status: 'idle', sessions: ['Admin'] }} cantWrite="Type /reload." onClose={() => {}} onSaved={async () => {}} onChat={async () => {}} onOnlyFrom={() => {}} onSomeoneElse={() => {}} />)

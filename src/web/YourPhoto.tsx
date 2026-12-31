@@ -3,7 +3,6 @@ import type { KeyboardEvent, PointerEvent } from 'react'
 import { removeYourPhoto, saveYourPhoto } from './api.ts'
 import { fitted, MAX_ZOOM, moved, sideOf, wholePicture } from './crop.ts'
 import type { Crop } from './crop.ts'
-import { Modal } from './Modal.tsx'
 
 /** Enough for every place where it is shown, and far below the server's limit. */
 const SAVED_SIZE = 512
@@ -24,10 +23,11 @@ function draw(canvas: HTMLCanvasElement, { image, crop }: Picture): void {
 }
 
 /** The picture is cut and made small in the browser. Only the result is saved. */
-export function YourPhoto({ photo, onClose, onSaved }: { photo: string | null; onClose: () => void; onSaved: () => Promise<void> }) {
+export function YourPhoto({ photo, onSaved }: { photo: string | null; onSaved: () => Promise<void> }) {
   const [picture, setPicture] = useState<Picture | null>(null)
   const [isChanged, setChanged] = useState(false)
   const [isBusy, setBusy] = useState(false)
+  const [isSaved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const grip = useRef<{ x: number; y: number } | null>(null)
@@ -47,24 +47,33 @@ export function YourPhoto({ photo, onClose, onSaved }: { photo: string | null; o
       return false
     }
   }
-  useEffect(() => {
+  /** Back to what is saved. */
+  const reset = () => {
+    latest.current++
+    setPicture(null)
+    setChanged(false)
+    setError(null)
     if (photo) void open(async () => (await fetch(photo)).blob(), 'Your photo couldn’t be opened. Please choose another one.')
+  }
+  useEffect(() => {
+    reset()
     return () => { latest.current++ }
-  }, [])
+  }, [photo])
   useEffect(() => { if (canvas.current && picture) draw(canvas.current, picture) }, [picture])
 
+  const touch = () => { setChanged(true); setSaved(false) }
   const change = (next: (p: Picture) => Crop) => {
     setPicture((p) => p && { ...p, crop: next(p) })
-    setChanged(true)
+    touch()
   }
   const choose = async (file: File) => {
-    if (await open(async () => file, 'This picture can’t be opened here. Please choose a JPEG, PNG or WebP picture.')) setChanged(true)
+    if (await open(async () => file, 'This picture can’t be opened here. Please choose a JPEG, PNG or WebP picture.')) touch()
   }
   const remove = () => {
     latest.current++
     setPicture(null)
     setError(null)
-    setChanged(true)
+    touch()
   }
   const drag = (e: PointerEvent<HTMLCanvasElement>) => {
     const from = grip.current
@@ -89,40 +98,45 @@ export function YourPhoto({ photo, onClose, onSaved }: { photo: string | null; o
         await saveYourPhoto(blob)
       } else await removeYourPhoto()
       await onSaved()
-      onClose()
+      setChanged(false)
+      setSaved(true)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+    } finally {
       setBusy(false)
     }
   }
 
   return (
-    <Modal label="Your photo" className="dialog your-photo" onClose={onClose}>
-      <h1>Your photo</h1>
-      <p className="hint">It’s shown next to your messages.</p>
+    <div className="your-photo">
       {picture ? (
-        <>
-          <canvas ref={canvas} width={SAVED_SIZE} height={SAVED_SIZE} tabIndex={0} role="img" aria-label="Your photo. Move it with the arrow keys."
-            onPointerDown={(e) => { grip.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId) }}
-            onPointerMove={drag} onPointerUp={() => { grip.current = null }} onPointerCancel={() => { grip.current = null }} onKeyDown={press} />
-          <p className="hint">Drag the picture to move it.</p>
+        <canvas ref={canvas} width={SAVED_SIZE} height={SAVED_SIZE} tabIndex={0} role="img" aria-label="Your photo. Move it with the arrow keys."
+          onPointerDown={(e) => { grip.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId) }}
+          onPointerMove={drag} onPointerUp={() => { grip.current = null }} onPointerCancel={() => { grip.current = null }} onKeyDown={press} />
+      ) : <span className="face stranger no-photo" aria-hidden="true">Y</span>}
+      <div>
+        <p className="hint">It’s shown next to your messages, and stays on this computer.{picture && ' Drag it to move it.'}</p>
+        {picture && (
           <label className="zoom">Zoom
             <input type="range" min={1} max={MAX_ZOOM} step={0.05} value={picture.crop.zoom} onChange={(e) => { const zoom = Number(e.target.value); change(({ image, crop }) => fitted(image, { ...crop, zoom })) }} />
           </label>
-        </>
-      ) : <span className="face stranger no-photo" aria-hidden="true">Y</span>}
-      <div className="photo-ways">
-        <label className="upload">{picture ? 'Choose another picture' : 'Choose a picture'}
-          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={isBusy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void choose(file) }} />
-        </label>
-        {picture && photo && <button type="button" className="quiet" disabled={isBusy} onClick={remove}>Remove photo</button>}
+        )}
+        <div className="photo-ways">
+          <label className="upload">{picture ? 'Choose another picture' : 'Choose a picture'}
+            <input type="file" accept="image/jpeg,image/png,image/webp" disabled={isBusy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void choose(file) }} />
+          </label>
+          {picture && photo && <button type="button" className="quiet" disabled={isBusy} onClick={remove}>Remove photo</button>}
+        </div>
+        {!picture && photo && isChanged && <p className="hint" role="status">Your photo is removed when you save.</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {isSaved && !isChanged && <p className="hint" role="status">Saved.</p>}
+        {isChanged && (picture || photo) && (
+          <div className="photo-save">
+            <button type="button" className="primary" disabled={isBusy} onClick={() => void save()}>Save photo</button>
+            <button type="button" className="quiet" disabled={isBusy} onClick={reset}>Undo changes</button>
+          </div>
+        )}
       </div>
-      {!picture && isChanged && <p className="hint" role="status">Your photo is removed when you save.</p>}
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="actions">
-        <button type="button" onClick={onClose}>Cancel</button>
-        <button type="button" className="primary" disabled={!isChanged || isBusy || (!picture && !photo)} onClick={() => void save()}>Save</button>
-      </div>
-    </Modal>
+    </div>
   )
 }
