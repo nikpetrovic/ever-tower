@@ -12,7 +12,7 @@ import { Changes } from './RoleFields.tsx'
 
 /** Where the text comes from. */
 export interface ImportSource { text: string; /** In the folder for workflows. */ file?: string; hash?: string; /** What it said when its workflow was saved. */ before?: string | null; workflow?: { id: string; repo: string } | undefined }
-export interface Imported { repo: string; name: string; steps: ImportedStep[]; workflow: string | null; file: { name: string; hash: string } | null }
+export interface Imported { repo: string; name: string; /** The research lead leads it. */ lead: boolean; steps: ImportedStep[]; workflow: string | null; file: { name: string; hash: string } | null }
 interface Props { source: ImportSource; state: ImportState; roles: Role[]; projects: string[]; project: string; onRead: (file: string) => void; onCancel: () => void; onReady: (imported: Imported) => Promise<void> }
 
 const WAIT_MS = 250
@@ -71,7 +71,7 @@ export function ImportView({ source, state, roles, projects, project, onRead, on
     setError(null)
     try {
       if (saves > 0) await send('POST', '/api/imports/roles', { create: outcome.create, replace: outcome.replace })
-      await onReady({ repo, name: draft.name, steps: outcome.steps, workflow: source.workflow?.repo === repo ? source.workflow.id : null, file: source.file && source.hash ? { name: source.file, hash: source.hash } : null })
+      await onReady({ repo, name: draft.name, lead: draft.lead ?? false, steps: outcome.steps, workflow: source.workflow?.repo === repo ? source.workflow.id : null, file: source.file && source.hash ? { name: source.file, hash: source.hash } : null })
     } catch (e) {
       setError(messageOf(e))
       setBusy(false)
@@ -104,7 +104,7 @@ export function ImportView({ source, state, roles, projects, project, onRead, on
           <h3>Suggestions</h3>
           <ul className="import-hints">
             {notes.map((n) => <li key={n}>{n}</li>)}
-            {hintsFor(draft).map((h) => <li key={h.text}>{h.text} <button type="button" className="button" onClick={() => { const next = applyFix(draft, h.fix); setText(importText(next.name, next.steps, next.roles)) }}>{h.button}</button></li>)}
+            {hintsFor(draft).map((h) => <li key={h.text}>{h.text} <button type="button" className="button" onClick={() => { const next = applyFix(draft, h.fix); setText(importText(next.name, next.steps, next.roles, next.lead)) }}>{h.button}</button></li>)}
             {notes.length === 0 && hintsFor(draft).length === 0 && <li>EverTower’s own check found nothing to improve.</li>}
             {advice !== null && advice !== 'asking' && (advice.suggestions.length > 0 ? advice.suggestions : ['The AI found nothing to improve.']).map((s) => <li key={s}>{s}</li>)}
           </ul>

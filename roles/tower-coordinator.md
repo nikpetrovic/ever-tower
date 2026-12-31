@@ -28,6 +28,8 @@ done when: |
   How to tell that it is finished.
 ```
 
+A project can have a **research lead** beside its worker. For research, comparisons and other questions that need no change in the project, add the line `who: research lead` below the project, so that the worker isn't held up. Leave it out for everything else, and when the project has no research lead.
+
 When an idea needs several tasks that belong together, also in several projects, write them all in one reply as one **request**. Each block then has these lines too:
 
 ```task

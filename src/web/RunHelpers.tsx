@@ -1,21 +1,21 @@
 import { useState } from 'react'
 import { isSameRole } from '../shared/roles.ts'
-import { leads } from '../shared/workflows.ts'
+import { leaderRole, leads } from '../shared/workflows.ts'
 import type { Person, PersonState, StepState, WorkflowState } from '../shared/types.ts'
 import { sendMessage } from './api.ts'
 import { addressOf, chatReceivers, EMPTY_DRAFT } from './draft.ts'
 
 const list = new Intl.ListFormat('en')
 
-/** Asks the project's worker to start helpers. The message is seen in the feed like any other. */
+/** Asks the one who leads the workflow to start helpers. The message is seen in the feed like any other. */
 export function RunHelpers({ workflow, people, states }: { workflow: WorkflowState; people: Person[]; states: PersonState[] }) {
   const [note, setNote] = useState<{ text: string; isError: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
-  const worker = people.find((p) => p.repo === workflow.repo && isSameRole(p.role, 'worker') && !p.candidate && !p.former)
+  const worker = people.find((p) => p.repo === workflow.repo && isSameRole(p.role, leaderRole(workflow.lead)) && !p.candidate && !p.former)
   const receiver = worker && chatReceivers(EMPTY_DRAFT, [worker], states)[0]
   const helpers = workflow.steps.map((step, i) => ({ step, number: i + 1 })).filter(({ step }) => !leads(step.role) && !step.obstacle)
   if (helpers.length === 0) return null
-  const problem = !worker ? `${workflow.repo} has no worker in EverTower yet, so nobody can start the helpers.`
+  const problem = !worker ? `${workflow.repo} has no ${leaderRole(workflow.lead)} in EverTower yet, so nobody can start the helpers.`
     : receiver?.blocked ?? (receiver?.session ? null : `${worker.name} isn’t running. Start their session, then you can run helpers.`)
   const run = async (chosen: { step: StepState; number: number }[]) => {
     if (!receiver?.session) return

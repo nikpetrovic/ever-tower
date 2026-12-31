@@ -73,7 +73,7 @@ it.each([
   const q = queue()
   q.look()
   expect([status(), send.mock.calls.length]).toEqual([{ first: 'waiting' }, 0])
-  expect(q.holdUp('ever-news')?.text).toMatch(reason)
+  expect(q.holdUp({ repo: 'ever-news' })?.text).toMatch(reason)
 })
 it('is done only when the worker says so, and then gives the next', () => {
   store.addTask(task('first'))

@@ -4,6 +4,7 @@ import { RoleIcon } from './RoleIcon.tsx'
 import { Fragment, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { jobOf, profileOf } from '../shared/profile.ts'
+import { isLead } from '../shared/lead.ts'
 import { isSameRole } from '../shared/roles.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Console, Item, Obstacle, Person, PersonState, Role, WorkflowState } from '../shared/types.ts'
@@ -124,7 +125,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onChat,
         {description && <p className="role hint">{description}</p>}
         {person.character && <p className="role hint"><b>Character:</b> {person.character}</p>}
         <AssignmentPart person={person} isLost={state.lost !== undefined} onSaved={onSaved} />
-        {leads(person.role) && !person.former && !person.candidate && onWorkflows && <HelpersPart workflow={workflows.find((w) => w.repo === person.repo && w.isDefault)} onOpen={onWorkflows} />}
+        {leads(person.role) && !person.former && !person.candidate && onWorkflows && <HelpersPart workflow={workflows.find((w) => w.repo === person.repo && w.isDefault && Boolean(w.lead) === isLead(person.role))} onOpen={onWorkflows} />}
         {!person.former && <><h2>Now</h2><MessageText text={now} /></>}
         {state.sessions.length > 0 && (
           <>

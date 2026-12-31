@@ -1,6 +1,6 @@
 # 125: A research lead beside the worker
 
-**Status:** approved on 31 December 2026, in progress (EVRTWR-125-FEAT)
+**Status:** complete (EVRTWR-125-FEAT, 31 December 2026)
 
 ## What the user wants
 
@@ -77,3 +77,14 @@ A "skill" of Claude Code can be named in the instructions of a role. Whether a h
 - The report is saved once, also after a restart, and a project's name can't lead outside the folder.
 - An agent can neither start a task nor make itself the lead.
 - Browser: stand-in worker and lead work at the same time, the report appears, and a draft is made from it.
+
+## As built
+
+- **The test (step 1):** in Claude Code 2.1.358, with normal permission checks, a session started with `--agent` could start two helpers one after another, and each had only its own reading tools. A plain `Agent` tool would also have allowed `general-purpose`, which can do everything. So the file of the lead names each helper: `Agent(tower-researcher, tower-fact-checker)`.
+- **Only Claude Code.** pi and Copilot weren't tested, and EverTower refuses the role there. Skills weren't tested either, so only the instructions of a role are promised.
+- **Own roles as helpers:** saving such a workflow writes `research-lead.md` into the folder for own roles, a copy that names them too. Later only its list of tools changes. Claude Code reads it when a session starts, so an open lead has to be started again.
+- **Two checks:** a workflow refuses a helper that can do more than read and search the web. The lead itself gets no messages when its file, or the file of a helper it names, allows more.
+- **One lead in a project,** otherwise two would share a queue.
+- **The report** is written once. A file the user deletes stays away, and one that couldn't be written is tried again.
+- A coordinator can write `who: research lead` in a draft. Only the user starts it.
+- **Looking up roles got faster:** with two more included roles, the list for a new candidate took a third longer, because each role looked up the real place of every file again. Now that happens once per look.

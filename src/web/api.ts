@@ -110,8 +110,8 @@ export async function sendMessage(message: OutgoingMessage): Promise<void> {
   await check(response)
 }
 
-export const loadHelperRoles = async (project: string): Promise<HelperRole[]> =>
-  (await check(await fetch(`/api/workflows/helpers?project=${encodeURIComponent(project)}`))).json() as Promise<HelperRole[]>
+export const loadHelperRoles = async (project: string, /** For the research lead. */ lead = false): Promise<HelperRole[]> =>
+  (await check(await fetch(`/api/workflows/helpers?project=${encodeURIComponent(project)}${lead ? '&lead=yes' : ''}`))).json() as Promise<HelperRole[]>
 
 const post = async <T>(url: string, body: object): Promise<T> => (await check(await fetch(url, json('POST', body)))).json() as Promise<T>
 /** Only reads the text. Nothing is saved. */

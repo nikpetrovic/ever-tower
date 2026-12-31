@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import { agentNameOf, includedNameOf, isSameRole, MAIL_TOOLS, TALK_TOOLS } from '../shared/roles.ts'
+import { agentsNamedIn, cantBeStarted, canOnlyRead, isLead, withoutAgents } from '../shared/lead.ts'
 import { resumeCommand, TOOL_NAMES } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
 import type { Obstacle, Way } from '../shared/types.ts'
@@ -80,6 +81,20 @@ const unclearLimits = (role: string, { path, unclear }: AgentFile): Obstacle => 
   ways: [{ title: 'Correct the file', steps: [{ text: `In ${path}, ${unclear}` }, { text: 'Write limits like this: “tools: Read, Grep”.' }] }],
 })
 
+/** Claude Code brings these along, and most of them can do everything. */
+const BUILT_IN = /^(?:claude|explore|plan|general-purpose|statusline-setup|claude-code-guide|web-fetch)$|:/i
+/** Whether a research lead, or anyone it can start, could do more than read. */
+function leadProblem({ tools, path }: AgentFile, files: AgentFile[]): Obstacle | null {
+  const correct = (reason: string, text: string): Obstacle => ({ reason, ways: [{ title: 'Correct it', steps: [{ text }] }] })
+  if (tools === null || !canOnlyRead(withoutAgents(tools))) return correct('A research lead may only read, search the web and start named helpers. The file of the role allows more.', `In ${path}, leave only such tools under “tools”, and name each helper, as in “Agent(tower-researcher)”.`)
+  for (const name of agentsNamedIn(tools)) {
+    const file = files.find((f) => isSameName(f.name, name))
+    // Nobody can start what isn't there.
+    if (file ? file.unclear || !canOnlyRead(file.tools) : BUILT_IN.test(name)) return correct(cantBeStarted(name), `Allow ${name} only reading and the web, or take it out of the lead’s workflows and out of ${path}.`)
+  }
+  return null
+}
+
 function checkClaude(role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null {
   const { startedWith, path, sessionId } = session
   if (startedWith === undefined) {
@@ -91,6 +106,8 @@ function checkClaude(role: string, session: SessionFacts, files: AgentFile[]): O
   if (!file) return noInstructions(role, session)
   if (file.unclear) return unclearLimits(role, file)
   if (file.unlinked) return notLinked(role, file.setupProblem)
+  const unsafe = isLead(role) ? leadProblem(file, files) : null
+  if (unsafe) return unsafe
   if (startedWith !== null && isSameName(file.name, startedWith)) return null
   const restart: Way = {
     title: 'Restart it, and keep its history',

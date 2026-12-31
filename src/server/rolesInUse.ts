@@ -60,6 +60,13 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
   /** What was read since the last `forget`, so that one look at everyone reads each folder once. */
   let known = new Map<string, AgentFile[]>()
   let problems = new Map<string, string>()
+  /** The same for where they really are: each file is compared with all others, for every role. */
+  let places = new Map<string, string>()
+  const realPlace = (path: string): string => {
+    const place = places.get(path) ?? placeOf(path)
+    places.set(path, place)
+    return place
+  }
   const read = (dir: string): AgentFile[] => {
     const files = known.get(dir) ?? readAgentFiles([dir], (path, reason) => problems.set(path, `Can't read the agent file ${path}: ${reason}`))
     known.set(dir, files)
@@ -67,7 +74,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
   }
   /** Which of two files with the same name Claude Code takes isn't certain, so neither counts. */
   const withClashes = (files: AgentFile[], all: AgentFile[]): AgentFile[] => files.map((f) => {
-    const other = f.unclear ? undefined : all.find((x) => isSameName(x.name, f.name) && placeOf(x.path) !== placeOf(f.path))
+    const other = f.unclear ? undefined : all.find((x) => isSameName(x.name, f.name) && realPlace(x.path) !== realPlace(f.path))
     return other ? { ...f, unclear: `there is another role with this name in ${other.path}. Rename one of them.` } : f
   })
   const withProblem = (files: AgentFile[], problem: string | null): AgentFile[] => (problem ? files.map((f) => ({ ...f, unclear: f.unclear ?? problem })) : files)
@@ -103,10 +110,10 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
   const shared = (): AgentFile[] => {
     const [own, included, seen] = [readFolder('own'), readFolder('included'), seenFrom(personal)]
     const ours = [...own.files, ...included.files]
-    const isOurs = ({ path }: AgentFile) => ours.some((x) => placeOf(x.path) === placeOf(path))
+    const isOurs = ({ path }: AgentFile) => ours.some((x) => realPlace(x.path) === realPlace(path))
     // One of EverTower's links may still lead to an earlier folder. Its roles aren't offered, but Claude Code finds them.
-    const earlier = Object.values(folders ?? {}).filter((f: RoleFolder) => !isLinked(f)).map(({ link }) => placeOf(link) + sep)
-    const isEarlier = ({ path }: AgentFile) => earlier.some((dir) => placeOf(path).startsWith(dir))
+    const earlier = Object.values(folders ?? {}).filter((f: RoleFolder) => !isLinked(f)).map(({ link }) => realPlace(link) + sep)
+    const isEarlier = ({ path }: AgentFile) => earlier.some((dir) => realPlace(path).startsWith(dir))
     const theirs = seen.files.filter((f) => !isOurs(f) && !isEarlier(f))
     const all = [...ours, ...seen.files]
     const files = [...own.files, ...theirs, ...included.files].flatMap((f) => withClashes([f], f.unlinked ? all.filter((x) => !isEarlier(x)) : all))
@@ -192,6 +199,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     /** Call before each look, so that changed files are seen. */
     forget(): void {
       known = new Map()
+      places = new Map()
       problems = new Map()
     },
     warnings: (): string[] => [...problems.values()],

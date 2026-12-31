@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   const post: Post = createPost({ store, personOf: collector.personForSession, states: collector.states, links: { ...(claude && { claude }), ...(pi && { pi }), ...(copilot && { copilot }) }, pass: outbox.passOn, onChange: collector.outgoingChanged })
   const catchUp = createCatchUp({ store, items: collector.items, states: collector.states, outbox })
   const briefing = createBriefing({ store, items: collector.items, states: collector.states, send: outbox.send, canWrite: (id) => !store.isMailPaused() && post.problemOf(id) === null })
-  const queue = createQueue({ store, items: collector.items, states: collector.states, send: outbox.send, personOf: collector.personForSession })
+  const queue = createQueue({ store, items: collector.items, states: collector.states, send: outbox.send, personOf: collector.personForSession, reportsDir: resolve(config.dataDir, 'research') })
   collector.onSteps(queue.changed)
   collector.subscribe((event) => { if (event.type === 'items') queue.look(event.items); else if (event.type === 'states') queue.look() })
   const suggester = createSuggester({ ask: runQuietly(), piModelOf: config.pi ? createPiModels(config.pi.dir) : () => null })

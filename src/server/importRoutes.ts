@@ -68,7 +68,7 @@ export function addImports(app: FastifyInstance, { store, ownRoles, roles, impor
     const workflow = store.workflows().find((w) => w.id === request.params.id)
     if (!workflow) return refuse(reply, 404, 'This workflow no longer exists')
     const used = roles().filter((r) => !leads(r.name) && !isProtected(r) && workflow.steps.some((s) => isSameRole(s.role, r.name)))
-    const file = importText(workflow.name, workflow.steps, used.flatMap((r) => ownRoles.details(r.id) ?? []))
+    const file = importText(workflow.name, workflow.steps, used.flatMap((r) => ownRoles.details(r.id) ?? []), workflow.lead)
     const name = workflow.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'workflow'
     return reply.header('content-type', 'text/markdown; charset=utf-8').header('content-disposition', `attachment; filename="${name}.md"`).send(file)
   })

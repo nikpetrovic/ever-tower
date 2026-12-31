@@ -1,13 +1,13 @@
-import { agentNameOf, isFixed, isSameRole, MAIL_TOOLS, needsProjects, ROLE_ACCESS } from './roles.ts'
+import { agentNameOf, isFixed, isSameRole, MAIL_TOOLS, needsProjects, RESEARCH_LEAD, ROLE_ACCESS } from './roles.ts'
 import type { Tool } from './tools.ts'
 import type { Role } from './types.ts'
-import { leads, MOST_STEPS } from './workflows.ts'
+import { leaderRole, leads, MOST_STEPS } from './workflows.ts'
 import type { After, Step, When } from './workflows.ts'
 
 /** What makes a role. Without tools, it may use all. */
 export interface RoleContent { name: string; description: string; instructions: string; tools: string[] | null }
 export type ImportedStep = Omit<Step, 'id' | 'print'>
-export interface ImportDraft { name: string; steps: ImportedStep[]; roles: RoleContent[] }
+export interface ImportDraft { name: string; /** The research lead leads it. */ lead?: true; steps: ImportedStep[]; roles: RoleContent[] }
 /** `problems` have to be fixed in the file. `notes` say what EverTower took for granted. */
 export interface CheckedFile { draft: ImportDraft | null; problems: string[]; notes: string[] }
 /** A file in the folder for workflows. */
@@ -38,9 +38,9 @@ const checks = ({ role }: Pick<ImportedStep, 'role'>) => CHECKS.test(role)
 const makes = ({ role }: Pick<ImportedStep, 'role'>) => !CHECKS.test(role) && !FINDS.test(role)
 
 /** What would probably make it better. The user decides. */
-export function hintsFor({ steps, roles }: ImportDraft): Hint[] {
+export function hintsFor({ steps, roles, lead }: ImportDraft): Hint[] {
   const hints: Hint[] = []
-  if (!steps.some((s) => leads(s.role)) && steps.length < MOST_STEPS) hints.push({ text: 'No step is done by the worker. The worker leads every workflow, but does no work of its own here.', button: 'Add a step for the worker', fix: { do: 'addWorker' } })
+  if (!steps.some((s) => leads(s.role)) && steps.length < MOST_STEPS) hints.push({ text: lead ? 'No step is done by the research lead, so nobody puts the results together.' : 'No step is done by the worker. The worker leads every workflow, but does no work of its own here.', button: `Add a step for the ${lead ? 'lead' : 'worker'}`, fix: { do: 'addWorker' } })
   const lastMaking = steps.findLastIndex(makes)
   const early = steps.findIndex((s, i) => checks(s) && i < steps.findIndex(makes))
   if (early >= 0) hints.push({ text: `The ${steps[early]!.role} comes before the work is done, so there is nothing to check yet.`, button: `Move after step ${lastMaking + 1}`, fix: { do: 'checksLast' } })
@@ -54,7 +54,7 @@ export function applyFix(draft: ImportDraft, fix: Fix): ImportDraft {
     case 'addWorker': {
       const firstCheck = draft.steps.findIndex(checks)
       const at = firstCheck < 0 ? draft.steps.length : firstCheck
-      return { ...draft, steps: draft.steps.toSpliced(at, 0, { role: 'worker', task: 'Do the task.', when: { every: 1 }, then: 'next' }) }
+      return { ...draft, steps: draft.steps.toSpliced(at, 0, { role: leaderRole(draft.lead), task: draft.lead ? 'Put the results together, and recommend something.' : 'Do the task.', when: { every: 1 }, then: 'next' }) }
     }
     case 'checksLast': {
       const first = draft.steps.findIndex(makes)
@@ -100,9 +100,9 @@ const THEN_WORDS: Record<After, string> = { next: 'next step', worker: 'worker f
 /** Nothing in a text that comes from a person can end the settings, or be read as something else. */
 const quoted = (text: string) => JSON.stringify(text)
 /** The same form that can be imported. */
-export function importText(name: string, steps: ImportedStep[], roles: RoleContent[]): string {
+export function importText(name: string, steps: ImportedStep[], roles: RoleContent[], lead = false): string {
   return `${[
-    '---', `name: ${quoted(name)}`, 'steps:',
+    '---', `name: ${quoted(name)}`, ...(lead ? [`lead: ${RESEARCH_LEAD}`] : []), 'steps:',
     ...steps.flatMap((s) => [`  - role: ${quoted(s.role)}`, `    task: ${quoted(s.task)}`, `    when: ${WHEN_WORDS(s.when)}`, ...(leads(s.role) ? [] : [`    then: ${THEN_WORDS[s.then]}`])]),
     '---',
     ...roles.flatMap((r) => ['', `## Role: ${r.name}`, `description: ${r.description.replace(/\s+/g, ' ')}`, `tools: ${r.tools === null ? 'all' : r.tools.join(', ') || 'none'}`, '', r.instructions]),

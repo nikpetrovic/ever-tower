@@ -1,8 +1,9 @@
 import { parseDocument } from 'yaml'
 import { cantHelp, CHECKS, isKnownTool } from '../shared/imports.ts'
 import type { CheckedFile, ImportedStep, RoleContent } from '../shared/imports.ts'
+import { cantBeStarted, canOnlyRead, isLead } from '../shared/lead.ts'
 import { agentNameOf, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
-import { leads, MOST_STEPS, MOST_TASKS_BETWEEN } from '../shared/workflows.ts'
+import { leaderRole, leads, MOST_STEPS, MOST_TASKS_BETWEEN } from '../shared/workflows.ts'
 import type { After, When } from '../shared/workflows.ts'
 import { splitList } from './agentFiles.ts'
 
@@ -64,6 +65,9 @@ export function checkImport(content: string): CheckedFile {
 
   const name = plain(settings.name).slice(0, 60)
   if (!name) problems.push('The workflow has no name.')
+  const leader = plain(settings.lead)
+  const lead = isLead(leader)
+  if (leader && !leads(leader)) problems.push(`“${leader}” can’t lead a workflow. Write “worker” or “research lead”, or leave the line out.`)
   const roles = roleParts(body).map(({ name: role, lines }, i): RoleContent => {
     const who = role || `Role ${i + 1}`
     const start = lines.findIndex((l) => l.trim() !== '')
@@ -81,6 +85,7 @@ export function checkImport(content: string): CheckedFile {
     if (!given) notes.push(`${who} has no tools in the file, so it can only read files and search the web.`)
     const tools = !given ? [...ROLE_ACCESS.web.tools] : /^(?:all|\*)$/i.test(given) ? null : /^none$/i.test(given) ? [] : splitList(given)
     for (const tool of tools ?? []) if (!isKnownTool(tool)) problems.push(`${who}: there is no tool “${tool}”.`)
+    if (lead && !canOnlyRead(tools)) problems.push(cantBeStarted(who))
     return { name: role, description: (fields.get('description') ?? '').replace(/^(["'])(.*)\1$/, '$2').slice(0, 500), instructions, tools }
   })
   const twice = roles.find((r, i) => roles.findIndex((x) => agentNameOf(x.name) === agentNameOf(r.name)) !== i)
@@ -92,7 +97,8 @@ export function checkImport(content: string): CheckedFile {
   const steps = written.slice(0, MOST_STEPS).map((s, i): ImportedStep => {
     const n = i + 1
     const step = isObject(s) ? s : {}
-    const role = plain(step.role)
+    const named = plain(step.role)
+    const role = leads(named) ? leaderRole(lead) : named
     const task = plain(step.task)
     if (!role) problems.push(`Step ${n} doesn’t say who does it.`)
     else if (cantHelp(role)) problems.push(`Step ${n}: a ${role} works in a session of its own, so it can’t be a helper.`)
@@ -106,5 +112,5 @@ export function checkImport(content: string): CheckedFile {
     return { role: roles.find((r) => isSameRole(r.name, role))?.name ?? role, task, when: when ?? { every: 1 }, then: leads(role) ? 'next' : then ?? 'next' }
   })
   for (const r of roles) if (r.name && !steps.some((s) => s.role === r.name)) notes.push(`No step uses the role ${r.name}.`)
-  return { draft: { name, steps, roles }, problems, notes }
+  return { draft: { name, ...(lead && { lead }), steps, roles }, problems, notes }
 }

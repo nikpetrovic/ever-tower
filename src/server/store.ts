@@ -176,7 +176,7 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due', 'carrier', 'background']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request']]] as const) {
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due', 'carrier', 'background']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request', 'lead', 'file']], ['workflows', ['lead']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
   }
@@ -257,13 +257,13 @@ export function openStore(file: string, config: Config) {
     taskEnds: () => all<{ session: string; at: string; cwd: string | null }>(`SELECT DISTINCT e.session, e.at, s.cwd FROM (SELECT c.session, (SELECT MIN(p.at) FROM closings p WHERE p.session = c.session AND p.at >= c.at) AS at FROM (SELECT session, at FROM changes UNION SELECT session, at FROM helper_runs) c) e
       LEFT JOIN sessions s ON s.id = e.session WHERE e.at IS NOT NULL`),
     /** `at` is when it was created. */
-    workflows: (): (Workflow & { at: string })[] => all<{ id: string; repo: string; name: string; isDefault: number; steps: string; at: string }>('SELECT id, repo, name, is_default AS isDefault, steps, at FROM workflows ORDER BY rowid')
-      .map((w) => ({ ...w, isDefault: w.isDefault === 1, steps: JSON.parse(w.steps) as Step[] })),
-    /** Each project with workflows has exactly one default. */
-    saveWorkflow({ id, repo, name, isDefault, steps }: Workflow, at: string): void {
+    workflows: (): (Workflow & { at: string })[] => all<{ id: string; repo: string; name: string; isDefault: number; steps: string; at: string; lead: string | null }>('SELECT id, repo, name, is_default AS isDefault, steps, at, lead FROM workflows ORDER BY rowid')
+      .map(({ lead, ...w }) => ({ ...w, ...(lead && { lead: true }), isDefault: w.isDefault === 1, steps: JSON.parse(w.steps) as Step[] })),
+    /** Each who leads workflows in a project has exactly one default. */
+    saveWorkflow({ id, repo, name, isDefault, steps, lead }: Workflow, at: string): void {
       store.transaction(() => {
-        run('INSERT INTO workflows VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, is_default = excluded.is_default, steps = excluded.steps', id, repo, name, Number(isDefault), JSON.stringify(steps), at)
-        if (isDefault) run('UPDATE workflows SET is_default = 0 WHERE repo = ? AND id != ?', repo, id)
+        run('INSERT INTO workflows (id, repo, name, is_default, steps, at, lead) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, is_default = excluded.is_default, steps = excluded.steps, lead = excluded.lead', id, repo, name, Number(isDefault), JSON.stringify(steps), at, lead ? 'yes' : null)
+        if (isDefault) run('UPDATE workflows SET is_default = 0 WHERE repo = ? AND id != ? AND lead IS ?', repo, id, lead ? 'yes' : null)
         store.ensureDefault(repo)
       })
     },
@@ -283,13 +283,16 @@ export function openStore(file: string, config: Config) {
     deleteGroup: (id: string) => run('DELETE FROM connections WHERE id = ?', id),
     agreementOf: (id: string): { text: string; at: string } | null => { const row = get<{ text: string; at: string }>('SELECT text, at FROM agreements WHERE connection = ?', id); return row ? { ...row } : null },
     setAgreement: (id: string, { text, at }: { text: string; at: string }) => run('INSERT OR REPLACE INTO agreements VALUES (?, ?, ?)', id, text, at),
-    tasks: (): Task[] => all<Omit<Task, 'request'> & { request: string | null }>(`SELECT id, repo, title, goal, not_included AS notIncluded, done_when AS doneWhen, status, position, at, author, workflow, started_at AS startedAt, ended_at AS endedAt, report, request FROM tasks WHERE deleted = 0 ORDER BY position, at, id`).map(({ request, ...t }) => ({ ...t, ...(request && { request: JSON.parse(request) as TaskRequest }) })),
+    tasks: (): Task[] => all<Omit<Task, 'request' | 'lead' | 'file'> & { request: string | null; lead: string | null; file: string | null }>(`SELECT id, repo, title, goal, not_included AS notIncluded, done_when AS doneWhen, status, position, at, author, workflow, started_at AS startedAt, ended_at AS endedAt, report, request, lead, file FROM tasks WHERE deleted = 0 ORDER BY position, at, id`).map(({ request, lead, file, ...t }) => ({ ...t, ...(lead && { lead: true }), ...(file && { file }), ...(request && { request: JSON.parse(request) as TaskRequest }) })),
     /** False when it was there before, also when the user has deleted it since. */
-    addTask: (t: Task): boolean => run('INSERT OR IGNORE INTO tasks (id, repo, title, goal, not_included, done_when, status, position, at, author, workflow, request) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', t.id, t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.at, t.author, t.workflow, t.request ? JSON.stringify(t.request) : null),
+    addTask: (t: Task): boolean => run('INSERT OR IGNORE INTO tasks (id, repo, title, goal, not_included, done_when, status, position, at, author, workflow, request, lead) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', t.id, t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.at, t.author, t.workflow, t.request ? JSON.stringify(t.request) : null, t.lead ? 'yes' : null),
     /** Only from the state it was seen in, so that two changes at once can't both count. */
-    updateTask: (t: Task, from: TaskStatus): boolean => run('UPDATE tasks SET repo = ?, title = ?, goal = ?, not_included = ?, done_when = ?, status = ?, position = ?, workflow = ?, started_at = ?, ended_at = ?, report = ?, request = ? WHERE id = ? AND status = ? AND deleted = 0', t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.workflow, t.startedAt, t.endedAt, t.report, t.request ? JSON.stringify(t.request) : null, t.id, from),
+    updateTask: (t: Task, from: TaskStatus): boolean => run('UPDATE tasks SET repo = ?, title = ?, goal = ?, not_included = ?, done_when = ?, status = ?, position = ?, workflow = ?, started_at = ?, ended_at = ?, report = ?, request = ?, lead = ?, file = ? WHERE id = ? AND status = ? AND deleted = 0', t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.workflow, t.startedAt, t.endedAt, t.report, t.request ? JSON.stringify(t.request) : null, t.lead ? 'yes' : null, t.file ?? null, t.id, from),
+    setReportFile: (id: string, file: string) => run('UPDATE tasks SET file = ? WHERE id = ?', file, id),
     deleteTask: (id: string) => run("UPDATE tasks SET deleted = 1 WHERE id = ? AND status IN ('draft', 'waiting', 'done')", id),
-    ensureDefault: (repo: string) => run('UPDATE workflows SET is_default = 1 WHERE rowid = (SELECT MIN(rowid) FROM workflows WHERE repo = ?1) AND NOT EXISTS (SELECT 1 FROM workflows WHERE repo = ?1 AND is_default = 1)', repo),
+    ensureDefault(repo: string): void {
+      for (const lead of ['yes', null]) run('UPDATE workflows SET is_default = 1 WHERE rowid = (SELECT MIN(rowid) FROM workflows WHERE repo = ?1 AND lead IS ?2) AND NOT EXISTS (SELECT 1 FROM workflows WHERE repo = ?1 AND lead IS ?2 AND is_default = 1)', repo, lead)
+    },
 
     // The user's own messages
     /** False when a message with this id exists already. */

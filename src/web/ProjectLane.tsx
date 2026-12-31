@@ -10,6 +10,7 @@ import type { Task, TaskStatus } from '../shared/tasks.ts'
 import type { Item, Party, Person, WorkflowState } from '../shared/types.ts'
 import { agoText, forUser, heldBack, isInside, sinceWhen, talksWithOutside, withoutAnswer } from '../shared/waiting.ts'
 import type { Talk } from '../shared/waiting.ts'
+import { isLead } from '../shared/lead.ts'
 import { leads } from '../shared/workflows.ts'
 import { activityOf, DirectoryContext, Face, PersonButton } from './people.tsx'
 import { QueueHold } from './QueueHold.tsx'
@@ -40,7 +41,7 @@ function useNames() {
 
 interface Actions { onOpen: (task?: string) => void; onClose: () => void; /** Goes to a message in the list. */ onShow: (itemId: string) => void; onPlace: (place: TasksPlace) => void; onMeet: () => void }
 interface Props extends Actions {
-  project: string; isOpen: boolean; own: Task[]; all: Task[]; progress: Record<string, Progress>; holdUp: HoldUp | undefined; people: Person[]; workflows: WorkflowState[]; items: Item[]; now: number
+  project: string; isOpen: boolean; own: Task[]; all: Task[]; progress: Record<string, Progress>; /** Of the worker's queue and of the lead's. */ holdUps: HoldUp[]; people: Person[]; workflows: WorkflowState[]; items: Item[]; now: number
   /** The chosen task. */ taskId: string | undefined
   /** The tasks of the chosen request, in their order. */ request: Task[] | null
   onNew: (() => void) | null
@@ -95,6 +96,7 @@ function Card({ task, all, progress, isChosen, onChoose }: { task: Task; all: Ta
   return (
     <button type="button" className={`board-card ${decides ? 'needsYou' : task.status}`} aria-pressed={isChosen} onClick={onChoose}>
       <b>{task.title}</b>
+      {task.lead && <small className="for-lead">Research</small>}
       {task.request && <small>{task.request.name}</small>}
       {(isOn || decides) && <span className={`pill ${decides ? 'needsYou' : task.status}`}>{decides ? 'Your decision' : STATUS_TEXT[task.status]}{isOn && percent !== null && ` ${percent}%`}</span>}
       {isOn && <Bar percent={percent} label={`On the board: “${task.title}”`} tone={task.status === 'needsYou' ? 'needsYou' : 'working'} />}
@@ -113,7 +115,7 @@ function Participants({ project, people, workflow }: { project: string; people: 
       <ul className="participants">
         {there.map((p) => <li key={p.id}><PersonButton person={p} size={36} /><span><b>{p.name}</b><small>{p.role}{p.covers && `, for ${p.covers.length === 1 ? 'this project' : `${p.covers.length} projects`}`}. {ACTIVITY_TEXT[activityOf(p.id, states).status]}</small></span></li>)}
       </ul>
-      {helpers.length > 0 && <p className="role">The worker starts these helpers itself: {new Intl.ListFormat('en').format(helpers)}.</p>}
+      {helpers.length > 0 && <p className="role">The {workflow?.lead ? 'research lead' : 'worker'} starts these helpers itself: {new Intl.ListFormat('en').format(helpers)}.</p>}
     </section>
   )
 }
@@ -141,14 +143,16 @@ function Outside({ talks, onShow }: { talks: Talk[]; onShow: Actions['onShow'] }
 }
 
 /** One project: closed it says what happens now, open it shows everything. */
-export function ProjectLane({ project, isOpen, own, all, progress, holdUp, people, workflows, items, now, taskId, request, onNew, onOpen, onClose, onShow, onPlace, onMeet, children }: Props) {
+export function ProjectLane({ project, isOpen, own, all, progress, holdUps, people, workflows, items, now, taskId, request, onNew, onOpen, onClose, onShow, onPlace, onMeet, children }: Props) {
   const [showsAllDone, setShowsAllDone] = useState(false)
-  const worker = people.find((p) => leads(p.role) && p.repo === project && !p.former && !p.candidate)
+  const worker = people.find((p) => leads(p.role) && !isLead(p.role) && p.repo === project && !p.former && !p.candidate)
+  const lead = people.find((p) => isLead(p.role) && p.repo === project && !p.former && !p.candidate)
+  const research = own.filter((t) => t.lead)
   const talks = talksWithOutside(project, people, items, sinceWhen(own, now))
   const chosen = own.find((t) => t.id === taskId) ?? forUser(own, all)[0] ?? (['working', 'draft', 'waiting'] as const).flatMap((s) => own.find((t) => t.status === s) ?? [])[0]
   const places = (request ?? []).flatMap((t, i) => (t.repo === project ? [{ task: t, place: i + 1 }] : []))
   const isFaded = request !== null && places.length === 0
-  const workflow = workflows.find((w) => w.repo === project && (chosen?.workflow ? w.name === chosen.workflow : w.isDefault))
+  const workflow = workflows.find((w) => w.repo === project && Boolean(w.lead) === Boolean(chosen?.lead) && (chosen?.workflow ? w.name === chosen.workflow : w.isDefault))
   const needsYou = forUser(own, all).length > 0
   return (
     <section className={`project-lane ${isOpen ? 'open' : ''} ${needsYou ? 'needs-you' : ''} ${isFaded ? 'faded' : ''}`} aria-label={project}>
@@ -157,12 +161,18 @@ export function ProjectLane({ project, isOpen, own, all, progress, holdUp, peopl
           <Chevron />{worker && <Face person={worker} size={40} />}
           <span><h2>{project}</h2><small>{worker ? worker.name : 'No worker yet'}</small></span>
         </button>
-        {!isOpen && <Now own={own} all={all} progress={progress} isKnown={onNew !== null} />}
+        {!isOpen && <Now own={own.filter((t) => !t.lead)} all={all} progress={progress} isKnown={onNew !== null} />}
         {isOpen && onNew && <button type="button" className="button" onClick={onNew}>New task</button>}
       </header>
+      {!isOpen && (lead || research.some((t) => t.status !== 'done')) && (
+        <div className="lane-second" role="group" aria-label={lead ? `${lead.name}, research lead` : 'No research lead'}>
+          <span>{lead && <Face person={lead} size={40} />}<small><b>{lead?.name ?? 'No research lead'}</b>{lead && 'Research lead'}</small></span>
+          <Now own={research} all={all} progress={progress} isKnown={onNew !== null} />
+        </div>
+      )}
       {places.length > 0 && <p className="lane-parts">{places.map(({ task, place }) => <button key={task.id} type="button" onClick={() => onOpen(task.id)}><i>{place}</i>{task.title}</button>)}</p>}
       <Signs {...{ own, all, talks, now, onOpen, onShow }} />
-      {holdUp && <QueueHold {...{ holdUp, items, people, isOpen, onPlace, onMeet }} onOpen={() => onOpen()} />}
+      {holdUps.map((holdUp, i) => <QueueHold key={holdUp.personId ?? i} {...{ holdUp, items, people, isOpen, onPlace, onMeet }} onOpen={() => onOpen()} />)}
       {isOpen && (
         <div className="lane-body">
           {!onNew && <p className="hint">EverTower knows no project with this name. Choose a task, click Edit, and pick the right one.</p>}

@@ -17,7 +17,7 @@ it.each(roles)('%s can write to the others', (name) => {
   expect(tools).toEqual(expect.arrayContaining(['SendMessage', 'ListAgents']))
   expect(instructions).not.toMatch(/Don’t message other agents|Don't message other agents|Don't write to workers/)
 })
-it.each(roles.filter((r) => !/liaison|coordinator/.test(r)))('%s writes to nobody as a helper', (name) => {
+it.each(roles.filter((r) => !/liaison|coordinator|research-lead/.test(r)))('%s writes to nobody as a helper', (name) => {
   expect(fileOf(name).instructions).toMatch(/As a helper of another agent, write to nobody/)
 })
 it('gives new roles of the user the tools for it', () => {

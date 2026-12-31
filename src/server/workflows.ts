@@ -1,7 +1,8 @@
 import { join } from 'node:path'
 import type { Step, Workflow } from '../shared/workflows.ts'
-import { AFTER_TEXT, leads, whenText } from '../shared/workflows.ts'
-import { isAuditor, isSameRole } from '../shared/roles.ts'
+import { afterText, leads, whenText } from '../shared/workflows.ts'
+import { isAuditor } from '../shared/roles.ts'
+import { isLead } from '../shared/lead.ts'
 import type { Obstacle, Person, StepState, WorkflowState } from '../shared/types.ts'
 import { projectOf } from './config.ts'
 import type { PiRole } from './piLink.ts'
@@ -10,7 +11,7 @@ import type { Store } from './store.ts'
 /** A role as a helper of the worker: what the worker calls it, and why it wouldn't work. */
 export interface Helper { agent: string | null; obstacle: Obstacle | null; path: string | null; tools: string[] | null; print: string | null; text: string | null; /** What the add-on in pi needs to start it. */ inPi?: PiRole }
 /** With `print`, only the instructions that belong to it will do, in a tool that gets them from EverTower. */
-export type HelperFor = (repo: string, role: string, print?: string) => Helper
+export type HelperFor = (repo: string, role: string, print?: string, /** For the research lead, not the worker. */ lead?: boolean) => Helper
 interface Deps { store: Store; /** Seen from the session of the project's worker. */ helperFor: HelperFor; /** For the reports of auditors, with a folder for each project. */ reportsDir?: string; now?: () => Date }
 
 const isSameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString()
@@ -52,26 +53,26 @@ export function createWorkflows({ store, helperFor, reportsDir, now = () => new 
       ...workflow,
       steps: w.steps.map((s): StepState => {
         if (leads(s.role)) return { ...s, obstacle: null, last: null, isDue: s.when !== 'asked' }
-        const { agent, obstacle, path, tools } = helperFor(w.repo, s.role, s.print ?? '')
+        const { agent, obstacle, path, tools } = helperFor(w.repo, s.role, s.print ?? '', w.lead)
         const history = historyOf(w.repo, agent, at)
         return { ...s, obstacle, last: history.last, isDue: isDue(s, history), ...(agent && { agent }), ...(path && { file: path, tools }) }
       }),
     }
   }
-  const of = (repo: string) => store.workflows().filter((w) => w.repo === repo).map(stateOf)
-  const isLeader = (p: Person) => isSameRole(p.role, 'worker') && !p.candidate && !p.former
+  /** What this person leads. */
+  const ledBy = (p: Person) => (!leads(p.role) || p.candidate || p.former ? [] : store.workflows().filter((w) => w.repo === p.repo && Boolean(w.lead) === isLead(p.role)).map(stateOf))
 
   const stepText = (person: Person) => (s: StepState, i: number): string => {
     const start = person.tool === 'pi' ? `the tool run_helper with “${s.agent}”` : `the subagent “${s.agent}”`
     const who = leads(s.role) ? 'you' : s.obstacle || !s.agent ? `${s.role}, which can’t be started at the moment: skip it and tell me` : `${s.role}, ${start}`
     const reports = reportsDir && isAuditor(s.role) ? ` Tell it that the folder for its reports is ${join(reportsDir, person.repo)}.` : ''
-    return `${i + 1}. ${who}. ${s.task}${reports} (${whenText(s.when)}${leads(s.role) ? '' : `. ${AFTER_TEXT[s.then]}`})`
+    return `${i + 1}. ${who}. ${s.task}${reports} (${whenText(s.when)}${leads(s.role) ? '' : `. ${afterText(s.then, isLead(person.role))}`})`
   }
   return {
     list: (): WorkflowState[] => store.workflows().map(stateOf),
     /** For the introduction of the one who leads. Nothing for everyone else, or without a workflow. */
     textFor(person: Person): string | undefined {
-      const all = isLeader(person) ? of(person.repo) : []
+      const all = ledBy(person)
       if (all.length === 0) return undefined
       return [
         `How work is done in ${person.repo}. I have set who does what, and you lead it:`,
@@ -81,7 +82,7 @@ export function createWorkflows({ store, helperFor, reportsDir, now = () => new 
     },
     /** The steps that are due with the next task. Undefined when there are none, so that nothing is added to a message. */
     dueFor(person: Person): string | undefined {
-      const workflow = isLeader(person) ? of(person.repo).find((w) => w.isDefault) : undefined
+      const workflow = ledBy(person).find((w) => w.isDefault)
       if (!workflow) return undefined
       const due = workflow.steps.map((s, i) => ({ ...s, number: i + 1 })).filter((s) => !s.obstacle && s.isDue)
       // Their own steps are named too: what isn't in the line would be left out.

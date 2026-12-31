@@ -1,3 +1,4 @@
+import { isLead } from '../shared/lead.ts'
 import { randomUUID } from 'node:crypto'
 import { basename, dirname } from 'node:path'
 import type { Assignment, Person } from '../shared/types.ts'
@@ -96,6 +97,12 @@ function joinGroup(store: Store, id: string, role: string): void {
 }
 
 /** False for people of the settings file. */
+/** Why someone can't be the research lead of a project: two would have the same queue. */
+export function problemOfLead(store: Store, repo: string, role: string, /** They have it already, or take it over. */ except: (string | undefined)[] = []): string | null {
+  const lead = isLead(role) ? store.people().find((p) => p.repo === repo && isLead(p.role) && !p.former && !except.includes(p.id)) : undefined
+  return lead ? `${lead.name} is already the research lead of ${repo}. A project has only one.` : null
+}
+
 export function changeRole(store: Store, id: string, role: string): boolean {
   return store.transaction(() => {
     if (!store.setRoleOf(id, role)) return false
