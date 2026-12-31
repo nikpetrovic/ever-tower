@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createBriefing } from '../../src/server/briefing.ts'
 import { createCollector } from '../../src/server/collector.ts'
 import type { Config } from '../../src/server/config.ts'
 import { createEmployer } from '../../src/server/employ.ts'
@@ -47,7 +48,8 @@ const create = () => {
   collector = createCollector({ config, store, listAgents, towerDir: tower() })
   const employer = createEmployer({ start, listAgents, everyMs: 1, limitMs: 30 })
   const outbox = createOutbox({ store, courier, states: collector.states, wake, isBusy: (id) => employer.busy.has(id), onChange: collector.outgoingChanged })
-  app = buildServer({ config, store, collector, outbox, employer })
+  const briefing = createBriefing({ store, items: collector.items, states: collector.states, send: outbox.send, canWrite: () => true })
+  app = buildServer({ config, store, collector, outbox, employer, briefing })
 }
 const CLARA = { project: 'ever-news', role: 'researcher', name: 'Clara R News', photo: '/faces/clara.jpg' }
 const meet = async (o: object = {}) => call('POST', '/api/candidates', { id: randomUUID(), ...CLARA, ...o })
@@ -505,6 +507,18 @@ describe('a coordinator', () => {
     await vi.waitFor(() => expect(courier).toHaveBeenCalled())
     expect(courier.mock.calls.at(-1)![1]).toContain(`ever-news: ${news()}`)
     expect(courier.mock.calls.at(-1)![1]).toContain('the tasks as they are now')
+  })
+  it('is briefed by those who are there, when the user wants that', async () => {
+    agents = [{ sessionId: 'sw', id: 'aa', kind: 'interactive', cwd: news(), name: 'Build', pid: 1, status: 'idle' }]
+    append('sw', fx.userTurn('hi', { sessionId: 'sw', cwd: news() }))
+    const cora = await met({ ...CORA, covers: ['ever-news', 'ever-admin'] })
+    append(sessionOf(cora.id), fx.agentSetting('tower-coordinator', sessionOf(cora.id)), fx.closing('Agreed.', { sessionId: sessionOf(cora.id), cwd: join(root, 'data/coordinator'), id: 'c1' }))
+    await look()
+    expect((await employ(cora.id, { briefers: ['news-worker', 'admin-worker', 'nobody'] })).statusCode).toBe(200)
+    await vi.waitFor(() => expect(courier.mock.calls.map(([to]) => to)).toEqual(expect.arrayContaining(['Build', 'Cora'])))
+    const to = (name: string) => courier.mock.calls.find(([n]) => n === name)![1]
+    expect(to('Build')).toMatch(/Cora is new here, as the coordinator for ever-news and ever-admin[\s\S]*send_message/)
+    expect(to('Cora')).toMatch(/Sam W News will brief you in the next minutes[\s\S]*Alex W Admin can’t be reached/)
   })
   it('needs at least one project that exists', async () => {
     expect((await meet(CORA)).statusCode).toBe(400)

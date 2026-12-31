@@ -13,6 +13,7 @@ import { folderOfProject, placeIn, realPath } from './projectFolders.ts'
 import type { ProjectPlace } from './projectFolders.ts'
 import { createTerminalMeetings, forget } from './terminalCandidates.ts'
 import { freshCommand, quote } from './roleCheck.ts'
+import type { Briefing } from './briefing.ts'
 import type { Collector } from './collector.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
@@ -30,13 +31,14 @@ interface Deps {
   store: Store; collector: Collector; outbox: Outbox; employer: Employer; schemas: Schemas
   /** Why nobody can get this name or photo. */
   problemWith: (person: { name: string; role: string; photo: string }) => string | null
+  briefing?: Pick<Briefing, 'begin' | 'look'> | undefined
 }
 
 const refuse = (reply: FastifyReply, status: number, obstacle: Obstacle | string) =>
   reply.code(status).send(typeof obstacle === 'string' ? { message: obstacle } : { message: obstacle.reason, ...(obstacle.ways.length > 0 && { obstacle }) })
 
 /** People the user talks with before they are employed. */
-export function addCandidates(app: FastifyInstance, { store, collector, outbox, employer, schemas, problemWith }: Deps): void {
+export function addCandidates(app: FastifyInstance, { store, collector, outbox, employer, schemas, problemWith, briefing }: Deps): void {
   const starting = new Map<string, Promise<Person | Obstacle>>()
   /** Names and photos that are being given away. */
   const reserved = new Map<string, { name: string; photo: string; succeeds?: string | undefined }>()
@@ -200,14 +202,14 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     }
   }
   app.post<{ Params: { id: string } }>('/api/candidates/:id/employ', (request, reply) => once(request.params.id, reply, async (person, old) => {
-    const { id, assignment, print } = z.object({ id: z.uuid(), assignment: schemas.assignment, /** Only in pi: the version of the role that the page showed. */ print: z.string().optional() }).parse(request.body)
+    const { id, assignment, print, briefers } = z.object({ id: z.uuid(), /** The colleagues who brief a new coordinator, as the page showed them. */ briefers: z.array(z.string()).max(100).default([]), assignment: schemas.assignment, /** Only in pi: the version of the role that the page showed. */ print: z.string().optional() }).parse(request.body)
     if (!assignment.text) return refuse(reply, 400, 'Please write an assignment')
     if (person.tool) {
       const before = person.succeeds === undefined ? undefined : lostOne(person.succeeds)
       const takesOver = before ? { person: before, theirs: collector.sessionsOf(before.id) } : null
       const obstacle = person.tool === 'pi' ? inTerminal.employ(person, old, assignment, print, takesOver) : await inTerminal.employInCopilot(person, old, assignment, takesOver)
       if (obstacle) return refuse(reply, 409, obstacle)
-      return begin(person, id, reply)
+      return begin(person, id, briefers, reply)
     }
     const path = pathOf(person.repo)
     // An auditor from before 098 already talks in EverTower's folder, and goes on there.
@@ -229,14 +231,15 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
       }
       return null
     })
-    return obstacle ? refuse(reply, 409, obstacle) : begin(person, id, reply)
+    return obstacle ? refuse(reply, 409, obstacle) : begin(person, id, briefers, reply)
   }))
   /** They have their whole role now, and hear about their assignment. */
-  const begin = async (person: Person, id: string, reply: FastifyReply) => {
+  const begin = async (person: Person, id: string, briefers: string[], reply: FastifyReply) => {
     await show()
     const chat = store.conversations().find((c) => isChat(c) && c.members.length === 1 && c.members[0] === person.id)?.id
     const session = collector.states().find((s) => s.personId === person.id)?.sessions[0] ?? person.name
-    const task = { text: FIRST_TASK, urgent: false, answers: null, ...(chat && { chat }) }
+    const announced = briefing?.begin(person.id, briefers)
+    const task = { text: announced ? `${FIRST_TASK}\n\n${announced}` : FIRST_TASK, urgent: false, answers: null, ...(chat && { chat }) }
     busy.delete(person.id)
     // They are employed, whether or not this arrives. The conversation shows it.
     try {
@@ -245,6 +248,7 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
       store.addOutgoing({ id: `${id}:${person.id}`, at: new Date().toISOString(), to: person.id, session, ...task, state: 'failed', reason: error instanceof Error ? error.message : String(error), msgId: null })
       collector.outgoingChanged()
     }
+    briefing?.look()
     return reply.send({})
   }
   app.delete<{ Params: { id: string } }>('/api/candidates/:id', (request, reply) => once(request.params.id, reply, async (person, sessionId) => {

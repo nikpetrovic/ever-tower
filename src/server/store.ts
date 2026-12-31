@@ -26,6 +26,8 @@ export interface ReceiptRow { key: string; sessionId: string; at: string; msgId:
 export interface RecapRow { recordId: string; sessionId: string; at: string; text: string }
 export interface ClosingRow { recordId: string; sessionId: string; at: string; text: string }
 export interface NoteRow { id: string; repo: string; section: InboxNote['section']; text: string; at: string; dateOnly: boolean; edited: boolean }
+/** A colleague briefs a new coordinator. `asked` is when the colleague got the request. */
+export interface BriefingRow { person: string; colleague: string; at: string; asked: string | null; done: boolean; tries: number }
 /** From one agent to another, passed on by EverTower. */
 export interface LetterRow { id: string; /** Of the sender. */ session: string; from: string; to: string; at: string; text: string; /** As it was passed on, with what EverTower wrote around it. */ sent: string | null; state: 'waiting' | 'sending' | 'sent' | 'failed' | 'unknown'; tries: number }
 export interface TouchRow { sessionId: string; at: string }
@@ -85,6 +87,8 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS touches (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE TABLE IF NOT EXISTS closings (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS typed (session TEXT, at TEXT, PRIMARY KEY (session, at));
+  CREATE TABLE IF NOT EXISTS briefings (person TEXT, colleague TEXT, at TEXT, asked TEXT, done INTEGER DEFAULT 0, tries INTEGER DEFAULT 0, PRIMARY KEY (person, colleague));
+  CREATE TABLE IF NOT EXISTS summaries (person TEXT PRIMARY KEY, at TEXT);
   CREATE TABLE IF NOT EXISTS letters (id TEXT PRIMARY KEY, session TEXT, sender TEXT, receiver TEXT, at TEXT, text TEXT, sent TEXT, state TEXT, tries INTEGER DEFAULT 0);
   CREATE INDEX IF NOT EXISTS letter_states ON letters (state);
   CREATE TABLE IF NOT EXISTS mail_paused (id INTEGER PRIMARY KEY);
@@ -348,6 +352,16 @@ export function openStore(file: string, config: Config) {
     lettersBetween: (a: string, b: string, since: string): number => get<{ n: number }>('SELECT COUNT(*) AS n FROM letters WHERE at >= ?1 AND ((sender = ?2 AND receiver = ?3) OR (sender = ?3 AND receiver = ?2))', since, a, b)!.n,
     busyPairs: (since: string, most: number): { a: string; b: string }[] => all<{ a: string; b: string; n: number }>('SELECT MIN(sender, receiver) AS a, MAX(sender, receiver) AS b, COUNT(*) AS n FROM letters WHERE at >= ? GROUP BY 1, 2', since).filter((p) => p.n >= most).map(({ a, b }) => ({ a, b })),
     isMailPaused: (): boolean => get('SELECT 1 FROM mail_paused') !== undefined,
+    /** Who tells a new coordinator how things stand. */
+    briefings: (): BriefingRow[] => all<Omit<BriefingRow, 'done'> & { done: number }>('SELECT person, colleague, at, asked, done, tries FROM briefings ORDER BY rowid').map((b) => ({ ...b, done: b.done === 1 })),
+    addBriefing: (person: string, colleague: string, at: string): void => { run('INSERT OR IGNORE INTO briefings (person, colleague, at) VALUES (?, ?, ?)', person, colleague, at) },
+    setAsked: (person: string, colleague: string, asked: string): void => { run('UPDATE briefings SET asked = ?, tries = tries + 1 WHERE person = ? AND colleague = ?', asked, person, colleague) },
+    /** It certainly didn't arrive. */
+    setNotAsked: (person: string, colleague: string): void => { run('UPDATE briefings SET asked = NULL WHERE person = ? AND colleague = ?', person, colleague) },
+    setBriefed: (person: string, colleague: string): void => { run('UPDATE briefings SET done = 1 WHERE person = ? AND colleague = ?', person, colleague) },
+    /** The coordinator was asked for its summary. */
+    setSummary: (person: string, at: string | null): void => { if (at === null) run('DELETE FROM summaries WHERE person = ?', person); else run('INSERT OR REPLACE INTO summaries VALUES (?, ?)', person, at) },
+    hasSummary: (person: string): boolean => get('SELECT person FROM summaries WHERE person = ?', person) !== undefined,
     /** Going on also ends the warning. */
     setMailPaused(paused: boolean): void {
       if (paused) run('INSERT OR IGNORE INTO mail_paused VALUES (1)')
