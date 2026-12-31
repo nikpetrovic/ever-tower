@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -174,6 +174,20 @@ describe('server', () => {
     const url = await photo()
     expect(url).toMatch(/^\/photos\/you\.png\?v=\d+$/)
     expect((await call('GET', url!)).rawPayload).toEqual(png)
+  })
+  it('saves and removes the picture of the user, and keeps the old one when the new one is no picture', async () => {
+    const dir = join(config.dataDir, 'photos')
+    const yours = async () => (await call('GET', '/api/state')).json<{ yourPhoto: string | null }>().yourPhoto
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(20)])
+    writeFileSync(join(dir, 'you.png'), png)
+    expect((await call('PUT', '/api/you/photo', Buffer.from('<svg/>'), { 'content-type': 'image/jpeg' })).statusCode).toBe(415)
+    expect((await call('PUT', '/api/you/photo', { a: 1 })).statusCode).toBe(415)
+    expect(await yours()).toMatch(/you\.png/)
+    expect((await call('PUT', '/api/you/photo', jpeg, { 'content-type': 'image/jpeg' })).statusCode).toBe(204)
+    expect(readdirSync(dir).filter((f) => /^(you|new)/.test(f))).toEqual(['you.jpg'])
+    expect((await call('GET', (await yours())!)).rawPayload).toEqual(jpeg)
+    expect((await call('DELETE', '/api/you/photo')).statusCode).toBe(204)
+    expect(await yours()).toBeNull()
   })
   it('renames a person and stores a photo', async () => {
     expect((await call('PATCH', '/api/people/news-worker', { name: 'Tom W News' })).json()).toMatchObject({ name: 'Tom W News' })

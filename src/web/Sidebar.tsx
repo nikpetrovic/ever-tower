@@ -20,11 +20,11 @@ import { RoleChanged } from './RoleChange.tsx'
 import { MISSING_TEXT, SIGNAL_TEXT } from './signal.tsx'
 import { SignalFace } from './SignalFace.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
-import { describing, DirectoryContext, Face, Reincarnated, useActivity } from './people.tsx'
+import { describing, DirectoryContext, Face, Reincarnated, useActivity, YourFace } from './people.tsx'
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; onMeet: () => void; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; mail?: MailState | undefined; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; mail?: MailState | undefined; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; onYou: () => void; places?: Place[] | undefined; onPlaces: () => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -83,7 +83,7 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, mail, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, mail, suggests, onSuggests, onSignal, onYou, places, onPlaces }: Props) {
   const { states, signal } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
@@ -158,6 +158,7 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
         </Part>
       )}
       <Part title="Settings">
+        <button type="button" className="entry" onClick={onYou}><YourFace size={26} /><span>Your photo</span></button>
         <button type="button" className="entry" onClick={onRoles}>Roles</button>
         <button type="button" className="entry" onClick={onWorkflows}>Workflows</button>
         {places && <button type="button" className="entry" onClick={onPlaces}><span>Agents on this computer{waiting.length > 0 && <> <small>{waiting.map((p) => TOOL_NAMES[p.tool]).join(' and ')}: setup needed</small></>}</span></button>}

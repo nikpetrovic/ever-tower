@@ -29,6 +29,7 @@ import { Profile } from './Profile.tsx'
 import { ReadingContext, useReadMessages } from './reading.ts'
 import { RoleDialog } from './RoleDialog.tsx'
 import { createConversation, send } from './api.ts'
+import { YourPhoto } from './YourPhoto.tsx'
 import { Sidebar } from './Sidebar.tsx'
 import { ToYouPanel } from './ToYouPanel.tsx'
 import { useNewAgents } from './useNewAgents.ts'
@@ -105,6 +106,9 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const inUse = useMemo(() => state.conversations.filter((c) => c.members === 'all' || isChat(c) || everyone.some((p) => c.members.includes(p.id))), [state.conversations, everyone])
   const conversations = useMemo(() => inUse.filter((c) => !c.closed), [inUse])
   const [showsRoles, setShowsRoles] = useState(false)
+  const [showsYou, setShowsYou] = useState(false)
+  const openYou = useCallback(() => setShowsYou(true), [])
+  const closeYou = useCallback(() => setShowsYou(false), [])
   const [showsWorkflows, setShowsWorkflows] = useState(false)
   const [showsPlaces, setShowsPlaces] = useState(false)
   const closePlaces = useCallback(() => setShowsPlaces(false), [])
@@ -146,7 +150,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   }
   const [suggestions, setSuggestions] = useStored('suggestions', 'on')
   const suggests = suggestions === 'on'
-  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
+  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, openYou, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
   const reading = useReadMessages()
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
   const filters = useMemo(() => ({ kinds, onlyFrom }), [kinds, onlyFrom])
@@ -233,7 +237,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     <DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app" style={{ '--menu-chosen': `${menuWidth}px` } as CSSProperties}>
         {!inWindows && <div className="menu">
-          <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} onMeet={() => setMeeting({})} running={running} current={isOnTasks ? '' : conversation.id} isOnTasks={isOnTasks} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && ((task) => setTasksPlace(task ? { project: task.repo, task: task.id } : {}))} atWork={(state.queue?.tasks ?? []).filter((t) => t.status === 'working' || t.status === 'needsYou').map((task) => ({ task, progress: state.queue?.progress?.[task.id] }))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou' || needsDecision(t, state.queue!.tasks)).length ?? 0} mail={state.mail} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />
+          <Sidebar onYou={openYou} conversations={inUse} unread={unread} people={people} candidates={candidates} onMeet={() => setMeeting({})} running={running} current={isOnTasks ? '' : conversation.id} isOnTasks={isOnTasks} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && ((task) => setTasksPlace(task ? { project: task.repo, task: task.id } : {}))} atWork={(state.queue?.tasks ?? []).filter((t) => t.status === 'working' || t.status === 'needsYou').map((task) => ({ task, progress: state.queue?.progress?.[task.id] }))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou' || needsDecision(t, state.queue!.tasks)).length ?? 0} mail={state.mail} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />
           <ResizeEdge label="Width of the menu" side="right" width={menuWidth} min={MENU.min} max={widestMenu} standard={MENU.standard} onWidth={setMenuWidth} />
         </div>}
         {isOnTasks && <main>
@@ -271,6 +275,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {showsPlaces && state.places && <PlacesDialog places={state.places} onClose={closePlaces} />}
         {showsGroups && state.groups && <GroupsDialog groups={state.groups} projects={state.projects} people={everyone} onClose={closeGroups} onSaved={reload} onLiaison={(group) => { closeGroups(); setMeeting({ group }) }} onPerson={(id) => { closeGroups(); setProfileId(id) }} />}
         {showsWorkflows && <WorkflowDialog imports={state.imports} roles={roles} workflows={state.workflows ?? []} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={people} states={states} onClose={closeWorkflows} onSaved={reload} />}
+        {showsYou && <YourPhoto photo={yourPhoto} onClose={closeYou} onSaved={reload} />}
         {showsRoles && <RoleDialog ai={state.imports?.ai ?? null} canMerge={state.imports !== undefined} places={state.places} rolesDir={state.rolesDir} roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} onClose={closeAgent} onAdded={reload} />}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}

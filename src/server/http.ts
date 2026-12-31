@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import fastifyStatic from '@fastify/static'
 import Fastify from 'fastify'
@@ -399,7 +399,7 @@ function addItems(app: FastifyInstance, { store, collector, suggester }: Deps): 
   app.delete<{ Params: { id: string } }>('/api/items/:id/aside', set(false))
 }
 
-/** The user's own picture is a file the user puts there: you.png, you.jpg or you.webp. */
+/** The user's own picture: you.png, you.jpg or you.webp. Saved in the page, or put there by the user. */
 function findYourPhoto(photosDir: string): string | null {
   for (const { extension } of Object.values(IMAGES)) {
     const file = statSync(join(photosDir, `you.${extension}`), { throwIfNoEntry: false })
@@ -407,6 +407,26 @@ function findYourPhoto(photosDir: string): string | null {
     if (file) return `/photos/you.${extension}?v=${Math.floor(file.mtimeMs)}`
   }
   return null
+}
+
+function addYourPhoto(app: FastifyInstance, photosDir: string): void {
+  const removeAll = (except?: string) => {
+    for (const { extension } of Object.values(IMAGES)) if (extension !== except) rmSync(join(photosDir, `you.${extension}`), { force: true })
+  }
+  app.put<{ Body: Buffer }>('/api/you/photo', { bodyLimit: MAX_PHOTO_BYTES }, (request, reply) => {
+    const image = IMAGES[request.headers['content-type'] as keyof typeof IMAGES]
+    if (!image || !Buffer.isBuffer(request.body) || !image.matches(request.body)) return refuse(reply, 415, NO_PICTURE)
+    // Complete before it takes the old one's place.
+    const fresh = join(photosDir, `new-${randomUUID()}`)
+    writeFileSync(fresh, request.body, { mode: 0o600 })
+    renameSync(fresh, join(photosDir, `you.${image.extension}`))
+    removeAll(image.extension)
+    return reply.code(204).send()
+  })
+  app.delete('/api/you/photo', (_request, reply) => {
+    removeAll()
+    return reply.code(204).send()
+  })
 }
 
 /** Everything about the user's phone. */
@@ -478,6 +498,7 @@ export function buildServer(deps: Deps): FastifyInstance {
   if (signal) addSignal(app, signal)
   addConversations(app, deps)
   addPeople(app, deps, photosDir)
+  addYourPhoto(app, photosDir)
   const ownRoles = createOwnRoles({ store, config, roles: collector.rolesWithFiles })
   addRoles(app, deps, ownRoles)
   if (imports && adviser) addImports(app, { store, ownRoles, roles: collector.rolesWithFiles, imports, adviser })

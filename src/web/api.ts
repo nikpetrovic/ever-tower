@@ -89,6 +89,14 @@ export async function uploadPhoto(file: File): Promise<string> {
   return (await response.json() as { photo: string }).photo
 }
 
+/** The user's own. */
+export async function saveYourPhoto(picture: Blob): Promise<void> {
+  await check(await fetch('/api/you/photo', { method: 'PUT', headers: { 'content-type': picture.type }, body: picture }))
+}
+export async function removeYourPhoto(): Promise<void> {
+  await check(await fetch('/api/you/photo', { method: 'DELETE' }))
+}
+
 export async function sendPhoto(personId: string, file: File): Promise<void> {
   await check(await fetch(`/api/people/${personId}/photo`, { method: 'PUT', headers: { 'content-type': file.type }, body: file }))
 }
