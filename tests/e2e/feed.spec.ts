@@ -1712,3 +1712,31 @@ test('meets a candidate in Copilot, and employs them once their session has the 
     copilot.kill()
   }
 })
+
+test('lets the user choose, place and remove their own photo', async ({ page }) => {
+  await page.goto(`http://localhost:${port}`)
+  const entry = page.getByRole('button', { name: 'Your photo' })
+  await entry.click()
+  const dialog = page.getByRole('dialog', { name: 'Your photo' })
+  await dialog.getByLabel('Choose a picture').setInputFiles('src/web/public/faces/max.jpg')
+  const picture = dialog.getByRole('img')
+  const pixels = () => picture.evaluate((c: HTMLCanvasElement) => c.toDataURL('image/jpeg'))
+  const before = await pixels()
+  await dialog.getByRole('slider', { name: 'Zoom' }).fill('2')
+  const box = (await picture.boundingBox())!
+  await page.mouse.move(box.x + 120, box.y + 120)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 160, box.y + 90, { steps: 4 })
+  await page.mouse.up()
+  expect(await pixels()).not.toBe(before)
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/your-photo.png` })
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(entry.locator('img')).toHaveAttribute('src', /^\/photos\/you\.jpg/)
+  expect(await entry.locator('img').evaluate((i: HTMLImageElement) => i.decode().then(() => i.naturalWidth))).toBe(512)
+
+  await entry.click()
+  await dialog.getByRole('button', { name: 'Remove photo' }).click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(entry.locator('img')).toHaveCount(0)
+})

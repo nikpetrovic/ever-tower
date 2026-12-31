@@ -5,7 +5,7 @@ import { SIGNAL_NAME } from '../shared/signal.ts'
 import { SignalFace } from './SignalFace.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
 
-export interface Directory { /** Whom the user can write to. */ people: Person[]; /** Also those who are former, whose messages stay. */ everyone: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void; /** Whether replies are suggested. */ suggests?: boolean; /** The user's phone. */ signal?: SignalState | undefined }
+export interface Directory { /** Whom the user can write to. */ people: Person[]; /** Also those who are former, whose messages stay. */ everyone: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void; /** To change the user's own photo. */ openYou?: () => void; /** Whether replies are suggested. */ suggests?: boolean; /** The user's phone. */ signal?: SignalState | undefined }
 export const DirectoryContext = createContext<Directory>({ people: [], everyone: [], states: [], yourPhoto: null, openPerson: () => {} })
 
 export function useParty(party: Party | null): { person: Person | undefined; name: string } {
@@ -66,11 +66,17 @@ export function PersonButton({ person, size }: { person: Person; size: number })
   return <button type="button" className="person" aria-label={`Open profile of ${person.name}`} onClick={() => openPerson(person.id)}><Face person={person} size={size} /></button>
 }
 
+export function YourFace({ size }: { size: number }) {
+  const { yourPhoto } = useContext(DirectoryContext)
+  return yourPhoto ? <span className="face stranger"><img src={yourPhoto} alt="" width={size} height={size} /></span>
+    : <span className="face stranger" style={{ width: size, height: size }} aria-hidden="true">Y</span>
+}
+
 export function PartyFace({ party, size }: { party: Party; size: number }) {
   const { person, name } = useParty(party)
-  const { yourPhoto } = useContext(DirectoryContext)
+  const { openYou } = useContext(DirectoryContext)
   if (party.type === 'outside' && party.name === SIGNAL_NAME) return <SignalFace size={size} />
   if (person) return <PersonButton person={person} size={size} />
-  if (party.type === 'you' && yourPhoto) return <span className="face stranger"><img src={yourPhoto} alt="" width={size} height={size} /></span>
+  if (party.type === 'you') return openYou ? <button type="button" className="person" aria-label="Change your photo" title="Change your photo" onClick={openYou}><YourFace size={size} /></button> : <YourFace size={size} />
   return <span className="face stranger" style={{ width: size, height: size }} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
 }

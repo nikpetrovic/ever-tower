@@ -532,6 +532,16 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .photo-choice { margin-top: 18px; }
 .photo-choice .portraits { display: grid; grid-template-columns: repeat(auto-fill, 52px); justify-content: space-between; gap: 12px 10px; }
 .photo-choice .portraits img { display: block; object-fit: cover; }
+.your-photo { display: grid; justify-items: center; gap: 12px; }
+.your-photo h1, .your-photo > .hint:first-of-type { justify-self: start; margin: 0; }
+.your-photo canvas, .your-photo .no-photo { width: 240px; height: 240px; border-radius: 50%; }
+.your-photo canvas { cursor: move; touch-action: none; box-shadow: 0 0 0 1px var(--line); }
+.your-photo canvas:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.your-photo .no-photo { font-size: 72px; }
+.your-photo .zoom { display: flex; align-items: center; gap: 12px; width: 240px; margin: 0; }
+.your-photo .zoom input { flex: 1; min-width: 0; padding: 0; accent-color: var(--role); }
+.your-photo .photo-ways { display: flex; align-items: center; gap: 10px; margin: 0; }
+.your-photo .actions { justify-self: end; }
 .photo-ways { display: grid; justify-items: start; gap: 4px; margin-top: 18px; }
 .dialog .photo-ways .upload { position: relative; margin: 0; padding: 7px 14px; border: 1px solid var(--strong-line); border-radius: 6px; background: #fff; font-weight: 400; cursor: pointer; }
 .photo-ways .upload:hover { border-color: var(--role); }
