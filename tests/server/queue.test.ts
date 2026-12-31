@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { COORDINATOR } from '../../src/shared/roles.ts'
-import { createQueue } from '../../src/server/queue.ts'
+import { createQueue, tasksFor } from '../../src/server/queue.ts'
 import { openStore } from '../../src/server/store.ts'
 import type { Store } from '../../src/server/store.ts'
 import type { Task } from '../../src/shared/tasks.ts'
@@ -15,7 +15,7 @@ const at = (m: number) => new Date(Date.UTC(2026, 11, 30, 12, m)).toISOString()
 const said = (personId: string, m: number, text: string, o: Partial<Item> = {}): Item => ({ id: `${personId}-${m}`, kind: 'closing', via: 'closing', at: at(m), dateOnly: false, from: { type: 'person', personId }, to: { type: 'you' }, text, summary: null, delivery: null, edited: false, forYou: null, outgoing: null, ...o })
 const task = (id: string, o: Partial<Task> = {}): Task => ({ id, repo: 'ever-news', title: id, goal: 'G', notIncluded: '', doneWhen: '', status: 'waiting', position: 1, at: at(0), author: null, workflow: null, startedAt: null, endedAt: null, report: null, ...o })
 const sam = (status: Status, sessions = ['sam']) => { states = [{ personId: SAM, status, sessions }] }
-const queue = () => createQueue({ store, items: () => items, states: () => states, send, now: () => new Date(at(minute)) })
+const queue = () => createQueue({ store, items: () => items, states: () => states, send, now: () => new Date(at(minute)), personOf: (session) => session === 'sam' ? SAM : null })
 const status = () => Object.fromEntries(store.tasks().map((t) => [t.id, t.status]))
 
 beforeEach(() => {
@@ -105,4 +105,24 @@ it('says when a task couldn’t be given', async () => {
   store.addTask(task('first'))
   queue().look()
   await vi.waitFor(() => expect(store.tasks()[0]).toMatchObject({ status: 'needsYou', report: expect.stringContaining('No connection.') }))
+})
+it('knows how far a task is from what its worker ticks, and nothing of anyone else', () => {
+  store.addTask(task('a'))
+  const q = queue()
+  q.look()
+  expect(send.mock.calls[0]![0].text).toContain('```steps')
+  expect(q.state().progress).toEqual({})
+  const wrote = (session: string, m: number, marks: string) => store.addSteps({ recordId: `${session}${m}`, sessionId: session, at: at(m), steps: [...marks].map((c, i) => ({ text: `Step ${i + 1}`, mark: c === 'x' ? 'done' : c === '>' ? 'now' : 'open' })) })
+  wrote('sam', 9, 'xxxx')
+  wrote('sam', 11, '> ')
+  wrote('nora', 12, 'xx')
+  wrote('sam', 13, 'x> ')
+  expect(q.state().progress).toMatchObject({ a: { at: at(13), added: 1, steps: [{ mark: 'done' }, { mark: 'now' }, { mark: 'open' }] } })
+  const text = tasksFor(store, { ...store.people().find((p) => p.id === 'cora')!, covers: ['ever-news'] }, () => SAM)
+  expect(text).toContain('1 of 3 steps done, now at “Step 2”')
+  items = [said(SAM, 20, 'All good.\n\n```steps\n[x] Step 1\n```\n\nTASK DONE')]
+  q.look()
+  wrote('sam', 25, ' ')
+  expect(store.tasks()[0]).toMatchObject({ status: 'done', report: 'All good.' })
+  expect(q.state().progress!.a!.at).toBe(at(13))
 })

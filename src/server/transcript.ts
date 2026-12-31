@@ -1,3 +1,6 @@
+import { stepsIn } from '../shared/steps.ts'
+import type { TaskStep } from '../shared/steps.ts'
+
 /** Turns one line of a Claude Code transcript into the few facts ever-tower needs. */
 export type RawEvent =
   | { type: 'session'; sessionId: string; cwd?: string; agent?: string; name?: string }
@@ -6,6 +9,8 @@ export type RawEvent =
   | { type: 'helper'; sessionId: string; id: string; at: string; agent: string }
   /** The agent has changed a file. */
   | { type: 'change'; sessionId: string; at: string }
+  /** The agent has written down the steps of its task, also in the middle of its work. */
+  | { type: 'steps'; sessionId: string; recordId: string; at: string; steps: TaskStep[] }
   | { type: 'sent'; sessionId: string; toolUseId: string; at: string; to: string; text: string; summary: string | null }
   | { type: 'sentResult'; sessionId: string; toolUseId: string; ok: boolean; msgId: string | null }
   | { type: 'received'; sessionId: string; recordId: string; at: string; msgId: string | null; fromAddress: string; fromName: string | null; text: string }
@@ -17,6 +22,12 @@ export type RawEvent =
   /** With the ID of the user's message, when it came from EverTower. */
   | { type: 'copilotPrompt'; sessionId: string; recordId: string; personId: string; at: string; text: string; outgoingId: string | null }
   | { type: 'inboxTouch'; sessionId: string; at: string; /** What was written, with the command around it. */ written?: string }
+
+/** For any tool: the steps in what an agent has written, if there are any. */
+export function stepsEvent(text: string, { sessionId, recordId, at }: { sessionId: string; recordId: string; at: string }): RawEvent[] {
+  const steps = stepsIn(text)
+  return steps ? [{ type: 'steps', sessionId, recordId, at, steps }] : []
+}
 
 export interface ParseResult {
   events: RawEvent[]
@@ -102,13 +113,17 @@ function parseClosing(record: Json, c: Context): ParseResult[] {
   return text ? [one({ type: 'closing', sessionId: c.sessionId, recordId: c.recordId, at: c.at, text })] : []
 }
 
+/** What a subagent writes isn't the agent's own list. */
+const parseSteps = (record: Json, c: Context): ParseResult[] =>
+  record.isSidechain === true ? [] : stepsEvent(blocksOf(record, 'text').map((b) => str(b.text) ?? '').join('\n\n'), c).map(one)
+
 const parseTyped = (origin: unknown, c: Context): ParseResult =>
   isObject(origin) && origin.kind === 'human' ? one({ type: 'typed', sessionId: c.sessionId, at: c.at }) : nothing
 
 function parseByType(record: Json, c: Context): ParseResult[] {
   switch (record.type) {
     case 'assistant':
-      return [...blocksOf(record, 'tool_use').map((b) => parseToolUse(b, c)), ...parseClosing(record, c)]
+      return [...blocksOf(record, 'tool_use').map((b) => parseToolUse(b, c)), ...parseSteps(record, c), ...parseClosing(record, c)]
     case 'user':
       return [parsePeer(record.origin, c), parseTyped(record.origin, c), ...blocksOf(record, 'tool_result').map((b) => parseToolResult(b, record.toolUseResult, c))]
     case 'attachment': {

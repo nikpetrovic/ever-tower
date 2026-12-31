@@ -135,3 +135,19 @@ describe('closing replies of a liaison', () => {
     expect(replies()).toEqual([['you', 'open'], [null, null]])
   })
 })
+
+describe('closing replies of a coordinator, who can’t send messages', () => {
+  const cora = (min: number) => ({ sessionId: 'co', cwd: '/tower', at: at(min) })
+  const replies = () => { joiner.flush(); return joiner.items().filter((i) => i.kind === 'closing').map((i) => [i.to?.type ?? null, i.forYou]) }
+  const fromAgent = (min: number) => fx.received('How far is it?', { ...cora(min), msgId: `a${min}`, name: 'Hugo' })
+  beforeEach(() => store.saveAdded({ id: 'cora', path: '/tower', agent: 'tower-coordinator', tool: 'claude', repo: 'coordination', role: 'coordinator', name: 'Cora', photo: '/x.jpg', sessions: ['co'] }))
+
+  it('are not messages to you when only another agent wrote', () => {
+    feed(fromAgent(0), fx.closing('Hi Hugo! Is that enough?', cora(1)))
+    expect(replies()).toEqual([[null, null]])
+  })
+  it('are messages to you otherwise, also when another agent writes in the meantime', () => {
+    feed(fx.closing('Hello!', cora(0)), fx.userTurn('Plan it', cora(1)), fromAgent(2), fx.closing('Which one?', cora(3)), fromAgent(4), fx.closing('Hi Hugo!', cora(5)))
+    expect(replies()).toEqual([['you', null], ['you', 'open'], [null, null]])
+  })
+})

@@ -15,6 +15,7 @@ import type { Step, Workflow } from '../shared/workflows.ts'
 import type { RoleContent } from '../shared/imports.ts'
 import type { Group } from '../shared/groups.ts'
 import type { TaskRequest } from '../shared/requests.ts'
+import type { TaskStep } from '../shared/steps.ts'
 import type { Task, TaskStatus } from '../shared/tasks.ts'
 import type { Position } from './tail.ts'
 
@@ -106,6 +107,8 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS signal_states ON signal_messages (state);
   CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT, closed TEXT);
   CREATE TABLE IF NOT EXISTS helper_runs (id TEXT PRIMARY KEY, session TEXT, at TEXT, agent TEXT);
+  CREATE TABLE IF NOT EXISTS session_steps (id TEXT PRIMARY KEY, session TEXT, at TEXT, steps TEXT);
+  CREATE INDEX IF NOT EXISTS step_times ON session_steps (at);
   CREATE TABLE IF NOT EXISTS changes (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE INDEX IF NOT EXISTS closing_times ON closings (session, at);
   CREATE TABLE IF NOT EXISTS connections (id TEXT PRIMARY KEY, name TEXT, projects TEXT, at TEXT);
@@ -225,6 +228,9 @@ export function openStore(file: string, config: Config) {
     addHelperRun: ({ id, sessionId, at, agent }: { id: string; sessionId: string; at: string; agent: string }) => run('INSERT OR IGNORE INTO helper_runs VALUES (?, ?, ?, ?)', id, sessionId, at, agent),
     /** It couldn't be started. */
     dropHelperRun: (id: string) => run('DELETE FROM helper_runs WHERE id = ?', id),
+    addSteps: ({ recordId, sessionId, at, steps }: { recordId: string; sessionId: string; at: string; steps: TaskStep[] }) => run('INSERT OR IGNORE INTO session_steps VALUES (?, ?, ?, ?)', recordId, sessionId, at, JSON.stringify(steps)),
+    /** The lists of steps written in this time, oldest first. */
+    stepsBetween: (from: string, to: string | null) => all<{ session: string; at: string; steps: string }>('SELECT session, at, steps FROM session_steps WHERE at >= ? AND at <= ? ORDER BY at, rowid', from, to ?? '9999').map((r) => ({ ...r, steps: JSON.parse(r.steps) as TaskStep[] })),
     addChange: ({ sessionId, at }: { sessionId: string; at: string }) => run('INSERT OR IGNORE INTO changes VALUES (?, ?)', sessionId, at),
     /** Oldest first. */
     helperRuns: (agent: string) => all<{ session: string; at: string; cwd: string | null }>('SELECT r.session, r.at, s.cwd FROM helper_runs r LEFT JOIN sessions s ON s.id = r.session WHERE r.agent = ? ORDER BY r.at', agent),

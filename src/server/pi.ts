@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { stepsEvent } from './transcript.ts'
 import type { RawEvent } from './transcript.ts'
 
 /** Marks pi's sessions among the others. */
@@ -35,8 +36,9 @@ function parseMessage(entry: Json, message: Json, sessionId: string, personId: s
     return typeof agent === 'string' ? [{ type: 'helper', sessionId, id: String(message.toolCallId), at: base.at, agent }] : []
   }
   if (message.role !== 'assistant') return []
-  if (Array.isArray(message.content) && message.content.some((b) => isObject(b) && b.type === 'toolCall' && CHANGING.includes(String(b.name)))) return [{ type: 'change', sessionId, at: base.at }]
-  return message.stopReason === 'stop' && text !== '' ? [{ type: 'closing', ...base }] : []
+  const steps = stepsEvent(text, base)
+  if (Array.isArray(message.content) && message.content.some((b) => isObject(b) && b.type === 'toolCall' && CHANGING.includes(String(b.name)))) return [...steps, { type: 'change', sessionId, at: base.at }]
+  return message.stopReason === 'stop' && text !== '' ? [...steps, { type: 'closing', ...base }] : steps
 }
 
 /** Turns new lines of a pi session file into the few facts ever-tower needs. */
