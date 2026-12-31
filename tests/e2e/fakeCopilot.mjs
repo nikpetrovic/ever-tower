@@ -3,7 +3,8 @@ import { appendFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { answer, prompt } from '../copilotFixtures.ts'
 
-const [file, cwd, sessionId, name] = process.argv.slice(2)
+const [file, cwd, sessionId, name, /** As JSON: its role, and the tools it has now. */ facts = '{"agent":null,"tools":null}'] = process.argv.slice(2)
+const { agent, tools } = JSON.parse(facts)
 let isWorking = false
 const save = (line) => appendFileSync(file, `${line}\n`)
 globalThis.copilot = {
@@ -21,7 +22,8 @@ globalThis.copilot = {
   rpc: {
     metadata: { activity: async () => ({ hasActiveWork: isWorking }), snapshot: async () => ({ workingDirectory: cwd }) },
     name: { get: async () => ({ name }) },
-    agent: { getCurrent: async () => ({ agent: null }) },
+    agent: { getCurrent: async () => ({ agent }) },
+    tools: { getCurrentMetadata: async () => ({ tools: tools && tools.map((t) => ({ name: t })) }) },
     permissions: { pendingRequests: async () => ({ items: [] }) },
   },
 }

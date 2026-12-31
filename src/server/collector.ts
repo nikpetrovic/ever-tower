@@ -17,6 +17,7 @@ import { roleFolders } from './roleFolders.ts'
 import type { HelperFor } from './workflows.ts'
 import { leads } from '../shared/workflows.ts'
 import { isSameRole } from '../shared/roles.ts'
+import { onlyReads } from './roleCheck.ts'
 import { createRolesInUse } from './rolesInUse.ts'
 import type { LastPlace, NewStart, OpenSession } from './rolesInUse.ts'
 import { memberFor, removedBefore } from './roster.ts'
@@ -217,8 +218,8 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   }
   const openPi = (s: PiSession): OpenSession => ({ agent: inAddOn('pi')(s), startedWith: null, pi: s })
   /** Its name can be the user's first message. Until they say whose session it is, nothing of it is shown. */
-  const inCopilot = (s: AddOnSession): RunningAgent => inAddOn('copilot')(addOnPersonFor('copilot', s) === null ? { ...s, name: null } : s)
-  const openCopilot = (s: AddOnSession): OpenSession => ({ agent: inCopilot(s), startedWith: s.active?.name ?? null, copilot: { active: s.active } })
+  const inCopilot = (s: AddOnSession): RunningAgent => ({ ...inAddOn('copilot')(addOnPersonFor('copilot', s) === null ? { ...s, name: null } : s), ...(onlyReads(s.available) && { onlyReads: true as const }) })
+  const openCopilot = (s: AddOnSession): OpenSession => ({ agent: inCopilot(s), startedWith: s.active?.name ?? null, copilot: { active: s.active, available: s.available } })
   const openClaude = (s: AgentSession): OpenSession => ({ agent: inClaude(s), startedWith: startedWith(inClaude(s)) })
   const openSession = (sessionId: string): OpenSession | null => {
     const pi = open.inPi.find((s) => s.sessionId === sessionId)
@@ -259,6 +260,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   const foldersFor = (personId: string): string[] => store.covers(personId).flatMap((name) => folderOfProject(store, name) ?? [])
   const restartOf = (p: Person, tool: Tool): string | undefined => {
     const last = lastPlaceOf(p, tool)
+    if (last && p.candidate && tool === 'copilot') return roles.restartCandidate(p, last) ?? undefined
     return (last && roles.restart(tool, last.sessionId, last.path, foldersFor(p.id))) ?? undefined
   }
   /** The command for a tool someone doesn't work in now. Their role may have changed since, or its file may be gone. */
@@ -361,9 +363,12 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     const openNow = openSessionsOf(p)
     const roleProblem = (openNow.length > 0 ? openNow : [null]).map((s) => roles.problemOf(p, s, lastPlaceOf(p, home))).find((x) => x !== null)
     const roleUpdate = openNow.map((s) => roles.updateOf(p, s)).find((x) => x !== null)
+    // Until their history has been read, only the session itself is known.
+    const theirs = store.sessionsIn('copilot').find((s) => s.person === p.id)
+    const toEmploy = p.candidate && home === 'copilot' ? roles.problemOfEmploying(p, openNow[0] ?? null, lastPlaceOf(p, home) ?? (theirs ? { sessionId: theirs.session, path: theirs.path } : null)) : null
     // It would bring back an agent without the role; the problem says what to do instead.
     const restart = home === 'claude' && roleProblem ? undefined : restartOf(p, home)
-    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(roleUpdate && { roleUpdate }), ...(restart && { restart }), ...elsewhereOf(p) }
+    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(roleUpdate && { roleUpdate }), ...(toEmploy && { toEmploy }), ...(restart && { restart }), ...elsewhereOf(p) }
   }
   /** Open sessions that belong to nobody. One without a transcript yet may still turn out to be of someone in its project. */
   const findRunning = (): RunningAgent[] => {
@@ -508,6 +513,13 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
       if (session === null || (session && !session.pi)) return null
       roles.forget()
       return roles.forPi(path, session)
+    },
+    /** Null when the session is closed. */
+    rolesForCopilot(path: string, sessionId: string | null, dirs: string[]): NewRole[] | null {
+      const session = sessionId === null ? undefined : openSession(sessionId)
+      if (session === null || (session && !session.copilot)) return null
+      roles.forget()
+      return roles.forCopilot(path, dirs, session)
     },
     rolesWithFiles: () => {
       roles.forget()

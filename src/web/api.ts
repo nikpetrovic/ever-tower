@@ -1,5 +1,6 @@
 import type { CheckedFile, Merged, RoleContent, RoleDetails } from '../shared/imports.ts'
 import type { FolderKind } from '../shared/tools.ts'
+import type { OtherTool } from '../shared/tools.ts'
 import type { RoleInput, Assignment, Conversation, FolderList, HelperRole, MeetingPlace, NewRole, Obstacle, Outgoing, Person, Role, SessionChoices, TowerState } from '../shared/types.ts'
 
 /** The server's answer when something can't be done, with what to do instead when it knows. */
@@ -54,14 +55,17 @@ export interface Where { project: string; folder?: string | undefined }
 
 const query = (values: Record<string, string | undefined>) => new URLSearchParams(Object.entries(values).flatMap(([k, v]): [string, string][] => (v === undefined ? [] : [[k, v]])))
 
-/** Without a session, only what is wrong with the roles themselves counts in pi. */
-export const loadNewRoles = async ({ project, folder }: Where, pi?: { session: string | undefined }): Promise<NewRole[]> =>
-  (await check(await fetch(`/api/candidates/roles?${query({ project, folder, ...(pi && { tool: 'pi', session: pi.session }) })}`))).json() as Promise<NewRole[]>
+/** Without a session, only what is wrong with the roles themselves counts in pi and Copilot. */
+export async function loadNewRoles({ project, folder }: Where, inTerminal?: { tool: OtherTool; session: string | undefined; /** The projects of a coordinator. */ covers?: string[] }): Promise<NewRole[]> {
+  const params = query({ project, folder, ...(inTerminal && { tool: inTerminal.tool, session: inTerminal.session }) })
+  inTerminal?.covers?.forEach((c) => params.append('covers', c))
+  return (await check(await fetch(`/api/candidates/roles?${params}`))).json() as Promise<NewRole[]>
+}
 
 export const loadMeetingPlace = async (where: Partial<Where> & { coordinator?: 'yes' | undefined }): Promise<MeetingPlace> =>
   (await check(await fetch(`/api/candidates/place?${query({ ...where })}`))).json() as Promise<MeetingPlace>
 
-export const meetCandidate = async (candidate: Where & { id: string; /** Only in pi: the session the user has opened. */ tool?: 'pi'; sessionId?: string; print?: string | undefined; role: string; name: string; photo: string; /** Someone who can't come back. */ succeeds?: string; isMan?: boolean; /** The projects of a coordinator. */ covers?: string[]; /** For a shared liaison. */ group?: string }): Promise<Person> =>
+export const meetCandidate = async (candidate: Where & { id: string; /** Only in pi and Copilot: the session the user has opened. */ tool?: OtherTool; sessionId?: string; print?: string | undefined; role: string; name: string; photo: string; /** Someone who can't come back. */ succeeds?: string; isMan?: boolean; /** The projects of a coordinator. */ covers?: string[]; /** For a shared liaison. */ group?: string }): Promise<Person> =>
   (await check(await fetch('/api/candidates', json('POST', candidate)))).json() as Promise<Person>
 
 export async function employ(personId: string, body: { id: string; assignment: Assignment; /** Only in pi: the version of the role that was shown. */ print?: string | undefined }): Promise<void> {
