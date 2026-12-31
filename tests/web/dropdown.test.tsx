@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -65,4 +65,27 @@ it('says when nothing is chosen, and stays closed while it can’t be used', asy
   cleanup()
   await userEvent.click(show({ disabled: true }))
   expect(list()).toBeNull()
+})
+it('closes with a click outside, also in browsers that don’t focus a clicked button', () => {
+  const field = show()
+  // Unlike userEvent, this moves no focus, as in Safari.
+  fireEvent.click(field)
+  fireEvent.mouseDown(screen.getByRole('option', { name: 'writer' }))
+  expect(list()).not.toBeNull()
+  fireEvent.mouseDown(screen.getByRole('button', { name: 'Next' }))
+  expect(list()).toBeNull()
+})
+it('closes only itself with a click beside the window, so that nothing written there is lost', () => {
+  const field = show()
+  const beside = document.querySelector('.backdrop')!
+  fireEvent.click(field)
+  fireEvent.mouseDown(beside)
+  expect([list(), closed.mock.calls.length]).toEqual([null, 0])
+  fireEvent.mouseDown(beside)
+  expect(closed).toHaveBeenCalledTimes(1)
+})
+it('takes the focus when it is opened, so that the keys work', () => {
+  const field = show()
+  fireEvent.click(field)
+  expect(document.activeElement).toBe(field)
 })

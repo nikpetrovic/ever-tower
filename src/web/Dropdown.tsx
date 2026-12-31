@@ -20,7 +20,8 @@ export function Dropdown({ id, label, value, options, onChange, disabled = false
   const [active, setActive] = useState(0)
   const chosen = options.findIndex((o) => o.value === value)
 
-  const open = () => { setActive(Math.max(chosen, 0)); setOpen(true) }
+  // Safari doesn't focus a button that is clicked, and the keys need the focus.
+  const open = () => { button.current?.focus(); setActive(Math.max(chosen, 0)); setOpen(true) }
   const choose = (option: Option | undefined) => {
     setOpen(false)
     if (option && option.value !== value) onChange(option.value)
@@ -44,9 +45,17 @@ export function Dropdown({ id, label, value, options, onChange, disabled = false
     if (!isOpen) return
     // It would stay behind when its field moves.
     const close = (e: Event) => { if (e.target !== list.current) setOpen(false) }
+    const onPress = (e: MouseEvent) => {
+      const target = e.target as Element
+      if (list.current?.contains(target) || button.current?.contains(target)) return
+      setOpen(false)
+      // The first click beside a window only closes the list, not the window with what was written in it.
+      if (target.classList.contains('backdrop')) e.stopPropagation()
+    }
+    window.addEventListener('mousedown', onPress, true)
     window.addEventListener('scroll', close, true)
     window.addEventListener('resize', close)
-    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close) }
+    return () => { window.removeEventListener('mousedown', onPress, true); window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close) }
   }, [isOpen])
   useEffect(() => { if (isOpen) list.current?.children[active]?.scrollIntoView?.({ block: 'nearest' }) }, [isOpen, active])
 
