@@ -136,7 +136,7 @@ describe('closing replies of a liaison', () => {
   })
 })
 
-describe('closing replies of a coordinator, who can’t send messages', () => {
+describe('closing replies of someone who isn’t a worker', () => {
   const cora = (min: number) => ({ sessionId: 'co', cwd: '/tower', at: at(min) })
   const replies = () => { joiner.flush(); return joiner.items().filter((i) => i.kind === 'closing').map((i) => [i.to?.type ?? null, i.forYou]) }
   const fromAgent = (min: number) => fx.received('How far is it?', { ...cora(min), msgId: `a${min}`, name: 'Hugo' })
@@ -145,6 +145,13 @@ describe('closing replies of a coordinator, who can’t send messages', () => {
   it('are not messages to you when only another agent wrote', () => {
     feed(fromAgent(0), fx.closing('Hi Hugo! Is that enough?', cora(1)))
     expect(replies()).toEqual([[null, null]])
+  })
+  it('are the same for everyone employed, such as a researcher, but not for a worker', () => {
+    store.saveAdded({ id: 'rita', path: '/r', agent: 'researcher', tool: 'claude', repo: 'ever-news', role: 'researcher', name: 'Rita', photo: '/y.jpg', sessions: ['ri'] })
+    store.saveAdded({ id: 'will', path: '/w', agent: null, tool: 'claude', repo: 'ever-news', role: 'worker', name: 'Will', photo: '/z.jpg', sessions: ['wi'] })
+    const asked = (sessionId: string, cwd: string) => [fx.received('How far?', { sessionId, cwd, at: at(0), msgId: `m-${sessionId}`, name: 'Hugo' }), fx.closing('Nearly done.', { sessionId, cwd, at: at(1) })]
+    feed(...asked('ri', '/r'), ...asked('wi', '/w'))
+    expect(replies().toSorted()).toEqual([[null, null], ['you', null]].toSorted())
   })
   it('are messages to you otherwise, also when another agent writes in the meantime', () => {
     feed(fx.closing('Hello!', cora(0)), fx.userTurn('Plan it', cora(1)), fromAgent(2), fx.closing('Which one?', cora(3)), fromAgent(4), fx.closing('Hi Hugo!', cora(5)))

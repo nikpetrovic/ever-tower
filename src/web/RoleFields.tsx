@@ -2,8 +2,9 @@ import { useId } from 'react'
 import { changedLines } from '../shared/diff.ts'
 import { canChangeFiles, KNOWN_TOOLS } from '../shared/imports.ts'
 import type { RoleContent, RoleDetails } from '../shared/imports.ts'
+import { canTalk, ROLE_ACCESS } from '../shared/roles.ts'
 
-const ABOUT_TOOLS: Record<(typeof KNOWN_TOOLS)[number], string> = { Read: 'open files', Grep: 'search in files', Glob: 'find files', WebSearch: 'search the web', WebFetch: 'open web pages', Edit: 'change files', Write: 'create files', Bash: 'run commands' }
+const ABOUT_TOOLS: Record<(typeof KNOWN_TOOLS)[number], string> = { Read: 'open files', Grep: 'search in files', Glob: 'find files', WebSearch: 'search the web', WebFetch: 'open web pages', Edit: 'change files', Write: 'create files', Bash: 'run commands', SendMessage: 'write to other agents', ListAgents: 'see which agents are there' }
 
 /** What a role may use. Those that can change something are marked. */
 function ToolChoice({ tools, onChange }: { tools: string[] | null; onChange: (tools: string[] | null) => void }) {
@@ -11,11 +12,12 @@ function ToolChoice({ tools, onChange }: { tools: string[] | null; onChange: (to
   return (
     <fieldset className="tool-choice">
       <legend>May use</legend>
-      <label className="check"><input type="checkbox" checked={tools === null} onChange={(e) => onChange(e.target.checked ? null : ['Read', 'Grep', 'Glob'])} /> Every tool</label>
+      <label className="check"><input type="checkbox" checked={tools === null} onChange={(e) => onChange(e.target.checked ? null : [...ROLE_ACCESS.read.tools])} /> Every tool</label>
       {tools !== null && <div className="tool-list">{all.map((t) => (
         <label key={t} className="check"><input type="checkbox" checked={tools.includes(t)} onChange={() => onChange(tools.includes(t) ? tools.filter((x) => x !== t) : [...tools, t])} /> {t} {t in ABOUT_TOOLS && <small>{ABOUT_TOOLS[t as keyof typeof ABOUT_TOOLS]}</small>}</label>
       ))}</div>}
       {canChangeFiles(tools) && <p className="tool-warning">This role can change files{tools === null || tools.some((t) => t.startsWith('Bash')) ? ' and run commands' : ''}.</p>}
+      {!canTalk(tools) && <p className="hint">This role can’t write to other agents. That needs SendMessage and ListAgents.</p>}
     </fieldset>
   )
 }

@@ -45,13 +45,17 @@ export const agentNameOf = (role: string): string => role.trim().toLowerCase().r
 /** A role that comes with EverTower. Its name differs, so that it never competes with a file the user has. */
 export const includedNameOf = (role: string): string => `tower-${agentNameOf(role)}`
 
+/** For messages between agents. Only Claude Code has them. */
+export const TALK_TOOLS: readonly string[] = ['SendMessage', 'ListAgents']
+export const canTalk = (tools: readonly string[] | null): boolean => tools === null || TALK_TOOLS.every((t) => tools.includes(t))
+
 const READ = ['Read', 'Grep', 'Glob']
 const WEB = ['WebSearch', 'WebFetch']
 /** What the user can allow an own role. Without tools, everything. */
 export const ROLE_ACCESS = {
-  read: { label: 'Read files', tools: READ },
-  web: { label: 'Read files and search the web', tools: [...READ, ...WEB] },
-  write: { label: 'Read and change files, and search the web', tools: [...READ, ...WEB, 'Edit', 'Write'] },
+  read: { label: 'Read files', tools: [...READ, ...TALK_TOOLS] },
+  web: { label: 'Read files and search the web', tools: [...READ, ...WEB, ...TALK_TOOLS] },
+  write: { label: 'Read and change files, and search the web', tools: [...READ, ...WEB, 'Edit', 'Write', ...TALK_TOOLS] },
   all: { label: 'Everything, also run commands', tools: null },
 } as const
 export type RoleAccess = keyof typeof ROLE_ACCESS

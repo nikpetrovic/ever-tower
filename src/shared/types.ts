@@ -20,6 +20,8 @@ export interface Person {
   character?: string
   /** Where they work now, and where new sessions of theirs are expected. Missing for Claude Code. An older session may be in another tool. */
   tool?: OtherTool
+  /** The agent their sessions start with. Null for a standard session. */
+  agent?: string | null
   /** Added on the page, so it can be removed there. */
   added?: true
   /** Someone else does their work now, because their history was lost. Only their earlier messages are left. */

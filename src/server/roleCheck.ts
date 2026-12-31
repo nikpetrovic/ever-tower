@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
-import { agentNameOf, includedNameOf, isSameRole } from '../shared/roles.ts'
+import { agentNameOf, includedNameOf, isSameRole, TALK_TOOLS } from '../shared/roles.ts'
 import { resumeCommand, TOOL_NAMES } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
 import type { Obstacle, Way } from '../shared/types.ts'
@@ -31,6 +31,9 @@ const SESSION_ID = /^[\w-]+$/
 const PI_TOOLS: Readonly<Record<string, string[]>> = {
   Read: ['read'], Grep: ['grep'], Glob: ['find', 'ls'], LS: ['ls'], Bash: ['bash'], Edit: ['edit'], Write: ['write'], WebSearch: ['web_search'], WebFetch: ['fetch_content'],
 }
+
+/** Any other role works without messages to other agents, but a liaison would only be a label. */
+const neededTools = ({ name, tools }: AgentFile): string[] => (tools ?? []).filter((t) => /(?:^|-)liaison$/i.test(name) || !TALK_TOOLS.includes(t))
 
 const list = new Intl.ListFormat('en-GB')
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
@@ -112,7 +115,7 @@ function checkPi(role: string, session: SessionFacts, files: AgentFile[]): Obsta
       ways: [{ title: 'Name the allowed tools instead', steps: [{ text: `In ${file.path}, replace “disallowedTools” with “tools” and the tools the role may use.` }] }],
     }
   }
-  const missing = (file.tools ?? []).filter((t) => !Object.hasOwn(PI_TOOLS, t) || !PI_TOOLS[t]!.every((p) => session.pi!.tools.includes(p)))
+  const missing = neededTools(file).filter((t) => !Object.hasOwn(PI_TOOLS, t) || !PI_TOOLS[t]!.every((p) => session.pi!.tools.includes(p)))
   if (missing.length === 0) return null
   return {
     reason: `This pi session doesn’t have what the role needs: ${list.format(missing)}.`,
@@ -126,15 +129,21 @@ function checkPi(role: string, session: SessionFacts, files: AgentFile[]): Obsta
 /** Copilot knows these by the names Claude Code uses, and ignores all others. */
 const COPILOT_TOOLS = ['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'WebSearch', 'WebFetch']
 /** Why Copilot can't keep to the limits of a role, or can't do its work. */
-export function problemInCopilot({ tools, denied }: AgentFile): string | null {
+export function problemInCopilot(file: AgentFile): string | null {
+  const { tools, denied } = file
   if (denied.length > 0) return 'The role forbids some tools with “disallowedTools”, and Copilot doesn’t keep to that. Name the allowed ones with “tools” instead.'
-  const missing = (tools ?? []).filter((t) => !COPILOT_TOOLS.includes(t))
+  const missing = neededTools(file).filter((t) => !COPILOT_TOOLS.includes(t))
   if (missing.length > 0) return `Copilot doesn’t have what the role needs: ${list.format(missing)}.`
   // There, one tool does both.
   if (tools && tools.includes('Edit') !== tools.includes('Write')) return 'Copilot can’t tell changing a file from creating one, so the role needs both “Edit” and “Write”, or neither.'
   return null
 }
-const isSameTools = (a: string[] | null, b: string[] | null) => (a && b ? a.length === b.length && a.every((t) => b.includes(t)) : a === b)
+/** Copilot has no messages between agents, so it doesn't matter whether it names the tools for them. */
+const withoutTalk = (tools: string[] | null) => tools && tools.filter((t) => !TALK_TOOLS.includes(t))
+function isSameTools(first: string[] | null, second: string[] | null): boolean {
+  const [a, b] = [withoutTalk(first), withoutTalk(second)]
+  return a && b ? a.length === b.length && a.every((t) => b.includes(t)) : a === b
+}
 
 /** Copilot itself says which role is active, from which file and with which tools. Only that counts. */
 function checkCopilot(role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null {

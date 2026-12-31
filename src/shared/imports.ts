@@ -18,9 +18,9 @@ export interface ImportState { dir: string; files: FoundFile[]; /** Why the fold
 export interface RoleDetails extends RoleContent { id: string; print: string; /** Only the user's own. */ canChange: boolean; people: string[]; workflows: string[]; versions: (RoleContent & { id: number; at: string })[] }
 export interface Merged { instructions: string; contradictions: string[]; by: Tool | null }
 
-export const KNOWN_TOOLS = ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Edit', 'Write', 'Bash'] as const
+export const KNOWN_TOOLS = ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Edit', 'Write', 'Bash', 'SendMessage', 'ListAgents'] as const
 /** Also possible in a file, but too special for a checkbox. */
-const OTHER_TOOLS = ['NotebookEdit', 'Agent', 'Skill', 'TodoWrite', 'SendMessage', 'ListAgents', 'ToolSearch', 'LSP', 'Monitor']
+const OTHER_TOOLS = ['NotebookEdit', 'Agent', 'Skill', 'TodoWrite', 'ToolSearch', 'LSP', 'Monitor']
 export const isKnownTool = (tool: string): boolean => {
   const name = tool.replace(/\(.*\)$/s, '')
   return ([...KNOWN_TOOLS, ...OTHER_TOOLS] as string[]).includes(name) || /^mcp__[\w-]+$/.test(name)

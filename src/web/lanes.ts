@@ -1,7 +1,7 @@
 import type { Item, Party, Person } from '../shared/types.ts'
 
 /** Who has a lane, from left to right, and whether everyone else shares "Others". Null, the start, is a lane for everyone. */
-export interface LaneChoice { lanes: string[]; others: boolean; /** Only the order was changed, so agents added later get a lane too. */ everyone?: boolean }
+export interface LaneChoice { lanes: string[]; others: boolean; /** Only the order was changed, so agents added later get a lane too. */ everyone?: boolean; /** Who was there at that time. Missing in older choices. */ known?: string[] }
 export interface LanePlan { shown: Person[]; /** People without a lane. */ rest: Person[]; others: boolean }
 /** The people with a lane, from left to right. "Others" comes after them. */
 export interface LaneOrder { ids: string[]; others: boolean; /** Who does the work of someone former now. Their messages are in that lane. */ heirs?: ReadonlyMap<string, string> }
@@ -13,10 +13,21 @@ export function parseChoice(stored: string): LaneChoice | null {
     const value: unknown = JSON.parse(stored)
     if (typeof value !== 'object' || value === null || !('lanes' in value) || !('others' in value)) return null
     const { lanes, others } = value
-    return Array.isArray(lanes) && lanes.every((l) => typeof l === 'string') && typeof others === 'boolean' ? { lanes, others, ...('everyone' in value && value.everyone === true && { everyone: true }) } : null
+    const known = 'known' in value && Array.isArray(value.known) && value.known.every((k) => typeof k === 'string') ? value.known : undefined
+    return Array.isArray(lanes) && lanes.every((l) => typeof l === 'string') && typeof others === 'boolean' ? { lanes, others, ...('everyone' in value && value.everyone === true && { everyone: true }), ...(known && { known }) } : null
   } catch {
     return null
   }
+}
+
+/** Someone who came after the lanes were chosen gets one too, until the user removes it. An older choice doesn't say who was there, so everyone employed in EverTower counts as new. */
+export function withNewcomers(people: Person[], choice: LaneChoice | null): LaneChoice | null {
+  if (!choice || !choice.lanes.some((id) => people.some((p) => p.id === id))) return choice
+  const { lanes, known } = choice
+  const added = people.filter((p) => !lanes.includes(p.id) && (known ? !known.includes(p.id) : Boolean(p.agent))).map((p) => p.id)
+  if (added.length === 0) return choice
+  const all = [...lanes, ...added]
+  return { ...choice, lanes: all, others: choice.others && people.some((p) => !all.includes(p.id)) }
 }
 
 export function planLanes(people: Person[], choice: LaneChoice | null): LanePlan {

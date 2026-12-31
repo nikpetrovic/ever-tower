@@ -130,7 +130,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     const problem = problemInCopilot(file) ?? (file.notInCopilot === 'elsewhere' ? 'Its file is in a folder that only Claude Code reads. Move it into the folder for your own roles.' : null)
     if (problem) return { state: 'no', note: problem }
     if (file.notInCopilot) return { state: 'setup', ...(file.copilotSetupProblem && { note: `The setup can’t do it yet: ${file.copilotSetupProblem}` }) }
-    return { state: 'ready', ...(file.tools?.includes('WebSearch') && { note: 'It can open web pages there, but has no search engine.' }) }
+    return { state: 'ready', note: `${file.tools?.includes('WebSearch') ? 'It can open web pages there, but has no search engine. ' : ''}It can’t write to other agents there.` }
   }
   const pathOf = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.path ?? ''
   const repoLiaison = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.liaisonAgent

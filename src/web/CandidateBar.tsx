@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { agreementState, ASK_FOR_AGREEMENT } from '../shared/agreement.ts'
+import { canTalk } from '../shared/roles.ts'
 import type { Assignment, Item, NewRole, Obstacle, Person } from '../shared/types.ts'
 import { employ, loadNewRoles, Refusal, send, sendMessage } from './api.ts'
 import { AssignmentFields } from './Assignment.tsx'
@@ -54,6 +55,7 @@ function EmployDialog({ person, isWriting, onWriteMyself, hint, value, onChange,
           )
           : <>{hint ? <p className="error" role="status">{hint}</p> : value.text.trim() !== '' && <p className="role">From your conversation. Check it, and change what you want.</p>}<AssignmentFields value={value} onChange={onChange} /></>}
         <dl className="facts"><dt>May use</dt><dd>{role ? toolsText(role.tools) : '…'}</dd></dl>
+        {role && !canTalk(role.tools) && <p className="hint">The file of this role doesn’t allow messages to other agents. For that, add SendMessage and ListAgents to its tools before you employ them.</p>}
         <p className="role hint">{person.name} remembers this conversation, and starts to work at once. The assignment is an instruction, not a lock: what {person.name} can do is decided by the role.</p>
         {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
         <div className="actions">
