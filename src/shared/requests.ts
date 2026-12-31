@@ -1,0 +1,66 @@
+import type { Task } from './tasks.ts'
+
+/** What a task has to do with the others of the same request. */
+export interface TaskRequest {
+  id: string
+  name: string
+  /** The tasks that have to be done before. */
+  after: string[]
+  /** Named by the coordinator, but not found. */
+  missing: string[]
+  /** The user looks at the result before the tasks after it start. */
+  showFirst: boolean
+  /** What the user said about the result. Empty when they only agreed, null when they haven't yet. */
+  decision: string | null
+}
+export interface RequestView { id: string; name: string; tasks: Task[] }
+
+const needs = (t: Task, id: string): boolean => t.request?.after.includes(id) ?? false
+export const isNeeded = (task: Task, all: Task[]): boolean => all.some((t) => needs(t, task.id))
+
+/** Whether tasks wait for what the user says about this result. */
+export const needsDecision = (task: Task, all: Task[]): boolean =>
+  task.status === 'done' && task.request?.showFirst === true && task.request.decision === null && all.some((t) => t.status !== 'done' && needs(t, task.id))
+
+/** Why a task can't start yet, whoever is free. Null when nothing before it is open. */
+export function waitsFor(task: Task, all: Task[]): string | null {
+  for (const id of task.request?.after ?? []) {
+    const before = all.find((t) => t.id === id)
+    if (!before) return `“${task.title}” needs a task that no longer exists.`
+    if (before.status !== 'done') return `“${task.title}” waits for “${before.title}” in ${before.repo}.`
+    if (before.request?.showFirst && before.request.decision === null) return `“${task.title}” waits for your decision about “${before.title}”.`
+  }
+  return null
+}
+
+/** Every task after those it needs. Null when some need each other in a circle. */
+export function inOrder(tasks: Task[]): Task[] | null {
+  const own = new Set(tasks.map((t) => t.id))
+  const next = (sorted: Task[], open: Task[]): Task[] | null => {
+    if (open.length === 0) return sorted
+    const known = new Set(sorted.map((t) => t.id))
+    const free = open.find((t) => t.request!.after.every((id) => known.has(id) || !own.has(id)))
+    return free ? next([...sorted, free], open.filter((t) => t !== free)) : null
+  }
+  return next([], tasks)
+}
+
+export function requestsIn(tasks: Task[]): RequestView[] {
+  const ids = [...new Set(tasks.flatMap((t) => (t.request ? [t.request.id] : [])))]
+  return ids.map((id) => {
+    const own = tasks.filter((t) => t.request?.id === id).toSorted((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id, 'en', { numeric: true }))
+    return { id, name: own[0]!.request!.name, tasks: inOrder(own) ?? own }
+  })
+}
+
+/** Why a request can't be started. Null when it can. */
+export function requestProblem({ tasks }: RequestView, projects: string[], withWorker: string[]): string | null {
+  for (const t of tasks) {
+    if (!projects.includes(t.repo)) return `EverTower knows no project called “${t.repo}”. Edit “${t.title}” and choose one.`
+    if (!withWorker.includes(t.repo)) return `${t.repo} has no worker yet. Add one first.`
+    const { missing, after } = t.request!
+    if (missing.length > 0) return `“${t.title}” should come after “${missing[0]}”, which isn’t in this request. Ask for a new version of it.`
+    if (after.some((id) => !tasks.some((x) => x.id === id))) return `“${t.title}” needs a task that no longer exists.`
+  }
+  return inOrder(tasks) ? null : 'Some of these tasks wait for each other in a circle. Ask for a new version of the request.'
+}

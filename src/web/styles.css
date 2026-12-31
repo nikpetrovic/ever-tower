@@ -649,6 +649,15 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .task h4 { margin: 12px 0 2px; font-size: 14px; }
 .task-text { margin: 0; max-width: 80ch; white-space: pre-wrap; }
 .task .flow-row { margin-top: 12px; }
+.request-tasks { display: grid; gap: 14px; margin: 16px 0; padding-left: 26px; font-weight: 600; }
+.request-tasks > li > * { font-weight: 400; }
+.decision { display: grid; gap: 8px; margin-top: 8px; padding: 14px 16px; border: 1px solid #e07b00; border-radius: 10px; background: #fdf3e3; }
+.decision label { font-weight: 600; }
+.decision textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--strong-line); border-radius: 6px; font: inherit; }
+.decision .primary, .flow-title .primary { justify-self: start; padding: 8px 16px; border-radius: 6px; background: var(--ink); color: #fff; font-weight: 600; }
+.flow-title .primary:disabled { opacity: .4; cursor: default; }
+.flow-projects h2 { margin: 14px 10px 6px; font-size: 14px; }
+.flow-projects h2:first-child { margin-top: 0; }
 .task-editor { display: grid; gap: 6px; }
 .task-editor .actions { margin-top: 16px; }
 .covers { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }

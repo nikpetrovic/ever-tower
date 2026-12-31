@@ -1,0 +1,74 @@
+import { useState } from 'react'
+import type { ReactNode } from 'react'
+import { needsDecision, requestProblem } from '../shared/requests.ts'
+import type { RequestView } from '../shared/requests.ts'
+import type { Task } from '../shared/tasks.ts'
+import { send } from './api.ts'
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
+const shown = ({ id, repo, title, goal, notIncluded, doneWhen }: Task) => ({ id, repo, title, goal, notIncluded, doneWhen })
+
+/** What the user says about a result before the next tasks start. */
+export function Decision({ task }: { task: Task }) {
+  const [text, setText] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const decide = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await send('POST', `/api/tasks/${encodeURIComponent(task.id)}/decision`, { text, seen: task.report })
+    } catch (e) {
+      setError(messageOf(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="decision">
+      <label htmlFor={`decision-${task.id}`}>Your decision</label>
+      <textarea id={`decision-${task.id}`} rows={3} value={text} placeholder="For example: take the first one. Leave it empty if you agree with the result." onChange={(e) => setText(e.target.value)} />
+      <button type="button" className="primary" disabled={busy} onClick={() => void decide()}>{text.trim() ? 'Send and continue' : 'Agree and continue'}</button>
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+interface Props { request: RequestView; all: Task[]; projects: string[]; withWorker: string[]; onGone: () => void; children: (task: Task) => ReactNode }
+
+/** All tasks of one request in their order, with one button to start them. */
+export function RequestPane({ request, all, projects, withWorker, onGone, children }: Props) {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const { tasks } = request
+  const drafts = tasks.filter((t) => t.status === 'draft')
+  const done = tasks.filter((t) => t.status === 'done').length
+  const problem = drafts.length > 0 ? requestProblem(request, projects, withWorker) : null
+  const url = `/api/requests/${encodeURIComponent(request.id)}`
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await work()
+    } catch (e) {
+      setError(messageOf(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const stops = tasks.some((t) => t.request?.showFirst && t.status !== 'done')
+  return (
+    <>
+      <div className="flow-title">
+        <h2>{request.name}</h2>
+        {drafts.length > 0 && <button type="button" className="primary" disabled={busy || problem !== null} onClick={() => void run(() => send('POST', `${url}/start`, { seen: drafts.map(shown) }))}>{drafts.length === tasks.length ? 'Start all' : `Start the other ${drafts.length}`}</button>}
+      </div>
+      <p className="role">{drafts.length === tasks.length ? 'Nobody works on this until you start it. Each worker then begins when the tasks before are done, and gets their results.' : `${done} of ${tasks.length} done.`}{stops && ' It stops for your decision where it says so.'}</p>
+      {problem && <p className="error" role="status">{problem}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <ol className="request-tasks">
+        {tasks.map((t) => <li key={t.id}>{children(t)}{needsDecision(t, all) && <Decision task={t} />}</li>)}
+      </ol>
+      {!tasks.some((t) => t.status === 'working' || t.status === 'needsYou') && <button type="button" className="quiet" disabled={busy} onClick={() => void run(async () => { await send('DELETE', url); onGone() })}>Delete this request</button>}
+    </>
+  )
+}

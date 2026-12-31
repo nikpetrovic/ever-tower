@@ -38,3 +38,8 @@ it('ignores an example inside another code block', () => {
 it('writes a task for the worker, without empty parts', () => {
   expect(taskText({ title: 'One', goal: 'First', notIncluded: '', doneWhen: 'It works' })).toBe('Task: One\n\nGoal:\nFirst\n\nDone when:\nIt works')
 })
+it('reads which tasks belong together, and in which order', () => {
+  const [first, second] = tasksIn(`${block('request: Sports\nproject: shop\ntitle: Find, and compare\nshow me first: yes\ngoal: G')}\n${block('request: Sports\nproject: news\ntitle: Show\nafter: |\n  Find, and compare\n  - Store\ngoal: G')}`)
+  expect(first).toMatchObject({ request: 'Sports', after: [], showFirst: true })
+  expect(second).toMatchObject({ request: 'Sports', after: ['Find, and compare', 'Store'], showFirst: false })
+})

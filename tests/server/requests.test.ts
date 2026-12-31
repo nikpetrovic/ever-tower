@@ -1,0 +1,118 @@
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeEach, expect, it, vi } from 'vitest'
+import { buildServer } from '../../src/server/http.ts'
+import { createQueue, tasksFor } from '../../src/server/queue.ts'
+import { openStore } from '../../src/server/store.ts'
+import type { Store } from '../../src/server/store.ts'
+import { COORDINATOR } from '../../src/shared/roles.ts'
+import type { Task } from '../../src/shared/tasks.ts'
+import type { Item, PersonState } from '../../src/shared/types.ts'
+import { testConfig } from '../config.ts'
+
+let store: Store, items: Item[], states: PersonState[], minute: number, queue: ReturnType<typeof createQueue>, app: ReturnType<typeof buildServer>
+const send = vi.fn((_: { text: string; to: { personId: string }[] }) => Promise.resolve())
+const at = (m: number) => new Date(Date.UTC(2026, 11, 31, 12, m)).toISOString()
+const said = (personId: string, text: string): Item => ({ id: `${personId}-${minute}`, kind: 'closing', via: 'closing', at: at(minute), dateOnly: false, from: { type: 'person', personId }, to: { type: 'you' }, text, summary: null, delivery: null, edited: false, forYou: null, outgoing: null })
+const block = (project: string, title: string, more = '') => `\`\`\`task\nrequest: Sports\nproject: ${project}\ntitle: ${title}\n${more}goal: ${title} well\n\`\`\``
+const SPORTS = [block('ever-admin', 'Find an API', 'show me first: yes\n'), block('ever-news', 'Show it', 'after: Store it\n'), block('ever-admin', 'Store it', 'after: Find an API\n')].join('\n')
+const write = (text: string) => queue.look([said('cora', text)])
+const status = () => Object.fromEntries(store.tasks().map((t) => [t.title, t.status]))
+const find = (title: string) => store.tasks().find((t) => t.title === title)!
+const shown = ({ id, repo, title, goal, notIncluded, doneWhen }: Task) => ({ id, repo, title, goal, notIncluded, doneWhen })
+const call = (method: 'POST' | 'DELETE' | 'PUT', url: string, payload?: object) => app.inject({ method, url, payload, headers: { host: 'localhost:4317' } })
+const requestUrl = () => `/api/requests/${encodeURIComponent(store.tasks()[0]!.request!.id)}`
+const start = (seen = store.tasks().map(shown)) => call('POST', `${requestUrl()}/start`, { seen })
+const decide = (text: string) => call('POST', `/api/tasks/${encodeURIComponent(find('Find an API').id)}/decision`, { text, seen: find('Find an API').report })
+const finish = (personId: string, text: string) => { minute++; items = [...items, said(personId, `${text}\n\nTASK DONE`)]; minute++; queue.look() }
+
+beforeEach(() => {
+  store = openStore(':memory:', testConfig)
+  items = []
+  minute = 1
+  states = ['admin-worker', 'news-worker'].map((personId) => ({ personId, status: 'idle', sessions: [personId] }))
+  send.mockClear()
+  store.saveAdded({ id: 'cora', path: '/tower', agent: 'tower-coordinator', tool: 'claude', repo: 'ever-news', role: COORDINATOR, name: 'Cora', photo: '/x.jpg', sessions: [] })
+  queue = createQueue({ store, items: () => items, states: () => states, send: send as never, now: () => new Date(at(minute)) })
+  app = buildServer({ config: { ...testConfig, dataDir: mkdtempSync(join(tmpdir(), 'requests-')) }, store, collector: { states: () => states, running: () => [], rolesWithFiles: () => [], items: () => items, warnings: () => [], subscribe: () => () => {} }, outbox: {}, queue } as never)
+})
+
+it('starts nothing before the one click, and then only what needs nothing else', async () => {
+  write(SPORTS)
+  expect([status(), send.mock.calls.length]).toEqual([{ 'Find an API': 'draft', 'Show it': 'draft', 'Store it': 'draft' }, 0])
+  expect((await start()).statusCode).toBe(204)
+  expect(status()).toEqual({ 'Find an API': 'working', 'Show it': 'waiting', 'Store it': 'waiting' })
+  expect(queue.state().holdUps['ever-news']).toBe('“Show it” waits for “Store it” in ever-admin.')
+})
+it('waits for the decision, hands it over with the result, and goes on in the other project', async () => {
+  write(SPORTS)
+  await start()
+  expect(send.mock.calls[0]![0].text).toContain('don’t end with a question')
+  finish('admin-worker', 'Two are good.\nTake A.')
+  expect(status()).toMatchObject({ 'Find an API': 'done', 'Store it': 'waiting' })
+  expect(queue.state().holdUps['ever-admin']).toMatch(/your decision about “Find an API”/)
+  expect((await decide('Take B.')).statusCode).toBe(204)
+  expect(status()).toMatchObject({ 'Store it': 'working', 'Show it': 'waiting' })
+  const text = send.mock.calls[1]![0].text
+  expect(text).toContain('> Two are good.\n> Take A.')
+  expect(text).toContain('My decision about it:\nTake B.')
+  expect((await decide('Take A.')).statusCode).toBe(409)
+  finish('admin-worker', 'GET /sports')
+  expect(status()).toMatchObject({ 'Show it': 'working' })
+  expect(send.mock.calls[2]![0]).toMatchObject({ to: [{ personId: 'news-worker' }], text: expect.stringContaining('> GET /sports') })
+  expect(send.mock.calls[2]![0].text).not.toContain('Take B.')
+})
+it('keeps those after it waiting while a task needs the user', async () => {
+  write([block('ever-admin', 'Store it'), block('ever-news', 'Show it', 'after: Store it\n')].join('\n'))
+  await start()
+  minute++
+  items = [said('admin-worker', 'It failed.')]
+  queue.look()
+  expect(status()).toEqual({ 'Store it': 'needsYou', 'Show it': 'waiting' })
+})
+it('runs tasks that don’t need each other at the same time, and lets others pass one that waits', async () => {
+  write([block('ever-admin', 'A'), block('ever-news', 'B', 'after: A\n'), block('ever-news', 'C')].join('\n'))
+  await start()
+  expect(status()).toEqual({ A: 'working', B: 'waiting', C: 'working' })
+})
+it('goes on after a restart', async () => {
+  write(SPORTS)
+  await start()
+  finish('admin-worker', 'Take A.')
+  queue = createQueue({ store, items: () => items, states: () => states, send: send as never, now: () => new Date(at(minute)) })
+  queue.look()
+  expect(status()).toMatchObject({ 'Store it': 'waiting' })
+  await decide('')
+  queue.look()
+  expect(send.mock.calls[1]![0].text).toContain('I have looked at this result and agree with it.')
+})
+it.each([
+  ['a circle', [block('ever-admin', 'A', 'after: B\n'), block('ever-news', 'B', 'after: A\n')], /circle/],
+  ['an unknown task before', [block('ever-admin', 'A', 'after: X\n')], /“X”, which isn’t in this request/],
+  ['an unknown project', [block('nowhere', 'A')], /knows no project/],
+])('refuses %s', async (_, blocks, reason) => {
+  write(blocks.join('\n'))
+  const answer = await start()
+  expect([answer.statusCode, answer.json().message]).toEqual([400, expect.stringMatching(reason)])
+  expect(send).not.toHaveBeenCalled()
+  expect((await call('DELETE', requestUrl())).statusCode).toBe(204)
+  expect(store.tasks()).toEqual([])
+})
+it('starts only what the page showed, never one task alone, and deletes none that others need', async () => {
+  write(SPORTS)
+  expect((await start(store.tasks().slice(1).map(shown))).statusCode).toBe(409)
+  expect((await start(store.tasks().map((t) => ({ ...shown(t), goal: 'x' })))).statusCode).toBe(409)
+  const { id, ...seen } = shown(find('Show it'))
+  expect((await call('POST', `/api/tasks/${encodeURIComponent(id)}/actions`, { do: 'queue', seen })).statusCode).toBe(409)
+  expect((await call('DELETE', `/api/tasks/${encodeURIComponent(find('Store it').id)}`)).statusCode).toBe(409)
+  await start()
+  expect((await call('DELETE', requestUrl())).statusCode).toBe(409)
+})
+it('tells the coordinator how far the request is', async () => {
+  write(SPORTS)
+  await start()
+  finish('admin-worker', 'Take A.')
+  const text = tasksFor(store, { ...store.people().find((p) => p.id === 'cora')!, covers: ['ever-admin', 'ever-news'] })
+  expect(text).toContain('“Find an API”, part of the request “Sports”, done (The tasks after it wait for the user’s decision)')
+})

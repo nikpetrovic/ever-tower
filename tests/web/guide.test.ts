@@ -45,6 +45,8 @@ describe('the installation guide', () => {
   })
   it('leads back to EverTower', () => {
     expect(page.querySelector('a.brand')!.getAttribute('href')).toBe('../')
+    // Only the pointer shows that it can be clicked.
+    expect(readFileSync('src/web/public/guide/guide.css', 'utf8')).not.toMatch(/a\.brand:hover/)
   })
   it('lists every part in its contents', () => {
     expect(all('nav a').map((a) => a.getAttribute('href'))).toEqual(all('main section').map((s) => `#${s.id}`))

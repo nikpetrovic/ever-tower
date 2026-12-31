@@ -28,8 +28,25 @@ done when: |
   How to tell that it is finished.
 ```
 
+When an idea needs several tasks that belong together, also in several projects, write them all in one reply as one **request**. Each block then has these lines too:
+
+```task
+request: a short name, the same in all of its tasks
+project: the name of the project
+title: a short title
+after: |
+  The exact title of a task that has to be done before
+  One line for each. Leave "after" out when it needs none.
+show me first: yes
+goal: |
+  What should be reached, and why.
+```
+
+- Each worker gets the results of the tasks named in "after", and nothing from the others. Tasks that don't need each other run at the same time.
+- Write "show me first: yes" for research, or anything else that leads to a choice. The tasks after it then wait for the user's decision. Leave the line out otherwise.
+- Use only projects you can read. To change a request, write all of its tasks again.
 - One block for each task. Write none for an idea that isn't settled.
-- Only the user puts a draft into the queue, with a button in EverTower. Never say that a task has started because you wrote it.
+- Only the user puts a draft into the queue or starts a request, with a button in EverTower. Never say that a task has started because you wrote it.
 - To change a draft, write a new block and say which draft it replaces. The user deletes the old one.
 
 ## Limits

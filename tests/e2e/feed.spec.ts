@@ -900,6 +900,34 @@ test('writes a task, and gives it to a worker only after a click', async ({ page
   await expect(dialog).toContainText('No tasks yet')
 })
 
+test('shows one request for two projects, and starts it with one click', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+  const db = new DatabaseSync(join(root, 'data/tower.db'), { timeout: 2000 })
+  const add = (id: string, repo: string, title: string, goal: string, o: object) => db.prepare("INSERT INTO tasks (id, repo, title, goal, not_included, done_when, status, position, at, request) VALUES (?, ?, ?, ?, '', '', 'draft', 1, '2026-12-31T10:00:00.000Z', ?)")
+    .run(id, repo, title, goal, JSON.stringify({ id: 'x:0', name: 'Sports results', after: [], missing: [], showFirst: false, decision: null, ...o }))
+  add('x:0', 'ever-admin', 'Compare sports APIs', 'Find APIs with generous free requests, and recommend one.', { showFirst: true })
+  add('x:1', 'ever-admin', 'Store the results', 'Fetch the results every hour and store them.', { after: ['x:0'] })
+  add('x:2', 'ever-news', 'Show the results', 'A new screen with the latest results.', { after: ['x:1'] })
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: 'Tasks' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Tasks' })
+  await expect(dialog.getByRole('heading', { name: 'Sports results' })).toBeVisible()
+  await shot('request-draft')
+  await dialog.getByRole('button', { name: 'Start all' }).click()
+  await expect(dialog).toContainText('“Show the results” waits for “Store the results” in ever-admin.')
+  db.exec("UPDATE tasks SET status = 'done', started_at = at, ended_at = at, report = 'Two APIs fit. I recommend the first one: it has the most free requests.' WHERE id = 'x:0'")
+  await page.reload()
+  await page.getByRole('button', { name: 'Tasks' }).click()
+  await dialog.getByLabel('Your decision').fill('Take the first one.')
+  await shot('request-decision')
+  if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await shot('request-narrow'); await page.setViewportSize({ width: 1440, height: 900 }) }
+  await dialog.getByRole('button', { name: 'Send and continue' }).click()
+  await expect(dialog).toContainText('You decided: Take the first one.')
+  await dialog.getByRole('button', { name: 'Delete this request' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Sports results' })).toHaveCount(0)
+  db.close()
+})
+
 test('connects two projects, and offers a shared liaison', async ({ page }) => {
   const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
   await page.goto(`http://localhost:${port}`)
