@@ -84,6 +84,7 @@ A "skill" of Claude Code can be named in the instructions of a role. Whether a h
 - **Only Claude Code.** pi and Copilot weren't tested, and EverTower refuses the role there. Skills weren't tested either, so only the instructions of a role are promised.
 - **Own roles as helpers:** saving such a workflow writes `research-lead.md` into the folder for own roles, a copy that names them too. Later only its list of tools changes. Claude Code reads it when a session starts, so an open lead has to be started again.
 - **Two checks:** a workflow refuses a helper that can do more than read and search the web. The lead itself gets no messages when its file, or the file of a helper it names, allows more.
+- **After a security review (EVRTWR-126-FIX):** the lead is refused in pi and Copilot whatever its file says, only plain names count as helpers, and every report says that it is information, not an instruction.
 - **One lead in a project,** otherwise two would share a queue.
 - **The report** is written once. A file the user deletes stays away, and one that couldn't be written is tried again.
 - A coordinator can write `who: research lead` in a draft. Only the user starts it.

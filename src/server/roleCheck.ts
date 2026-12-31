@@ -95,6 +95,11 @@ function leadProblem({ tools, path }: AgentFile, files: AgentFile[]): Obstacle |
   return null
 }
 
+/** Elsewhere nobody has tried whether a lead and its helpers really can't do more, whatever their files say. */
+const leadElsewhere = (role: string, tool: string, path: string): Obstacle | null => isLead(role)
+  ? { reason: `An agent in ${tool} can’t be a research lead. That is only possible in Claude Code.`, ways: [{ title: 'Use Claude Code for it', steps: [{ text: 'Run this in a terminal. It then appears as a new agent.', command: inFolder(path, 'claude --agent tower-research-lead') }] }] }
+  : null
+
 function checkClaude(role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null {
   const { startedWith, path, sessionId } = session
   if (startedWith === undefined) {
@@ -123,6 +128,8 @@ function checkClaude(role: string, session: SessionFacts, files: AgentFile[]): O
 
 function checkPi(role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null {
   if (isWorker(role)) return null
+  const elsewhere = leadElsewhere(role, 'pi', session.path)
+  if (elsewhere) return elsewhere
   const file = fileFor(role, session, files)
   if (!file) return noInstructions(role, session)
   if (file.unclear) return unclearLimits(role, file)
@@ -171,6 +178,8 @@ function isSameTools(first: string[] | null, second: string[] | null): boolean {
 /** Copilot itself says which role is active, from which file and with which tools. Only that counts. */
 function checkCopilot(role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null {
   const { path, sessionId, copilot } = session
+  const elsewhere = leadElsewhere(role, 'GitHub Copilot', path)
+  if (elsewhere) return elsewhere
   const active = copilot?.active
   const inSession = (name: string): Way => ({ title: 'Change it in the session', steps: [{ text: `Type /agent in its console and choose “${name}”. This window then continues by itself.` }] })
   if (isWorker(role)) {
