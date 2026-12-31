@@ -4,6 +4,7 @@ import type { Courier, SendOutcome } from './courier.ts'
 import { introductionFor } from './introduction.ts'
 import { connectionsText } from './groups.ts'
 import { tasksFor } from './queue.ts'
+import type { PersonOf } from './queue.ts'
 import type { Workflows } from './workflows.ts'
 import { holdText, removalText, resumeText, sentText, startOf } from '../shared/broadcast.ts'
 import { hasSignal } from '../shared/signal.ts'
@@ -22,7 +23,9 @@ export const HOLD = 'hold-'
 /** Every edit has its own note. */
 export const holdId = ({ id }: Pick<OutgoingRow, 'id'>, editingAt: string): string => `${HOLD}${editingAt}-${id}`
 
-interface Deps { store: Store; workflows?: Pick<Workflows, 'textFor' | 'dueFor'>; /** For the reports of auditors, with a folder for each project. */ reportsDir?: string; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; copilot?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; onChange: () => void }
+interface Deps { store: Store
+  /** Whose session it is. */
+  personOf?: PersonOf; workflows?: Pick<Workflows, 'textFor' | 'dueFor'>; /** For the reports of auditors, with a folder for each project. */ reportsDir?: string; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; copilot?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
 
 /** Long sessions forget what they were told. */
@@ -47,7 +50,7 @@ function resultOf(outcome: SendOutcome): Pick<OutgoingRow, 'state' | 'reason' | 
 }
 
 /** Sends the user's messages, one helper per receiver. */
-export function createOutbox({ store, workflows, reportsDir, courier, pi, copilot, states, wake, isBusy = () => false, onChange }: Deps) {
+export function createOutbox({ store, personOf, workflows, reportsDir, courier, pi, copilot, states, wake, isBusy = () => false, onChange }: Deps) {
   store.forgetSending()
 
   const checkReceiver = ({ personId, session, wake: sleeper }: Receiver) => {
@@ -83,7 +86,7 @@ export function createOutbox({ store, workflows, reportsDir, courier, pi, copilo
   /** Which helpers are due, for the one who leads the workflow. */
   const dueFor = ({ personId }: Receiver, urgent: boolean): string | undefined => {
     const person = urgent ? undefined : store.people().find((p) => p.id === personId)
-    return person && (tasksFor(store, person) ?? workflows?.dueFor(person))
+    return person && (tasksFor(store, person, personOf) ?? workflows?.dueFor(person))
   }
   /** Only when the conversation still exists and nobody else gets the message. */
   const chatFor = ({ chat, to, audience }: NewMessage): Conversation | undefined => {

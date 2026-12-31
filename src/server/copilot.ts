@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { stepsEvent } from './transcript.ts'
 import type { RawEvent } from './transcript.ts'
 
 /** Marks Copilot's sessions among the others. No agent file has a name like this. */
@@ -36,7 +37,7 @@ function parseEvent({ type, id, timestamp, agentId, data }: Json, sessionId: str
   if (agentId !== undefined || data.parentToolCallId !== undefined || text === '') return []
   const base = { sessionId, recordId: `${sessionId}:${String(id)}`, at: timestamp, text }
   if (type === 'user.message') return isFromUser(data) ? [{ type: 'copilotPrompt', personId, ...base, outgoingId: typeof data.clientTurnId === 'string' ? data.clientTurnId : null }] : []
-  return isFinal(data) ? [{ type: 'closing', ...base }] : []
+  return [...stepsEvent(text, base), ...(isFinal(data) ? [{ type: 'closing' as const, ...base }] : [])]
 }
 
 /** Turns new lines of a Copilot session file into the few facts EverTower needs. */

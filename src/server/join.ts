@@ -1,3 +1,4 @@
+import { needsProjects } from '../shared/roles.ts'
 import { isFromPhone } from '../shared/signal.ts'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -100,6 +101,8 @@ function createDirectory(config: Config, facts: Facts) {
     originOf: (party: Party): Party => (party.type === 'person' ? { type: 'person', personId: asOf(party.personId, LONG_AGO) } : party),
     isFormer: (party: Party) => party.type === 'person' && byId.get(party.personId)?.former !== undefined,
     isLiaison: (id: string) => config.people.some((p) => p.id === id && p.role === 'liaison'),
+    /** Their only way to answer another agent is their reply in their own session. */
+    canOnlyReply: (id: string) => config.people.some((p) => p.id === id && needsProjects(p.role)),
     isWorkerIn: (id: string | null, repo: string) => config.people.some((p) => p.id === id && isInProject(p) && p.repo === repo && p.role === 'worker'),
     isPerson: (id: string) => config.people.some((p) => p.id === id),
     repoOf: (p: Party) => (p.type === 'person' ? config.people.find((x) => x.id === p.personId)?.repo : undefined),
@@ -236,16 +239,19 @@ function withReplied(items: Item[], replies: Map<ReceiptRow, OutgoingRow>): Item
 /**
  * Whether what an agent says at this time is for the user. A liaison never contacts the user first, so only its direct reply is:
  * the user has written since its last turn ended. Everything after that is about other agents.
+ * Someone who can't send messages answers another agent with a reply, which isn't for the user either.
  */
-function speaksToYou({ closings, typed }: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): (sessionId: string, at: string) => boolean {
+function speaksToYou({ closings, typed, receipts }: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): (sessionId: string, at: string) => boolean {
   const timesOf = (rows: { sessionId: string; at: string }[]) => new Map([...Map.groupBy(rows, (r) => r.sessionId)].map(([id, own]) => [id, own.map((r) => time(r.at)).toSorted((a, b) => a - b)]))
   const written = timesOf([...typed, ...replies.keys()])
   const ended = timesOf(closings)
+  const fromAgents = timesOf(receipts.filter((r) => !replies.has(r) && r.fromName !== HELPER_NAME))
   return (sessionId, at) => {
     const personId = d.personForSession(sessionId)
-    if (personId === null || !d.isLiaison(personId)) return true
+    if (personId === null || !(d.isLiaison(personId) || d.canOnlyReply(personId))) return true
     const before = ended.get(sessionId)?.findLast((t) => t < time(at)) ?? -Infinity
-    return (written.get(sessionId) ?? []).some((t) => t > before && t <= time(at))
+    const isInTurn = (times: number[] = []) => times.some((t) => t > before && t <= time(at))
+    return isInTurn(written.get(sessionId)) || (!d.isLiaison(personId) && !isInTurn(fromAgents.get(sessionId)))
   }
 }
 
@@ -447,12 +453,17 @@ export function createJoiner(store: Store) {
     const isTyped = (!message || (isPersonal(message) && !message.removes)) && store.addTyped({ sessionId, at })
     return isTyped || isRead
   }
+  /** Steps are no message, so the messages stay as they are. */
+  let tookSteps = false
   const save = (e: RawEvent): boolean => {
     switch (e.type) {
       case 'session': return store.addSession(e.sessionId, e)
       case 'subagent': return e.ids.map((id) => store.addSubagent(e.sessionId, id)).includes(true)
       case 'helper': return store.addHelperRun(e)
       case 'change': return store.addChange(e)
+      case 'steps':
+        tookSteps = store.addSteps(e) || tookSteps
+        return false
       case 'sent': return store.addSend(e)
       case 'sentResult':
         if (!e.ok) store.dropHelperRun(e.toolUseId)
@@ -469,6 +480,8 @@ export function createJoiner(store: Store) {
     }
   }
   return {
+    /** Whether an agent has written down steps since the last time this was asked. */
+    takeSteps(): boolean { const took = tookSteps; tookSteps = false; return took },
     apply(event: RawEvent): void {
       if (save(event)) changed = true
     },

@@ -46,6 +46,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   const roles = createRolesInUse({ store, claudeDir: config.claudeDir, ...(config.rolesDir && { folders: roleFolders(config.claudeDir, config.rolesDir) }), ...(config.copilot && { copilot: { dir: config.copilot.dir, ...(config.rolesDir && { folders: roleFolders(config.copilot.dir, config.rolesDir) }) } }), ...(towerDir && { towerDir }) })
   const hasHistory = createHistory(config)
   const listeners = new Set<(e: TowerEvent) => void>()
+  const stepListeners = new Set<() => void>()
   const projectsDir = join(config.claudeDir, 'projects')
   const isOwnFolder = (dir: string) => store.config().repos.some((r) => dir === folderName(r.path))
   /** Worktrees and subfolders start with the repo's name; the session's own folder decides later whose it is. */
@@ -412,6 +413,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   const showChanges = () => guarded('items', "Can't update the messages", () => {
     const { changed, removed } = joiner.flush()
     if (changed.length || removed.length) emit({ type: 'items', items: changed, removed })
+    if (joiner.takeSteps()) stepListeners.forEach((fn) => fn())
   })
 
   const collector = {
@@ -550,6 +552,9 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
       timers = []
     },
     items: joiner.items,
+    personForSession: joiner.personForSession,
+    /** Tells when an agent has written down the steps of its task. */
+    onSteps(fn: () => void): void { stepListeners.add(fn) },
     /** Whether Claude Code answers. */
     claude: (): 'ready' | 'noProgram' | 'noAnswer' => (!silent.has('claude') ? 'ready' : isMissing(silent.get('claude')) ? 'noProgram' : 'noAnswer'),
     /** Whether any open session of a tool answers. */

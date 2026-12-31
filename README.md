@@ -21,7 +21,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 
 - **List, Windows, Lanes:** three views of the same messages, switched at the top right.
 - **To you:** a panel in "Everything" and Windows with everything the agents need from you. The same notes are marked in orange in the list. Drag its left edge to change the width; a double click resets it. The details of an agent have the same width.
-- **Liaisons** never write to you first: only their direct reply to your message counts as one to you. Everything else they write is in the main section. What they need from you goes to their worker, who asks you.
+- **Liaisons** never write to you first: only their direct reply to your message counts as one to you. Everything else they write is in the main section. What they need from you goes to their worker, who asks you. The same goes for someone who can't send messages, such as a coordinator, when only another agent has written to them.
 - **Open questions:** the "To you" panel stays at a question until you have answered it, and says how many messages are below. Then it goes to the next question, or to the end when there is none.
 - **Not needed:** puts an open question aside without an answer. It moves to "Done", where **Still needed** brings it back. The agent isn't told.
 - **Labels:** icons and colours show what a message is: for you, question, done, replaced by a newer version, information, note or update.
@@ -47,6 +47,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
   - Write a task yourself, or talk with a **coordinator**, who writes drafts for you. Nobody works on a draft until you click **Put into the queue**. Agents can't do that.
   - The worker gets one task at a time: when it is running and free, and isn't waiting for an answer from you. The window says what a queue is waiting for.
   - A task is done when the worker says so. If it stops before that, the task shows **Needs you**. A queued task doesn't replace an approval that the worker's own rules ask for, such as for merging.
+  - **Progress:** a worker writes down the steps of its task and ticks them off while it works. You see them as boxes with a percentage, and as a small bar under **Tasks** in the menu. The percentage comes only from ticked steps, and 100% means that the task is done.
   - A **request** is one idea with tasks in several projects, such as an API and the app that uses it. The coordinator writes them together with their order. You start all of them with one click, each worker begins when the tasks before are done, and gets their results. After research, it stops until you have decided.
 - **Coordinator:** someone who is always free to talk about ideas and specifications, also through Signal. Click **New candidate**, choose the role "coordinator" and one or more projects. It only reads, never builds, and knows how far the tasks are. It needs `npm run setup` once on each computer, and runs in Claude Code.
 - **Connected projects:** open **Connected projects** in the menu, and choose projects that depend on each other, such as an API and the website that uses it.

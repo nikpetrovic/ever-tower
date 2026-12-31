@@ -3,6 +3,7 @@ import type { ChangedLine } from './diff.ts'
 import type { OtherTool, Tool } from './tools.ts'
 import type { ImportState } from './imports.ts'
 import type { GroupState } from './groups.ts'
+import type { Progress } from './steps.ts'
 import type { Task } from './tasks.ts'
 import type { Step, Workflow } from './workflows.ts'
 /** "waiting" needs the user in its console. "standby" has stopped until someone writes to it, as a liaison does between messages. */
@@ -300,7 +301,7 @@ export interface StepState extends Step {
 export interface HelperRole { name: string; obstacle: Obstacle | null; /** Its instructions as they are now, and what stands for them. */ print: string | null; text: string | null }
 export interface WorkflowState extends Omit<Workflow, 'steps'> { steps: StepState[] }
 
-export interface QueueState { tasks: Task[]; /** Why the next task of a project has to wait. */ holdUps: Record<string, string> }
+export interface QueueState { tasks: Task[]; /** Why the next task of a project has to wait. */ holdUps: Record<string, string>; /** How far the workers are, by the ID of the task. Only for tasks whose worker has written down its steps. */ progress?: Record<string, Progress> }
 
 export interface TowerState {
   /** Missing in tests that don't need it. */

@@ -92,6 +92,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [showsRoles, setShowsRoles] = useState(false)
   const [showsWorkflows, setShowsWorkflows] = useState(false)
   const [showsTasks, setShowsTasks] = useState(false)
+  const [firstTask, setFirstTask] = useState<string | null>(null)
   const [showsPlaces, setShowsPlaces] = useState(false)
   const closePlaces = useCallback(() => setShowsPlaces(false), [])
   const [showsSignal, setShowsSignal] = useState(false)
@@ -217,7 +218,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   return (
     <DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app">
-        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && (() => setShowsTasks(true))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou' || needsDecision(t, state.queue!.tasks)).length ?? 0} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
+        {!inWindows && <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} canMeet={state.projects.length > 0} onMeet={() => setMeeting({})} running={running} current={conversation.id} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && ((id) => { setFirstTask(id ?? null); setShowsTasks(true) })} atWork={(state.queue?.tasks ?? []).filter((t) => t.status === 'working' || t.status === 'needsYou').map((task) => ({ task, progress: state.queue?.progress?.[task.id] }))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou' || needsDecision(t, state.queue!.tasks)).length ?? 0} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} onSignal={() => setShowsSignal(true)} places={state.places} onPlaces={() => setShowsPlaces(true)} />}
         <main>
           <header className="top">
             {inWindows && <Logo />}
@@ -249,7 +250,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {showsSignal && state.signal && <SignalDialog signal={state.signal} onClose={closeSignal} />}
         {showsPlaces && state.places && <PlacesDialog places={state.places} onClose={closePlaces} />}
         {showsGroups && state.groups && <GroupsDialog groups={state.groups} projects={state.projects} people={everyone} onClose={closeGroups} onSaved={reload} onLiaison={(group) => { closeGroups(); setMeeting({ group }) }} onPerson={(id) => { closeGroups(); setProfileId(id) }} />}
-        {showsTasks && state.queue && <TasksDialog queue={state.queue} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} onClose={closeTasks} onSaved={reload} />}
+        {showsTasks && state.queue && <TasksDialog first={firstTask} queue={state.queue} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} onClose={closeTasks} onSaved={reload} />}
         {showsWorkflows && <WorkflowDialog imports={state.imports} roles={roles} workflows={state.workflows ?? []} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={people} states={states} onClose={closeWorkflows} onSaved={reload} />}
         {showsRoles && <RoleDialog ai={state.imports?.ai ?? null} canMerge={state.imports !== undefined} places={state.places} rolesDir={state.rolesDir} roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} onClose={closeAgent} onAdded={reload} />}

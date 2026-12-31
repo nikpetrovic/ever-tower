@@ -2,6 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { Progress } from '../../src/shared/steps.ts'
 import type { Task } from '../../src/shared/tasks.ts'
 import type { TaskRequest } from '../../src/shared/requests.ts'
 import type { Person } from '../../src/shared/types.ts'
@@ -13,7 +14,7 @@ const part = (o: Partial<TaskRequest> = {}): TaskRequest => ({ id: 'r', name: 'S
 const find = task('find', { repo: 'ever-admin', request: part({ showFirst: true }) })
 const build = task('build', { request: part({ after: ['find'] }) })
 const calls = vi.fn(async (_url: string, _init?: { method: string; body?: string }) => new Response(null, { status: 204 }))
-const show = (tasks: Task[], holdUps = {}) => render(<TasksDialog queue={{ tasks, holdUps }} projects={['ever-admin', 'ever-news']} people={people} workflows={[]} onClose={() => {}} onSaved={async () => {}} />)
+const show = (tasks: Task[], holdUps = {}, progress: Record<string, Progress> = {}, first: string | null = null) => render(<TasksDialog first={first} queue={{ tasks, holdUps, progress }} projects={['ever-admin', 'ever-news']} people={people} workflows={[]} onClose={() => {}} onSaved={async () => {}} />)
 const click = (name: string) => userEvent.click(screen.getByRole('button', { name }))
 beforeEach(() => { calls.mockClear(); vi.stubGlobal('fetch', calls) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -53,7 +54,7 @@ it('says when something went wrong', async () => {
 })
 it('shows a request in its order, and starts all of it with one click', async () => {
   show([build, find])
-  expect(screen.getAllByRole('listitem').map((li) => li.querySelector('summary b')!.textContent)).toEqual(['find', 'build'])
+  expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['find', 'build'])
   expect(screen.queryByRole('button', { name: 'Put into the queue' })).toBeNull()
   await click('Start all')
   const [url, init] = calls.mock.calls[0]!
@@ -76,9 +77,39 @@ it('asks for a decision about the result, and sends it', async () => {
 })
 it('leads from a task of a project to its request, and deletes the request', async () => {
   show([find, build])
-  await userEvent.click(screen.getByRole('button', { name: /^ever-news/ }))
+  await userEvent.click(within(screen.getByRole('navigation', { name: 'Projects' })).getByRole('button', { name: /^ever-news/ }))
   expect(screen.queryByRole('button', { name: 'Start all' })).toBeNull()
   await userEvent.click(within(screen.getByRole('region', { name: 'Tasks of the project' })).getByRole('button', { name: 'Sports' }))
   await click('Delete this request')
   expect(calls.mock.calls[0]).toMatchObject(['/api/requests/r', { method: 'DELETE' }])
+})
+
+const progress = (marks: string, added = 0): Progress => ({ at: '2026-12-31T10:00:00.000Z', added, steps: [...marks].map((c, i) => ({ text: `Step ${i + 1}`, mark: c === 'x' ? 'done' : c === '>' ? 'now' : 'open' })) })
+const bar = (name: string) => screen.getByRole('progressbar', { name })
+it('shows how far a task is, from its ticked steps', () => {
+  show([task('a', { status: 'working', startedAt: '2026-12-31T09:00:00.000Z' })], {}, { a: progress('xx> ', 1) })
+  expect(bar('Progress of “a”').getAttribute('aria-valuenow')).toBe('50')
+  expect(screen.getByText('2 of 4 steps done')).toBeTruthy()
+  expect(screen.getByText('Step 3').closest('li')!.getAttribute('aria-current')).toBe('step')
+  expect(screen.getByText(/1 step was added since the start/)).toBeTruthy()
+})
+it('claims no percentage without steps, and no 100 before the task is done', () => {
+  show([task('a', { status: 'working' })])
+  expect(bar('Progress of “a”').hasAttribute('aria-valuenow')).toBe(false)
+  expect(screen.getByText('ever-news hasn’t written down the steps yet.')).toBeTruthy()
+  cleanup()
+  show([task('a', { status: 'working' })], {}, { a: progress('xx') })
+  expect(bar('Progress of “a”').getAttribute('aria-valuenow')).toBe('99')
+  expect(screen.getByText('All steps done. ever-news still has to finish the task.')).toBeTruthy()
+})
+it('says that a task waits for the user instead of looking busy', () => {
+  show([task('a', { status: 'needsYou', report: 'Please restart it.' })], {}, { a: progress('x>') })
+  expect(screen.getByText('1 of 2 steps done. It waits for you.')).toBeTruthy()
+  expect(bar('Progress of “a”').className).toContain('needsYou')
+})
+it('shows the tasks of a request in boxes, and opens the one that was clicked in the menu', () => {
+  show([{ ...find, status: 'working' }, { ...build, status: 'waiting' }, task('other')], {}, { find: progress('x>') }, 'find')
+  const track = screen.getByRole('list', { name: 'Tasks in their order' })
+  expect(within(track).getAllByRole('button').map((b) => b.querySelector('.pill')!.textContent)).toEqual(['In progress 50%', 'In the queue'])
+  expect(screen.getByText(/0 of 2 tasks done/)).toBeTruthy()
 })

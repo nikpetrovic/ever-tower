@@ -1,13 +1,18 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { needsDecision, requestsIn, waitsFor } from '../shared/requests.ts'
+import type { Progress } from '../shared/steps.ts'
 import type { Task, TaskStatus } from '../shared/tasks.ts'
+import { STATUS_TEXT } from '../shared/tasks.ts'
 import { leads } from '../shared/workflows.ts'
 import type { Person, QueueState, WorkflowState } from '../shared/types.ts'
 import { send } from './api.ts'
 import { Dropdown } from './Dropdown.tsx'
+import { MessageText } from './MessageText.tsx'
 import { Modal } from './Modal.tsx'
+import { Face } from './people.tsx'
 import { RequestPane } from './RequestPane.tsx'
+import { StepBoxes, TaskProgress } from './TaskProgress.tsx'
 
 const GROUPS: { status: TaskStatus[]; title: string; about: string }[] = [
   { status: ['needsYou'], title: 'Needs you', about: 'The worker has stopped here. Answer in your conversation, or in its session when it asks for an approval.' },
@@ -16,7 +21,6 @@ const GROUPS: { status: TaskStatus[]; title: string; about: string }[] = [
   { status: ['draft'], title: 'Drafts', about: 'Nobody works on these until you put them into the queue.' },
   { status: ['done'], title: 'Done', about: '' },
 ]
-const STATUS_TEXT: Record<TaskStatus, string> = { draft: 'Draft', waiting: 'In the queue', working: 'In progress', needsYou: 'Needs you', done: 'Done' }
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 type Content = Pick<Task, 'repo' | 'title' | 'goal' | 'notIncluded' | 'doneWhen' | 'workflow'>
@@ -64,9 +68,9 @@ function Editor({ id, first, projects, workflows, onCancel, onSaved }: { id: str
   )
 }
 
-interface TaskProps { task: Task; all: Task[]; isFirst: boolean; author: string | undefined; isKnown: boolean; onEdit: () => void; /** Missing inside the request itself. */ onRequest?: (id: string) => void }
+interface TaskProps { task: Task; all: Task[]; progress: Progress | undefined; worker: Person | undefined; isFirst: boolean; author: string | undefined; isKnown: boolean; onEdit: () => void; /** Missing inside the request itself. */ onRequest?: (id: string) => void }
 
-function TaskView({ task, all, isFirst, author, isKnown, onEdit, onRequest }: TaskProps) {
+function TaskView({ task, all, progress, worker, isFirst, author, isKnown, onEdit, onRequest }: TaskProps) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const url = `/api/tasks/${encodeURIComponent(task.id)}`
@@ -89,19 +93,32 @@ function TaskView({ task, all, isFirst, author, isKnown, onEdit, onRequest }: Ta
   const before = (request?.after ?? []).flatMap((id) => all.find((t) => t.id === id) ?? [])
   const waits = waitsFor(task, all)
   const button = (label: string, onClick: () => void, className = 'button') => <button type="button" className={className} disabled={busy} onClick={onClick}>{label}</button>
-  const part = (title: string, text: string) => text && <><h4>{title}</h4><p className="task-text">{text}</p></>
+  const part = (title: string, text: string) => text && <><h5>{title}</h5><MessageText text={text} /></>
+  const when = task.endedAt ? `, finished ${day.format(new Date(task.endedAt))}` : task.startedAt ? `, started ${day.format(new Date(task.startedAt))}` : ''
   return (
-    <div className={`task ${status}`}>
-      <details open={status === 'draft' || status === 'needsYou' || needsDecision(task, all)}>
-        <summary><b>{task.title}</b> <small>{request && !onRequest && <><b>{task.repo}</b>, {STATUS_TEXT[status]}. </>}{author ? `Written by ${author}` : 'Written by you'}{task.endedAt ? `, finished ${day.format(new Date(task.endedAt))}` : task.startedAt ? `, started ${day.format(new Date(task.startedAt))}` : ''}</small></summary>
-        {request && !onRequest && status !== 'done' && before.length > 0 && <p className="role">After {before.map((b) => `“${b.title}”`).join(' and ')}</p>}
-        {request?.showFirst && <p className="role">{request.decision !== null ? `You decided: ${request.decision || 'agreed'}` : 'You see the result first, before the next tasks start.'}</p>}
-        {task.report && part(status === 'needsYou' ? 'What the worker said last' : 'Result', task.report)}
+    <article className={`task ${status}`} id={`task-${task.id}`}>
+      <header>
+        {worker && <Face person={worker} size={36} />}
+        <div>
+          <h4>{task.title}</h4>
+          <small>{task.repo}{worker ? `, ${worker.name}` : ''}{when}</small>
+        </div>
+        <span className={`pill ${status}`}>{STATUS_TEXT[status]}</span>
+      </header>
+      <TaskProgress task={task} progress={progress} worker={worker?.name ?? 'The worker'} />
+      {task.report && (status === 'needsYou' || needsDecision(task, all)) && <div className="task-report">{part(status === 'needsYou' ? 'What the worker said last' : 'Result', task.report)}</div>}
+      {status === 'waiting' && waits && <p className="role">{waits}</p>}
+      {request && !onRequest && status === 'draft' && before.length > 0 && <p className="role">Starts after {before.map((b) => `“${b.title}”`).join(' and ')}</p>}
+      {request?.showFirst && <p className="role">{request.decision !== null ? `You decided: ${request.decision || 'agreed'}` : 'You see the result first, before the next tasks start.'}</p>}
+      {request && onRequest && <p className="role">Part of the request <button type="button" className="quiet" onClick={() => onRequest(request.id)}>{request.name}</button></p>}
+      {status === 'done' && task.report && !needsDecision(task, all) && <details><summary>Result</summary><MessageText text={task.report} /></details>}
+      {status === 'done' && progress && <details><summary>Steps</summary><StepBoxes steps={progress.steps} /></details>}
+      <details open={status === 'draft'}>
+        <summary>What to do</summary>
         {part('Goal', task.goal)}{part('Not included', task.notIncluded)}{part('Done when', task.doneWhen)}
         {task.workflow && part('Workflow', task.workflow)}
+        <small>{author ? `Written by ${author}` : 'Written by you'}</small>
       </details>
-      {status === 'waiting' && waits && <p className="role">{waits}</p>}
-      {request && onRequest && <p className="role">Part of the request <button type="button" className="quiet" onClick={() => onRequest(request.id)}>{request.name}</button></p>}
       <div className="flow-row">
         {status === 'draft' && isKnown && !request && button('Put into the queue', () => void act('queue'), 'primary')}
         {(status === 'draft' || status === 'waiting') && button('Edit', onEdit)}
@@ -112,23 +129,26 @@ function TaskView({ task, all, isFirst, author, isKnown, onEdit, onRequest }: Ta
         {!(request && !onRequest) && status !== 'working' && status !== 'needsYou' && button('Delete', () => void run(() => send('DELETE', url)), 'quiet')}
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-    </div>
+    </article>
   )
 }
 
-interface Props { queue: QueueState; projects: string[]; people: Person[]; workflows: WorkflowState[]; onClose: () => void; onSaved: () => Promise<void> }
+interface Props { /** The task to begin with. */ first?: string | null; queue: QueueState; projects: string[]; people: Person[]; workflows: WorkflowState[]; onClose: () => void; onSaved: () => Promise<void> }
 
 /** What each project's worker does now, next and later. */
-export function TasksDialog({ queue: { tasks, holdUps }, projects, people, workflows, onClose, onSaved }: Props) {
+export function TasksDialog({ first = null, queue: { tasks, holdUps, progress = {} }, projects, people, workflows, onClose, onSaved }: Props) {
   // A coordinator may have named a project that doesn't exist. Its drafts must not be lost.
   const all = [...new Set([...projects, ...tasks.map((t) => t.repo)])]
   const urgent = (['needsYou', 'draft', 'working', 'waiting'] as const).flatMap((s) => tasks.find((t) => t.status === s) ?? [])[0]
+  const asked = tasks.find((t) => t.id === first)
   const deciding = tasks.find((t) => needsDecision(t, tasks))
-  const [chosen, setProject] = useState(urgent?.repo ?? projects[0] ?? '')
-  const [requestId, setRequestId] = useState<string | null>((deciding ?? urgent)?.request?.id ?? null)
+  const [chosen, setProject] = useState((asked ?? urgent)?.repo ?? projects[0] ?? '')
+  const [requestId, setRequestId] = useState<string | null>((asked ?? deciding ?? urgent)?.request?.id ?? null)
   const requests = requestsIn(tasks)
   const request = requests.find((r) => r.id === requestId)
-  const withWorker = people.filter((p) => leads(p.role) && !p.former && !p.candidate).map((p) => p.repo)
+  const workers = people.filter((p) => leads(p.role) && !p.former && !p.candidate)
+  const withWorker = workers.map((p) => p.repo)
+  const shared = (t: Task) => ({ task: t, all: tasks, progress: progress[t.id], worker: workers.find((p) => p.repo === t.repo), author: people.find((p) => p.id === t.author)?.name })
   const [editing, setEditing] = useState<{ id: string | null; first: Content } | null>(null)
   const project = all.includes(chosen) ? chosen : all[0] ?? ''
   const own = tasks.filter((t) => t.repo === project)
@@ -156,7 +176,7 @@ export function TasksDialog({ queue: { tasks, holdUps }, projects, people, workf
           {all.length === 0 && <p className="role">Add an agent first. Its project then appears here.</p>}
         </nav>
         <section className="flow-main" aria-label={request ? 'Tasks of the request' : 'Tasks of the project'}>
-          {editing ? <Editor {...editing} projects={projects} workflows={workflows} onCancel={() => setEditing(null)} onSaved={(repo) => { setProject(repo); setEditing(null); void onSaved() }} /> : request ? <RequestPane key={request.id} request={request} all={tasks} projects={projects} withWorker={withWorker} onGone={() => setRequestId(null)}>{(t) => <TaskView task={t} all={tasks} isFirst author={people.find((p) => p.id === t.author)?.name} isKnown={projects.includes(t.repo)} onEdit={() => setEditing({ id: t.id, first: contentOf(t) })} />}</RequestPane> : project && <>
+          {editing ? <Editor {...editing} projects={projects} workflows={workflows} onCancel={() => setEditing(null)} onSaved={(repo) => { setProject(repo); setEditing(null); void onSaved() }} /> : request ? <RequestPane key={request.id} request={request} all={tasks} progress={progress} projects={projects} withWorker={withWorker} onGone={() => setRequestId(null)}>{(t) => <TaskView {...shared(t)} isFirst isKnown={projects.includes(t.repo)} onEdit={() => setEditing({ id: t.id, first: contentOf(t) })} />}</RequestPane> : project && <>
             <div className="flow-title">
               <h2>{project}</h2>
               {isKnown && <button type="button" className="button" onClick={() => setEditing({ id: null, first: { repo: project, title: '', goal: '', notIncluded: '', doneWhen: '', workflow: null } })}>New task</button>}
@@ -171,7 +191,7 @@ export function TasksDialog({ queue: { tasks, holdUps }, projects, people, workf
                   <h3>{title} ({found.length})</h3>
                   {about && <p className="role">{about}</p>}
                   {title === 'In the queue' && holdUps[project] && <p className="role" role="status">Waiting: {holdUps[project]}</p>}
-                  <ul>{shown.map((t) => <li key={t.id}><TaskView task={t} all={tasks} onRequest={setRequestId} isFirst={t === firstWaiting} author={people.find((p) => p.id === t.author)?.name} isKnown={isKnown} onEdit={() => setEditing({ id: t.id, first: contentOf(t) })} /></li>)}</ul>
+                  <ul>{shown.map((t) => <li key={t.id}><TaskView {...shared(t)} onRequest={setRequestId} isFirst={t === firstWaiting} isKnown={isKnown} onEdit={() => setEditing({ id: t.id, first: contentOf(t) })} /></li>)}</ul>
                 </section>
               )
             })}

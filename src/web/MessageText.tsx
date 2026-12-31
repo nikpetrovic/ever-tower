@@ -2,9 +2,12 @@ import { Fragment, memo, useContext, useState } from 'react'
 import type { ReactNode } from 'react'
 import { findSecrets } from '../shared/mask.ts'
 import { parseRichText } from '../shared/richText.ts'
-import type { TextPart } from '../shared/richText.ts'
+import type { TextLine, TextPart } from '../shared/richText.ts'
+import { stepsIn } from '../shared/steps.ts'
 import { splitTags } from '../shared/tags.ts'
+import { tasksIn } from '../shared/tasks.ts'
 import { DirectoryContext } from './people.tsx'
+import { TaskCard } from './TaskCard.tsx'
 
 function Hidden({ secret }: { secret: string }) {
   const [open, setOpen] = useState(false)
@@ -38,6 +41,27 @@ function Part({ part, secrets }: { part: TextPart; secrets: string[] }) {
   return part.style.includes('bold') ? <b>{styled}</b> : styled
 }
 
+const Lines = ({ text, secrets }: { text: string; secrets: string[] }) => parseRichText(text).map((line, i) => (
+  <Block key={i} line={line} secrets={secrets}>
+    <div className={`line ${line.kind}`} style={line.indent ? { marginLeft: `${line.indent * 0.55}em` } : undefined}>
+      {line.parts.map((part, j) => <Part key={j} part={part} secrets={secrets} />)}
+    </div>
+  </Block>
+))
+
+const STEP_SIGN = { done: '✓', now: '▸', open: '○' }
+
+/** What agents write for EverTower is shown as what it means. Any other block of code stays as it is. */
+function Block({ line, secrets, children }: { line: TextLine; secrets: string[]; children: ReactNode }) {
+  if (line.kind !== 'code') return children
+  const text = line.parts.map((p) => p.text).join('')
+  const [task] = tasksIn(text)
+  if (task) return <TaskCard task={task}>{(t) => <Lines text={t} secrets={secrets} />}</TaskCard>
+  const steps = stepsIn(text)
+  if (steps) return <ul className="written-steps">{steps.map((s, i) => <li key={i} className={s.mark}><span aria-hidden="true">{STEP_SIGN[s.mark]}</span><div><Lines text={s.text} secrets={secrets} /></div></li>)}</ul>
+  return children
+}
+
 /**
  * Shows a message word for word. Formatting signs are hidden but stay in the text,
  * and likely secrets are covered until clicked.
@@ -48,11 +72,7 @@ export const MessageText = memo(function MessageText({ text }: { text: string })
   const covered = ranges.map((r, i) => text.slice(ranges[i - 1]?.end ?? 0, r.start) + String.fromCharCode(FIRST_STAND_IN + i)).join('') + text.slice(ranges.at(-1)?.end ?? 0)
   return (
     <div className="text">
-      {parseRichText(covered).map((line, i) => (
-        <div key={i} className={`line ${line.kind}`} style={line.indent ? { marginLeft: `${line.indent * 0.55}em` } : undefined}>
-          {line.parts.map((part, j) => <Part key={j} part={part} secrets={secrets} />)}
-        </div>
-      ))}
+      <Lines text={covered} secrets={secrets} />
     </div>
   )
 })
