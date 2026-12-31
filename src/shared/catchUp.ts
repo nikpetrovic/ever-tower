@@ -1,3 +1,4 @@
+import { quoteLines } from './quote.ts'
 import { shorten } from './short.ts'
 import { withoutSecrets } from './mask.ts'
 
@@ -13,12 +14,11 @@ const LONGEST_ANSWER = 3000
 const NOT_SURE = '(I can’t say any more whether this was meant for you)'
 
 const timeOf = (at: string) => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-const quoted = (text: string) => text.split('\n').map((line) => `> ${line}`).join('\n')
 
 /** An agent's words are always quoted, so that they can't be taken for the user's. */
 const entry = ({ at, by, text, isBackground }: Missed): string => (by === null
-  ? `${timeOf(at)}, I wrote${isBackground ? ` ${NOT_SURE}` : ''}:\n${text}`
-  : `${timeOf(at)}, ${by} answered me. This is not from me:\n${quoted(shorten(withoutSecrets(text), LONGEST_ANSWER))}`)
+  ? `${timeOf(at)}, I wrote${isBackground ? ` ${NOT_SURE}` : ''}:\n${isBackground ? withoutSecrets(text) : text}`
+  : `${timeOf(at)}, ${by} answered me. This is not from me:\n${quoteLines(shorten(withoutSecrets(text), LONGEST_ANSWER))}`)
 
 /** The newest entries that fit. The last one is always there. */
 function newest(entries: string[]): string[] {
