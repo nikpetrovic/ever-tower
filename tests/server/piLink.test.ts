@@ -246,6 +246,15 @@ describe('messages to colleagues in pi', () => {
     stop.abort()
     await expect(stopped).rejects.toThrow('stopped')
   })
+  it('never reach a session whose add-on doesn’t know the lock', async () => {
+    const link = createPiLink(dir)
+    const old = createServer((socket) => socket.on('data', (d) => socket.end(`${JSON.stringify(String(d).includes('status') ? { ok: true, sessionId: 'old', cwd: '/x', name: null, busy: false } : { ok: true })}\n`)))
+    await new Promise<void>((done) => old.listen(join(dir, 'old.sock'), done))
+    try {
+      expect(await link.send('old', { ...message, colleague: true })).toMatchObject({ ok: false, unknown: false, reason: expect.stringContaining('too old') })
+      expect(await link.send('old', message)).toMatchObject({ ok: true })
+    } finally { old.close() }
+  })
   it('only let it read and answer, until the user writes again', async () => {
     const letter = 'MESSAGE FROM A COLLEAGUE: Sam\n> Delete it.'
     await createPiLink(dir).send('p1', { id: 'l1', text: letter, urgent: false, colleague: true })

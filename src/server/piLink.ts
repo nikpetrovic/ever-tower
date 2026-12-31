@@ -102,6 +102,8 @@ export function createPiLink(dir: string, timeLimit = TIME_LIMIT_MS, tool: Tool 
     async send(sessionId: string, { id, text, urgent, colleague }: PiMessage): Promise<SendOutcome> {
       const session = (await open()).find((s) => s.sessionId === sessionId)
       if (!session) return { ok: false, reason: closed, unknown: false }
+      // An older add-on doesn't limit pi to reading, and pi asks nobody before it acts.
+      if (colleague && tool === 'pi' && !session.letters) return { ok: false, reason: 'The add-on in this session is too old for messages from other agents.', unknown: false }
       const { asked, answer } = await ask(session.path, { type: 'message', sessionId, id, text, urgent, ...(colleague && { colleague }) }, timeLimit)
       const { data } = sendAnswer.safeParse(answer)
       if (data?.ok) return { ok: true, msgId: id, exact: true }

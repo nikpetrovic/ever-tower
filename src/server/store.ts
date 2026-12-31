@@ -88,6 +88,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS letters (id TEXT PRIMARY KEY, session TEXT, sender TEXT, receiver TEXT, at TEXT, text TEXT, sent TEXT, state TEXT, tries INTEGER DEFAULT 0);
   CREATE INDEX IF NOT EXISTS letter_states ON letters (state);
   CREATE TABLE IF NOT EXISTS mail_paused (id INTEGER PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS mail_alarm (id INTEGER PRIMARY KEY, reason TEXT);
   CREATE TABLE IF NOT EXISTS caught_up (id INTEGER PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT, session TEXT, removed_at TEXT, removes TEXT, intro TEXT, chat TEXT, also TEXT, replaces TEXT, editing_at TEXT, phone TEXT, due TEXT);
   CREATE TABLE IF NOT EXISTS introduced (session TEXT PRIMARY KEY, text TEXT, at TEXT);
@@ -347,7 +348,13 @@ export function openStore(file: string, config: Config) {
     lettersBetween: (a: string, b: string, since: string): number => get<{ n: number }>('SELECT COUNT(*) AS n FROM letters WHERE at >= ?1 AND ((sender = ?2 AND receiver = ?3) OR (sender = ?3 AND receiver = ?2))', since, a, b)!.n,
     busyPairs: (since: string, most: number): { a: string; b: string }[] => all<{ a: string; b: string; n: number }>('SELECT MIN(sender, receiver) AS a, MAX(sender, receiver) AS b, COUNT(*) AS n FROM letters WHERE at >= ? GROUP BY 1, 2', since).filter((p) => p.n >= most).map(({ a, b }) => ({ a, b })),
     isMailPaused: (): boolean => get('SELECT 1 FROM mail_paused') !== undefined,
-    setMailPaused: (paused: boolean) => (paused ? run('INSERT OR IGNORE INTO mail_paused VALUES (1)') : run('DELETE FROM mail_paused')),
+    /** Going on also ends the warning. */
+    setMailPaused(paused: boolean): void {
+      if (paused) run('INSERT OR IGNORE INTO mail_paused VALUES (1)')
+      else for (const table of ['mail_paused', 'mail_alarm']) run(`DELETE FROM ${table}`)
+    },
+    mailAlarm: (): string | undefined => get<{ reason: string }>('SELECT reason FROM mail_alarm')?.reason,
+    setMailAlarm: (reason: string): void => { run('INSERT OR REPLACE INTO mail_alarm VALUES (1, ?)', reason) },
 
     /** What a session was told about itself and the team, and when. */
     introduction: (session: string) => get<{ text: string; at: string }>('SELECT text, at FROM introduced WHERE session = ?', session),

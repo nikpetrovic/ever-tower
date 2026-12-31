@@ -19,7 +19,7 @@ import { parseInbox, start } from './inbox.ts'
 import { COPILOT_AGENT } from './copilot.ts'
 import { PI_AGENT } from './pi.ts'
 import type { InboxNote } from './inbox.ts'
-import { LETTER_START } from '../shared/letter.ts'
+import { isSameLetter, LETTER_START } from '../shared/letter.ts'
 import type { ClosingRow, Facts, LetterRow, NoteRow, OutgoingRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
 import { shortUpdate } from './transcript.ts'
 import type { RawEvent } from './transcript.ts'
@@ -468,7 +468,12 @@ export function createJoiner(store: Store) {
   /** A copy of a message from another agent. It is saved as from its sender, without what EverTower wrote around it. */
   const saveLetter = (letter: LetterRow, { key, sessionId, at }: Pick<ReceiptRow, 'key' | 'sessionId' | 'at'>): boolean =>
     store.addReceipt({ key, sessionId, at, msgId: letter.id, fromAddress: `letter:${letter.id}`, fromName: letter.from, text: letter.text })
-  const letterWith = (text: string): LetterRow | undefined => (text.trimStart().startsWith(LETTER_START) ? store.unreadLetters().find((l) => l.sent?.trim() === text.trim()) : undefined)
+  /** The helper for Claude Code sometimes changes a character. The first line then still says whose it is. */
+  const letterWith = (text: string): LetterRow | undefined => {
+    if (!text.trimStart().startsWith(LETTER_START)) return undefined
+    const unread = store.unreadLetters().filter((l) => l.sent !== null)
+    return unread.find((l) => l.sent!.trim() === text.trim()) ?? unread.find((l) => isSameLetter(text, l.sent!))
+  }
   const savePrompt = (e: Extract<RawEvent, { type: 'piPrompt' | 'copilotPrompt' }>): boolean => {
     const { sessionId, recordId, personId, at, text } = e
     const letter = e.type === 'copilotPrompt' ? (e.outgoingId ? store.letter(e.outgoingId) : undefined) : letterWith(text)

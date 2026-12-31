@@ -371,7 +371,8 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
       const liaisonAgent = store.config().repos.find((r) => r.name === repo)?.liaisonAgent
       const file = fileFor(role, { tool: 'claude', sessionId: '', path, project: repo, startedWith: undefined, ...(liaisonAgent && { liaisonAgent }) }, filesFor(path))
       if (!file) return null
-      return !mayWrite(file.tools) ? 'none' : file.tools && !MAIL_TOOLS.every((t) => file.tools!.includes(t)) ? 'old' : null
+      const isForbidden = file.denied.some((t) => [...MAIL_TOOLS, 'SendMessage', 'mcp__ever-tower'].includes(t))
+      return isForbidden || !mayWrite(file.tools) ? 'none' : file.tools && !MAIL_TOOLS.every((t) => file.tools!.includes(t)) ? 'old' : null
     },
     restart: restartCommand,
   }
