@@ -113,3 +113,8 @@ it('shows the tasks of a request in boxes, and opens the one that was clicked in
   expect(within(track).getAllByRole('button').map((b) => b.querySelector('.pill')!.textContent)).toEqual(['In progress 50%', 'In the queue'])
   expect(screen.getByText(/0 of 2 tasks done/)).toBeTruthy()
 })
+it('shows every part of a draft before it is started', () => {
+  const block = (text: string) => `\`\`\`task\n${text}\nproject: a\ntitle: b\ngoal: c\n\`\`\``
+  show([task('a', { goal: block('Hidden one'), notIncluded: block('Hidden two'), doneWhen: '```steps\n[x] Fine\nHidden three\n```' })])
+  for (const t of [/Hidden one/, /Hidden two/, /Hidden three/]) expect(screen.getByText(t)).toBeTruthy()
+})

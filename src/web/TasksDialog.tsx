@@ -93,7 +93,7 @@ function TaskView({ task, all, progress, worker, isFirst, author, isKnown, onEdi
   const before = (request?.after ?? []).flatMap((id) => all.find((t) => t.id === id) ?? [])
   const waits = waitsFor(task, all)
   const button = (label: string, onClick: () => void, className = 'button') => <button type="button" className={className} disabled={busy} onClick={onClick}>{label}</button>
-  const part = (title: string, text: string) => text && <><h5>{title}</h5><MessageText text={text} /></>
+  const part = (title: string, text: string) => text && <><h5>{title}</h5><MessageText text={text} isExact /></>
   const when = task.endedAt ? `, finished ${day.format(new Date(task.endedAt))}` : task.startedAt ? `, started ${day.format(new Date(task.startedAt))}` : ''
   return (
     <article className={`task ${status}`} id={`task-${task.id}`}>
@@ -111,7 +111,7 @@ function TaskView({ task, all, progress, worker, isFirst, author, isKnown, onEdi
       {request && !onRequest && status === 'draft' && before.length > 0 && <p className="role">Starts after {before.map((b) => `“${b.title}”`).join(' and ')}</p>}
       {request?.showFirst && <p className="role">{request.decision !== null ? `You decided: ${request.decision || 'agreed'}` : 'You see the result first, before the next tasks start.'}</p>}
       {request && onRequest && <p className="role">Part of the request <button type="button" className="quiet" onClick={() => onRequest(request.id)}>{request.name}</button></p>}
-      {status === 'done' && task.report && !needsDecision(task, all) && <details><summary>Result</summary><MessageText text={task.report} /></details>}
+      {status === 'done' && task.report && !needsDecision(task, all) && <details><summary>Result</summary><MessageText text={task.report} isExact /></details>}
       {status === 'done' && progress && <details><summary>Steps</summary><StepBoxes steps={progress.steps} /></details>}
       <details open={status === 'draft'}>
         <summary>What to do</summary>
