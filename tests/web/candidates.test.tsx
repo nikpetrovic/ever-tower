@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Conversation, Item, NewRole, Person, TowerState } from '../../src/shared/types.ts'
+import { ASK_FOR_AGREEMENT } from '../../src/shared/agreement.ts'
 import { Tower } from '../../src/web/App.tsx'
 import { testConfig } from '../config.ts'
 import { towerState } from '../items.ts'
@@ -11,6 +12,8 @@ import { pick } from './pick.ts'
 const clara: Person = { id: 'c', repo: 'ever-news', role: 'researcher', added: true, candidate: true, name: 'Clara R News', photo: '/faces/clara.jpg' }
 const chat: Conversation = { id: 'chat-c', name: 'Clara R News', members: ['c'], updates: 'none' }
 const said = (text: string): Item => ({ id: `i-${text.length}`, kind: 'closing', via: 'closing', at: '2026-12-26T10:00:00.000Z', dateOnly: false, from: { type: 'person', personId: 'c' }, to: { type: 'you' }, sessionId: 's', text, summary: null, delivery: null, edited: false, forYou: 'open', outgoing: null, chat: 'chat-c' })
+const at = (m: number) => `2026-12-26T1${m}:00:00.000Z`
+const yours = (text: string, m: number): Item => ({ ...said(text), id: `y-${m}`, kind: 'within', via: 'reply', at: at(m), from: { type: 'you' }, to: { type: 'person', personId: 'c' }, forYou: null, outgoing: { state: 'sent', reason: null, urgent: false, answers: null } })
 const roles: NewRole[] = [
   { name: 'worker', description: '', obstacle: null, tools: null },
   { name: 'researcher', description: '', obstacle: null, tools: ['Read', 'WebSearch'] },
@@ -19,7 +22,8 @@ const roles: NewRole[] = [
 const fetched = vi.fn<(url: string, request?: RequestInit) => Promise<Response>>()
 const base = towerState({})
 const withClara = (o: Partial<TowerState> = {}) => towerState({ people: [...testConfig.people, clara], conversations: [...base.conversations, chat], states: [{ personId: 'c', status: 'idle', sessions: ['Clara R News'], consoles: [{ name: 'Clara R News', status: 'idle', attachId: 'ab', sessionId: 's' }] }], ...o })
-const show = (state: TowerState) => render(<Tower state={state} connected reload={async () => {}} />)
+const page = (state: TowerState) => <Tower state={state} connected reload={async () => {}} />
+const show = (state: TowerState) => render(page(state))
 const bodies = (method: string) => fetched.mock.calls.filter(([, r]) => r?.method === method).map(([url, r]) => [url, r!.body ? JSON.parse(String(r!.body)) : null])
 const openChat = async () => userEvent.click(within(screen.getByRole('region', { name: 'Candidates' })).getByRole('button', { name: /^Clara R News/ }))
 
@@ -73,12 +77,14 @@ describe('a candidate', () => {
     show(withClara({ items: [said('What is the goal?')] }))
     expect(screen.getByRole('button', { name: 'To you (0)' })).toBeTruthy()
   })
-  it('gets messages, and can be asked to write down what was agreed', async () => {
-    show(withClara())
+  it('gets messages, and writes down what was agreed when the user wants to employ', async () => {
+    show(withClara({ items: [yours('I need weather data.', 1), said('Worldwide?')] }))
     await openChat()
     await userEvent.type(screen.getByRole('combobox'), 'I need weather data.')
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Write down what we agreed' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
+    expect(screen.getByRole('status').textContent).toContain('Clara R News is writing down what you agreed')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Employ' }).disabled).toBe(true)
     const sent = bodies('POST').map(([, b]) => b as { to: object[]; text: string; chat: string })
     expect(sent).toHaveLength(2)
     expect(sent[0]).toMatchObject({ to: [{ personId: 'c', session: 'Clara R News' }], text: 'I need weather data.', chat: 'chat-c' })
@@ -114,6 +120,41 @@ describe('a candidate', () => {
     await openChat()
     await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Employ' }).disabled).toBe(true)
+  })
+  it('shows what the candidate wrote, in the open window', async () => {
+    const asked = [yours('Weather.', 1), said('Worldwide?'), yours(ASK_FOR_AGREEMENT, 2)]
+    const { rerender } = show(withClara({ items: asked }))
+    await openChat()
+    await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
+    expect(bodies('POST')).toEqual([])
+    rerender(page(withClara({ items: [...asked, { ...said('Topic: Weather\nAssignment: Find one.'), at: at(3) }] })))
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Assignment').value).toBe('Find one.')
+    expect(screen.getByText(/From your conversation/)).toBeTruthy()
+  })
+  it('asks again only when something was said since', async () => {
+    const before = [yours('Weather.', 1), { ...said('Topic: Weather\nAssignment: Find one.'), at: at(2) }]
+    show(withClara({ items: [...before, yours('Only free ones.', 3)] }))
+    await openChat()
+    await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
+    expect(bodies('POST')).toHaveLength(1)
+  })
+  it('lets the user write it, and keeps that when the candidate answers later', async () => {
+    const asked = [yours('Weather.', 1), yours(ASK_FOR_AGREEMENT, 2)]
+    const { rerender } = show(withClara({ items: asked }))
+    await openChat()
+    await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Write it myself' }))
+    await userEvent.type(screen.getByLabelText('Assignment'), 'Mine')
+    rerender(page(withClara({ items: [...asked, { ...said('Topic: Weather\nAssignment: Theirs'), at: at(3) }] })))
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Assignment').value).toBe('Mine')
+  })
+  it('says when the candidate couldn’t be asked, or answered something else', async () => {
+    show(withClara({ items: [yours(ASK_FOR_AGREEMENT, 1), { ...said('Which countries?'), at: at(2) }] }))
+    await openChat()
+    fetched.mockImplementation(async (url) => (url.startsWith('/api/candidates/roles') ? Response.json(roles) : Response.json({ message: 'No connection.' }, { status: 500 })))
+    await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
+    expect(await screen.findByText(/couldn’t be asked: No connection./)).toBeTruthy()
+    expect(screen.getByLabelText('Assignment')).toBeTruthy()
   })
   it('is only sent away after one question', async () => {
     show(withClara())

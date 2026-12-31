@@ -554,6 +554,8 @@ input:disabled { background: var(--panel); color: var(--soft); }
 
 .candidate-bar { flex: none; padding: 10px 24px; border-top: 1px solid var(--line); background: #fbf6e9; }
 .candidate-bar > p { margin: 0; }
+.writing-down { margin: 14px 0; padding: 16px; border: 1px solid var(--strong-line); border-radius: 10px; background: var(--panel); }
+.writing-down p { margin: 0 0 8px; }
 .candidate-bar > .actions { flex-wrap: wrap; margin-top: 8px; }
 .dialog .role.hint + .portraits { margin-top: 12px; }
 
