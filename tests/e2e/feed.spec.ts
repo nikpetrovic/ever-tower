@@ -1740,3 +1740,27 @@ test('lets the user choose, place and remove their own photo', async ({ page }) 
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(entry.locator('img')).toHaveCount(0)
 })
+
+test('colours code, diffs and commands, and copies them', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto(`http://localhost:${port}`)
+  const text = [
+    'Three examples:', '```js', '// Greets someone', 'export function greet(name) {', '  const times = 2', '  return `Hello ${name}`.repeat(times) // <b>', '}', '```',
+    '```java', 'public class Main {', '  public static void main(String[] args) { System.out.println("Hi"); }', '}', '```',
+    '```diff', 'diff --git a/greet.js b/greet.js', '--- a/greet.js', '+++ b/greet.js', '@@ -1,3 +1,3 @@', ' export function greet(name) {', '-  return "Hi " + name', '+  return `Hello ${name}`', ' }', '```',
+    '```', '# Update and start', 'cd /Users/me/ever-tower', 'git pull && npm run setup', 'PORT=4000 npm start --verbose | grep -i "is running"', '```',
+  ].join('\n')
+  append('ever-admin', 'al', fx.sent('ever-news-liaison', text, { sessionId: 'al', cwd: repo('ever-admin'), id: 't1' }))
+  const message = page.getByRole('article').filter({ hasText: 'Three examples' })
+  await message.getByRole('button', { name: 'Show more' }).click()
+  await expect(message.locator('.line.code')).toHaveCount(4, LIVE)
+  await expect(message.locator('.code-keyword', { hasText: 'export' })).toHaveCount(1)
+  await expect(message.locator('.diff-added')).toHaveText('+  return `Hello ${name}`')
+  await expect(message.locator('.diff-added')).toHaveCSS('background-color', 'rgb(213, 240, 220)')
+  await expect(message.locator('.diff-removed')).toHaveCSS('background-color', 'rgb(251, 220, 216)')
+  await expect(message.locator('.code-command')).toHaveText(['cd', 'git', 'npm', 'npm', 'grep'])
+  await message.getByRole('button', { name: 'Copy' }).last().click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('# Update and start\ncd /Users/me/ever-tower\ngit pull && npm run setup\nPORT=4000 npm start --verbose | grep -i "is running"')
+  await message.scrollIntoViewIfNeeded()
+  if (process.env.SHOTS) await message.screenshot({ path: join(process.env.SHOTS, 'code.png') })
+})
