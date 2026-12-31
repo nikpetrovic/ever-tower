@@ -127,6 +127,25 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .text code { padding: 1px 4px; border-radius: 4px; background: #1b2f4214; font-family: var(--console-font); font-size: .9em; }
 .line.code { margin: 4px 0; padding: 8px 10px; border-radius: 6px; background: #1b2f420d; white-space: pre-wrap; overflow-wrap: anywhere; }
 .line.code code { padding: 0; background: none; }
+.code-head { display: flex; align-items: center; gap: 10px; min-height: 24px; margin-bottom: 4px; color: var(--soft); font-size: 12.5px; white-space: normal; user-select: none; }
+.copy-code { margin-left: auto; padding: 2px 8px; border: 1px solid var(--strong-line); border-radius: 6px; background: #fff; color: var(--ink); font: inherit; cursor: pointer; }
+.copy-code:hover { background: var(--chosen); }
+.count-added { color: #17652f; }
+.count-removed { color: #a3261b; }
+.code-keyword { color: #85308c; }
+.code-string { color: #17652f; }
+.code-number { color: #934600; }
+.code-comment { color: #52657a; font-style: italic; }
+.code-name { color: #17559a; }
+.code-type { color: #0f6661; }
+.code-attribute { color: #7a4d00; }
+.code-command { color: #17559a; font-weight: 700; }
+.code-option { color: #85308c; }
+.diff-line { display: block; margin: 0 -10px; padding: 0 10px; }
+.diff-added { background: #d5f0dc; color: #0f4a22; }
+.diff-removed { background: #fbdcd8; color: #7d1a11; }
+.diff-place { color: #17559a; }
+.diff-file { color: var(--soft); font-weight: 700; }
 .for-you.message, .for-you.hop, .to-you .for-you { box-shadow: inset 7px 0 #e07b00; }
 .for-you.hop { padding-left: 16px; }
 /* What needs the user is solid, everything else is soft. */
