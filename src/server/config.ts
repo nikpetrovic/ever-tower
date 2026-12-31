@@ -38,6 +38,8 @@ export interface Config {
   rolesDir?: string
   /** Where files with workflows are found. Without one, a folder in `dataDir`. */
   workflowsDir?: string
+  /** Where EverTower's MCP servers in Claude Code can be reached. */
+  claudeLinkDir?: string
   /** Sessions that were given to someone, in any tool. This comes before every other rule. Null when that person was removed: then it is nobody's. */
   owners?: Record<string, string | null>
 }
@@ -53,6 +55,7 @@ const schema = z.object({
   copilot: z.object({ dir: text, linkDir: text }).optional(),
   rolesDir: text.optional(),
   workflowsDir: text.optional(),
+  claudeLinkDir: text.optional(),
 })
 
 function checkPeople(file: string, repos: RepoConfig[], people: Member[], inPi: string[]): void {
@@ -74,7 +77,7 @@ export const defaults = (env: NodeJS.ProcessEnv = process.env): Partial<z.input<
   port: 4317, claudeDir: env.CLAUDE_CONFIG_DIR || '~/.claude', dataDir: 'data',
   pi: { dir: env.PI_CODING_AGENT_DIR || '~/.pi', linkDir: '~/.ever-tower/pi', people: [] },
   copilot: { dir: env.COPILOT_HOME || '~/.copilot', linkDir: '~/.ever-tower/copilot' },
-  rolesDir: '~/.ever-tower/roles',
+  rolesDir: '~/.ever-tower/roles', claudeLinkDir: '~/.ever-tower/claude',
 })
 
 /** The user's own settings. Not part of the repo. */
@@ -89,7 +92,7 @@ export function loadConfig(file: string, defaults?: Partial<z.input<typeof schem
   const parsed = schema.safeParse(isObject ? { ...defaults, ...written } : written)
   if (!parsed.success) throw new Error(`${file}: ${z.prettifyError(parsed.error)}`)
   const toPath = (p: string) => (p === '~' || p.startsWith('~/') ? resolve(homedir(), p.slice(2)) : resolve(dirname(file), p))
-  const { repos, people, port, claudeDir, dataDir, pi, copilot, rolesDir, workflowsDir } = parsed.data
+  const { repos, people, port, claudeDir, dataDir, pi, copilot, rolesDir, workflowsDir, claudeLinkDir } = parsed.data
   const inPi = pi?.people.map((p) => p.person) ?? []
   checkPeople(file, repos, people, inPi)
   return {
@@ -101,6 +104,7 @@ export function loadConfig(file: string, defaults?: Partial<z.input<typeof schem
     ...(pi && { pi: { dir: toPath(pi.dir), linkDir: toPath(pi.linkDir), people: pi.people.map((p) => ({ ...p, path: toPath(p.path) })) } }),
     ...(copilot && { copilot: { dir: toPath(copilot.dir), linkDir: toPath(copilot.linkDir) } }),
     ...(rolesDir && { rolesDir: toPath(rolesDir) }),
+    ...(claudeLinkDir && { claudeLinkDir: toPath(claudeLinkDir) }),
     ...(workflowsDir && { workflowsDir: toPath(workflowsDir) }),
   }
 }

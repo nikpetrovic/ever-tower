@@ -12,8 +12,12 @@ import { createEmployer } from './employ.ts'
 import { createCourier, runClaude } from './courier.ts'
 import { buildServer } from './http.ts'
 import { createOutbox } from './outbox.ts'
+import { createPost } from './post.ts'
 import { createQueue } from './queue.ts'
 import { createPiLink } from './piLink.ts'
+import type { AddOnSession } from './piLink.ts'
+import type { Post } from './post.ts'
+import type { Tool } from '../shared/tools.ts'
 import { createPlaces, RESTART_CODE, useFolders } from './places.ts'
 import { checkPort, HOST, startProblem } from './port.ts'
 import { openStore } from './store.ts'
@@ -35,12 +39,26 @@ async function main(): Promise<void> {
   const store = openStore(join(config.dataDir, 'tower.db'), config)
   const pi = config.pi && createPiLink(config.pi.linkDir)
   const copilot = config.copilot && createPiLink(config.copilot.linkDir, undefined, 'copilot')
-  const collector = createCollector({ config, store, listAgents, listPi: pi?.list, setPiRole: pi?.setRole, setPiHelpers: pi?.setHelpers, listCopilot: copilot?.list })
+  const claude = config.claudeLinkDir ? createPiLink(config.claudeLinkDir, undefined, 'claude') : undefined
+  /** Whoever looks at the open sessions also takes along what their agents want to send. */
+  const withLetters = <T extends AddOnSession>(tool: Tool, list: () => Promise<T[]>) => async (): Promise<T[]> => {
+    const sessions = await list()
+    post.take(tool, sessions)
+    return sessions
+  }
+  const listClaude = claude && withLetters('claude', claude.list)
+  const lookAtClaude = async () => {
+    // Without Claude Code there may still be nothing wrong.
+    await listClaude?.().catch((error) => console.error(error))
+    return listAgents()
+  }
+  const collector = createCollector({ config, store, listAgents: lookAtClaude, listPi: pi && withLetters('pi', pi.list), setPiRole: pi?.setRole, setPiHelpers: pi?.setHelpers, listCopilot: copilot && withLetters('copilot', copilot.list) })
   const waker = createWaker({ run: runInFolder(), listAgents })
   const wake = async (sessionId: string) => waker({ sessionId, cwd: collector.folderOf(sessionId) ?? '', onlyListed: store.isOfCandidate(sessionId), addDirs: collector.foldersOf(sessionId) })
   const employer = createEmployer({ start: startInFolder(), listAgents })
   const workflows = createWorkflows({ store, helperFor: collector.helperFor, reportsDir: resolve(config.dataDir, 'audits') })
-  const outbox = createOutbox({ store, personOf: collector.personForSession, workflows, reportsDir: resolve(config.dataDir, 'audits'), courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged })
+  const outbox = createOutbox({ store, personOf: collector.personForSession, workflows, reportsDir: resolve(config.dataDir, 'audits'), courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged, cantWrite: (id) => post.problemOf(id) !== null })
+  const post: Post = createPost({ store, personOf: collector.personForSession, states: collector.states, links: { ...(claude && { claude }), ...(pi && { pi }), ...(copilot && { copilot }) }, pass: outbox.passOn, onChange: collector.outgoingChanged })
   const catchUp = createCatchUp({ store, items: collector.items, states: collector.states, outbox })
   const queue = createQueue({ store, items: collector.items, states: collector.states, send: outbox.send, personOf: collector.personForSession })
   collector.onSteps(queue.changed)
@@ -55,7 +73,7 @@ async function main(): Promise<void> {
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
   const adviser = createAdviser({ think: thinkQuietly, isThere: (tool) => (tool === 'claude' || config[tool] !== undefined) && hasProgram(tool) })
   const imports = createImportFolder({ dir: config.workflowsDir ?? resolve(config.dataDir, 'workflows'), store, ai: adviser.ai })
-  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, suggester, signal, places, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
+  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, suggester, signal, places, post, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   catchUp.findOlder()

@@ -45,17 +45,23 @@ export const agentNameOf = (role: string): string => role.trim().toLowerCase().r
 /** A role that comes with EverTower. Its name differs, so that it never competes with a file the user has. */
 export const includedNameOf = (role: string): string => `tower-${agentNameOf(role)}`
 
-/** For messages between agents. Only Claude Code has them. */
+/** What EverTower's own tool for messages is called: in pi and Copilot, and in Claude Code. */
+export const MAIL_TOOLS: readonly string[] = ['send_message', 'mcp__ever-tower__send_message']
+/** For messages between agents in Claude Code. A role that has them may also write to the others. */
 export const TALK_TOOLS: readonly string[] = ['SendMessage', 'ListAgents']
 export const canTalk = (tools: readonly string[] | null): boolean => tools === null || TALK_TOOLS.every((t) => tools.includes(t))
+
+/** Whether it names every tool for that, so that it works wherever the role is used. */
+export const writesEverywhere = (tools: readonly string[] | null): boolean => tools === null || [...TALK_TOOLS, ...MAIL_TOOLS].every((t) => tools.includes(t))
+export const mayWrite = (tools: readonly string[] | null): boolean => tools === null || [...TALK_TOOLS.slice(0, 1), ...MAIL_TOOLS].some((t) => tools.includes(t))
 
 const READ = ['Read', 'Grep', 'Glob']
 const WEB = ['WebSearch', 'WebFetch']
 /** What the user can allow an own role. Without tools, everything. */
 export const ROLE_ACCESS = {
-  read: { label: 'Read files', tools: [...READ, ...TALK_TOOLS] },
-  web: { label: 'Read files and search the web', tools: [...READ, ...WEB, ...TALK_TOOLS] },
-  write: { label: 'Read and change files, and search the web', tools: [...READ, ...WEB, 'Edit', 'Write', ...TALK_TOOLS] },
+  read: { label: 'Read files', tools: [...READ, ...TALK_TOOLS, ...MAIL_TOOLS] },
+  web: { label: 'Read files and search the web', tools: [...READ, ...WEB, ...TALK_TOOLS, ...MAIL_TOOLS] },
+  write: { label: 'Read and change files, and search the web', tools: [...READ, ...WEB, 'Edit', 'Write', ...TALK_TOOLS, ...MAIL_TOOLS] },
   all: { label: 'Everything, also run commands', tools: null },
 } as const
 export type RoleAccess = keyof typeof ROLE_ACCESS

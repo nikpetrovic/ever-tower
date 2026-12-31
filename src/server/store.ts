@@ -26,6 +26,8 @@ export interface ReceiptRow { key: string; sessionId: string; at: string; msgId:
 export interface RecapRow { recordId: string; sessionId: string; at: string; text: string }
 export interface ClosingRow { recordId: string; sessionId: string; at: string; text: string }
 export interface NoteRow { id: string; repo: string; section: InboxNote['section']; text: string; at: string; dateOnly: boolean; edited: boolean }
+/** From one agent to another, passed on by EverTower. */
+export interface LetterRow { id: string; /** Of the sender. */ session: string; from: string; to: string; at: string; text: string; /** As it was passed on, with what EverTower wrote around it. */ sent: string | null; state: 'waiting' | 'sending' | 'sent' | 'failed' | 'unknown'; tries: number }
 export interface TouchRow { sessionId: string; at: string }
 /** A message the user wrote. "read" is never stored: it follows from the receipts. */
 export interface OutgoingRow extends Outgoing { id: string; at: string; /** Person id */ to: string; text: string; msgId: string | null
@@ -83,6 +85,9 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS touches (session TEXT, at TEXT, PRIMARY KEY (session, at));
   CREATE TABLE IF NOT EXISTS closings (id TEXT PRIMARY KEY, session TEXT, at TEXT, text TEXT);
   CREATE TABLE IF NOT EXISTS typed (session TEXT, at TEXT, PRIMARY KEY (session, at));
+  CREATE TABLE IF NOT EXISTS letters (id TEXT PRIMARY KEY, session TEXT, sender TEXT, receiver TEXT, at TEXT, text TEXT, sent TEXT, state TEXT, tries INTEGER DEFAULT 0);
+  CREATE INDEX IF NOT EXISTS letter_states ON letters (state);
+  CREATE TABLE IF NOT EXISTS mail_paused (id INTEGER PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS caught_up (id INTEGER PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS outgoing (id TEXT PRIMARY KEY, at TEXT, person TEXT, text TEXT, urgent INTEGER, answers TEXT, state TEXT, reason TEXT, msg_id TEXT, audience TEXT, session TEXT, removed_at TEXT, removes TEXT, intro TEXT, chat TEXT, also TEXT, replaces TEXT, editing_at TEXT, phone TEXT, due TEXT);
   CREATE TABLE IF NOT EXISTS introduced (session TEXT PRIMARY KEY, text TEXT, at TEXT);
@@ -144,6 +149,8 @@ function preparePrivateFile(file: string): void {
   closeSync(openSync(file, 'a', 0o600))
   chmodSync(file, 0o600)
 }
+
+const SELECT_LETTER = 'SELECT id, session, sender AS "from", receiver AS "to", at, text, sent, state, tries FROM letters'
 
 export type Store = ReturnType<typeof openStore>
 
@@ -317,6 +324,30 @@ export function openStore(file: string, config: Config) {
     },
     /** True only the first time. */
     beginCatchingUp: (): boolean => run('INSERT OR IGNORE INTO caught_up VALUES (1)'),
+
+    // Messages between agents that EverTower passes on. Each is also a sent message, so that it is shown like any other.
+    addLetter({ id, session, from, to, at, text }: Pick<LetterRow, 'id' | 'session' | 'from' | 'to' | 'at' | 'text'>): void {
+      store.transaction(() => {
+        run("INSERT INTO letters (id, session, sender, receiver, at, text, state) VALUES (?, ?, ?, ?, ?, ?, 'waiting')", id, session, from, to, at, text)
+        run('INSERT INTO sends VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)', id, session, at, to, text, id)
+      })
+    },
+    letter: (id: string): LetterRow | undefined => get<LetterRow>(`${SELECT_LETTER} WHERE id = ?`, id),
+    waitingLetters: (): LetterRow[] => all<LetterRow>(`${SELECT_LETTER} WHERE state = 'waiting' ORDER BY rowid`),
+    /** What may have arrived, but isn't in a session file yet. */
+    unreadLetters: (): LetterRow[] => all<LetterRow>(`${SELECT_LETTER} WHERE state IN ('sending', 'sent', 'unknown') AND id NOT IN (SELECT msg_id FROM receipts WHERE msg_id IS NOT NULL) ORDER BY rowid`),
+    beginLetter: (id: string, sent: string) => run("UPDATE letters SET state = 'sending', sent = ?, tries = tries + 1 WHERE id = ?", sent, id),
+    setLetter(id: string, state: LetterRow['state']): void {
+      run('UPDATE letters SET state = ? WHERE id = ?', state, id)
+      if (state === 'failed') run('UPDATE sends SET ok = 0 WHERE id = ?', id)
+    },
+    /** For the start: nobody knows whether these have arrived. */
+    forgetPosting: () => run("UPDATE letters SET state = 'unknown' WHERE state = 'sending'"),
+    /** In both directions. */
+    lettersBetween: (a: string, b: string, since: string): number => get<{ n: number }>('SELECT COUNT(*) AS n FROM letters WHERE at >= ?1 AND ((sender = ?2 AND receiver = ?3) OR (sender = ?3 AND receiver = ?2))', since, a, b)!.n,
+    busyPairs: (since: string, most: number): { a: string; b: string }[] => all<{ a: string; b: string; n: number }>('SELECT MIN(sender, receiver) AS a, MAX(sender, receiver) AS b, COUNT(*) AS n FROM letters WHERE at >= ? GROUP BY 1, 2', since).filter((p) => p.n >= most).map(({ a, b }) => ({ a, b })),
+    isMailPaused: (): boolean => get('SELECT 1 FROM mail_paused') !== undefined,
+    setMailPaused: (paused: boolean) => (paused ? run('INSERT OR IGNORE INTO mail_paused VALUES (1)') : run('DELETE FROM mail_paused')),
 
     /** What a session was told about itself and the team, and when. */
     introduction: (session: string) => get<{ text: string; at: string }>('SELECT text, at FROM introduced WHERE session = ?', session),

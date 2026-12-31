@@ -13,7 +13,7 @@ const BACK_TO_MS = 7 * 24 * 60 * 60 * 1000
 const RETRY_AFTER_MS = 60_000
 
 /** Where someone gets it: where they work, like a message to everyone. Null while they can't be reached. Nobody is woken for it. */
-const sessionOf = (state: PersonState | undefined): string | null => {
+export const reachableSession = (state: PersonState | undefined): string | null => {
   if (!state || state.roleProblem || state.lost) return null
   return state.consoles?.find((c) => c.status === 'working' && state.sessions.includes(c.name))?.name ?? state.sessions[0] ?? null
 }
@@ -34,7 +34,7 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
   const bring = async (person: string, waiting: OutgoingRow[]): Promise<void> => {
     const chats = store.conversations().filter((c) => !c.closed && Array.isArray(c.members) && c.members.includes(person))
     for (const chat of chats) {
-      const session = sessionOf(states().find((s) => s.personId === person))
+      const session = reachableSession(states().find((s) => s.personId === person))
       // The user may have taken something back in the meantime.
       const still = new Set(store.waitingOutgoing().map((r) => r.id))
       const rows = waiting.filter((r) => r.chat === chat.id && still.has(r.id))
@@ -77,7 +77,7 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
     look(): void {
       for (const [person, rows] of Map.groupBy(store.waitingOutgoing(), (r) => r.to)) {
         if (underWay.has(person) || now() - (failedAt.get(person) ?? -Infinity) < RETRY_AFTER_MS) continue
-        if (sessionOf(states().find((s) => s.personId === person)) === null) continue
+        if (reachableSession(states().find((s) => s.personId === person)) === null) continue
         underWay.add(person)
         bring(person, rows).catch((error) => { failedAt.set(person, now()); console.error(error) }).finally(() => underWay.delete(person))
       }

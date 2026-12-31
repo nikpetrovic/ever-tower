@@ -34,6 +34,7 @@ import type { OwnRoles } from './ownRoles.ts'
 import { overlapsClaude, writeRole } from './roleFolders.ts'
 import { folderProblem, listFolders, saveFolder, toFolder } from './places.ts'
 import type { Places } from './places.ts'
+import type { Post } from './post.ts'
 import type { Suggester } from './suggest.ts'
 import { createdIsMan, fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
 import { isFixed, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
@@ -47,7 +48,7 @@ const MAX_PHOTO_BYTES = 2 * 1024 * 1024
 const KEEP_ALIVE_MS = 25_000
 const CONTENT_POLICY = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
+interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; /** Without it, no messages between agents are passed on. */ post?: Pick<Post, 'state' | 'pause' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -459,7 +460,7 @@ function addPlaces(app: FastifyInstance, { file, restart }: NonNullable<Deps['se
 }
 
 export function buildServer(deps: Deps): FastifyInstance {
-  const { config, store, collector, employer, signal, places, settings, workflows, queue, imports, adviser } = deps
+  const { config, store, collector, employer, signal, places, settings, workflows, queue, imports, adviser, post } = deps
   const photosDir = join(config.dataDir, 'photos')
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
 
@@ -471,7 +472,7 @@ export function buildServer(deps: Deps): FastifyInstance {
     return refuse(reply, status, status >= 500 ? 'Something went wrong in ever-tower. See its terminal for details.' : error.message)
   })
   addProtection(app, config)
-  addLiveEvents(app, [collector, ...(queue ? [queue] : []), ...(signal ? [signal] : []), ...(places ? [places] : []), ...(imports ? [imports] : [])])
+  addLiveEvents(app, [collector, ...(queue ? [queue] : []), ...(signal ? [signal] : []), ...(places ? [places] : []), ...(post ? [post] : []), ...(imports ? [imports] : [])])
   if (settings) addPlaces(app, settings, config.claudeDir)
   if (signal) addSignal(app, signal)
   addConversations(app, deps)
@@ -487,10 +488,14 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? projectsToMeetIn(store) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(), ...(workflows && { workflows: workflows.list() }), ...(queue && { queue: queue.state(), groups: groupStates(store) }), ...(imports && { imports: imports.state() }),
+      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? projectsToMeetIn(store) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), ...(post && { mail: post.state() }), warnings: collector.warnings(), ...(workflows && { workflows: workflows.list() }), ...(queue && { queue: queue.state(), groups: groupStates(store) }), ...(imports && { imports: imports.state() }),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)
+  })
+  if (post) app.put('/api/mail', (request, reply) => {
+    post.pause(z.object({ paused: z.boolean() }).parse(request.body).paused)
+    return reply.code(204).send()
   })
   app.register(fastifyStatic, { root: photosDir, prefix: '/photos/', index: false })
   if (existsSync(PAGE_DIR)) app.register(fastifyStatic, { root: PAGE_DIR, decorateReply: false })

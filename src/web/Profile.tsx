@@ -22,6 +22,8 @@ const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }
 
 interface Props {
   person: Person; roles: Role[]; state: PersonState; items: Item[]
+  /** Why they can't write to the others now. */
+  cantWrite?: string | undefined
   onClose: () => void; onSaved: () => Promise<void>; onChat: (person: Person) => Promise<void>; onOnlyFrom: (personId: string) => void
   /** The user says that an open session isn't this person's. */
   onSomeoneElse: (console: Console) => void
@@ -93,7 +95,7 @@ const HelpersPart = ({ workflow, onOpen }: { workflow: WorkflowState | undefined
   )
 }
 
-export function Profile({ person, roles, state, items, onClose, onSaved, onChat, onOnlyFrom, onSomeoneElse, onSuccessor, workflows = [], onWorkflows }: Props) {
+export function Profile({ person, roles, state, items, onClose, onSaved, onChat, onOnlyFrom, onSomeoneElse, onSuccessor, workflows = [], onWorkflows, cantWrite }: Props) {
   const [editing, setEditing] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -117,6 +119,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onChat,
         {state.canMeetSuccessor && onSuccessor && <button type="button" className="button" onClick={onSuccessor}>Meet a successor</button>}
         {state.lost && <ObstacleBox obstacle={state.lost} />}
         {state.roleProblem && <><p className="error">{person.name} gets no messages until the role is active.</p><ObstacleBox obstacle={state.roleProblem} /></>}
+        {cantWrite && <section className="role-change" aria-label="Messages to other agents"><h2>Can’t write to every agent yet</h2><p>{cantWrite}</p></section>}
         {state.roleUpdate && <RoleChange person={person} update={state.roleUpdate} onSaved={onSaved} />}
         {description && <p className="role hint">{description}</p>}
         {person.character && <p className="role hint"><b>Character:</b> {person.character}</p>}

@@ -19,7 +19,8 @@ import { parseInbox, start } from './inbox.ts'
 import { COPILOT_AGENT } from './copilot.ts'
 import { PI_AGENT } from './pi.ts'
 import type { InboxNote } from './inbox.ts'
-import type { ClosingRow, Facts, NoteRow, OutgoingRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
+import { LETTER_START } from '../shared/letter.ts'
+import type { ClosingRow, Facts, LetterRow, NoteRow, OutgoingRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
 import { shortUpdate } from './transcript.ts'
 import type { RawEvent } from './transcript.ts'
 
@@ -73,10 +74,14 @@ function createDirectory(config: Config, facts: Facts) {
   }
   const partyFor = (sessionId: string): Party => {
     const s = sessions.get(sessionId)
-    const personId = personFor(s)
+    // A new session can write before its transcript is there.
+    const owner = config.owners?.[sessionId]
+    const personId = owner === undefined ? personFor(s) : owner
     return personId ? { type: 'person', personId } : outside(s?.names.at(-1) ?? s?.cwd?.split('/').at(-1) ?? sessionId)
   }
   const partyNamed = (raw: string, at: string): Party | null => {
+    // EverTower itself says who it is.
+    if (byId.has(raw)) return { type: 'person', personId: asOf(raw, at) }
     const name = raw.replace(/ \[[^\]]+\]$/, '')
     const named = (byName.get(name) ?? (sessions.has(name) ? [{ id: name }] : [])).map((n) => partyFor(n.id))
     const last = named.at(-1)
@@ -248,18 +253,25 @@ function withReplied(items: Item[], replies: Map<ReceiptRow, OutgoingRow>): Item
  * Whether what an agent says at this time is for the user. A liaison never contacts the user first, so only its direct reply is:
  * the user has written since its last turn ended. Everything after that is about other agents.
  * Someone who can't send messages answers another agent with a reply, which isn't for the user either.
+ * But when the user had them ask someone, what they say to the answer is the result the user waits for.
  */
-function speaksToYou({ closings, typed, receipts }: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): (sessionId: string, at: string) => boolean {
+function speaksToYou({ closings, typed, receipts, sends }: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): (sessionId: string, at: string) => boolean {
   const timesOf = (rows: { sessionId: string; at: string }[]) => new Map([...Map.groupBy(rows, (r) => r.sessionId)].map(([id, own]) => [id, own.map((r) => time(r.at)).toSorted((a, b) => a - b)]))
   const written = timesOf([...typed, ...replies.keys()])
   const ended = timesOf(closings)
   const fromAgents = timesOf(receipts.filter((r) => !replies.has(r) && r.fromName !== HELPER_NAME))
+  const lastEnd = (sessionId: string, at: string) => ended.get(sessionId)?.findLast((t) => t < time(at)) ?? -Infinity
+  const isInTurnAt = (times: number[] | undefined, sessionId: string, at: string) => (times ?? []).some((t) => t > lastEnd(sessionId, at) && t <= time(at))
+  const asked = Map.groupBy(sends.filter((s) => isInTurnAt(written.get(s.sessionId), s.sessionId, s.at)), (s) => s.sessionId)
+  const isFrom = (r: ReceiptRow, s: SendRow) => { const [a, b] = [senderOf(r, d), d.find(s.to, s.at)]; return a !== null && b !== null && isPerson(a) && isDeepStrictEqual(d.originOf(a), d.originOf(b)) }
+  const fromOthers = Map.groupBy(receipts.filter((r) => !replies.has(r) && r.fromName !== HELPER_NAME), (r) => r.sessionId)
+  /** The first answer to each question. */
+  const results = timesOf([...asked].flatMap(([id, questions]) => questions.flatMap((s) => (fromOthers.get(id) ?? []).filter((r) => time(r.at) > time(s.at) && isFrom(r, s)).toSorted((a, b) => time(a.at) - time(b.at)).slice(0, 1))))
   return (sessionId, at) => {
     const personId = d.personForSession(sessionId)
     if (personId === null || !(d.isLiaison(personId) || d.talksAside(personId))) return true
-    const before = ended.get(sessionId)?.findLast((t) => t < time(at)) ?? -Infinity
-    const isInTurn = (times: number[] = []) => times.some((t) => t > before && t <= time(at))
-    return isInTurn(written.get(sessionId)) || (!d.isLiaison(personId) && !isInTurn(fromAgents.get(sessionId)))
+    const isInTurn = (times?: number[]) => isInTurnAt(times, sessionId, at)
+    return isInTurn(written.get(sessionId)) || isInTurn(results.get(sessionId)) || (!d.isLiaison(personId) && !isInTurn(fromAgents.get(sessionId)))
   }
 }
 
@@ -453,8 +465,14 @@ export function createJoiner(store: Store) {
     return text === '' ? undefined : written.filter((w) => w.text.includes(text)).map((w) => w.at).toSorted()[0]
   }
   /** Copies in pi have no sender or id. The text tells which of the user's messages it is; everything else was typed there. Copilot keeps the id. */
+  /** A copy of a message from another agent. It is saved as from its sender, without what EverTower wrote around it. */
+  const saveLetter = (letter: LetterRow, { key, sessionId, at }: Pick<ReceiptRow, 'key' | 'sessionId' | 'at'>): boolean =>
+    store.addReceipt({ key, sessionId, at, msgId: letter.id, fromAddress: `letter:${letter.id}`, fromName: letter.from, text: letter.text })
+  const letterWith = (text: string): LetterRow | undefined => (text.trimStart().startsWith(LETTER_START) ? store.unreadLetters().find((l) => l.sent?.trim() === text.trim()) : undefined)
   const savePrompt = (e: Extract<RawEvent, { type: 'piPrompt' | 'copilotPrompt' }>): boolean => {
     const { sessionId, recordId, personId, at, text } = e
+    const letter = e.type === 'copilotPrompt' ? (e.outgoingId ? store.letter(e.outgoingId) : undefined) : letterWith(text)
+    if (letter) return saveLetter(letter, { key: recordId, sessionId, at })
     const isSame = (o: OutgoingRow) => (e.type === 'copilotPrompt' ? o.id === e.outgoingId : sentText(o).trim() === text.trim())
     const message = store.unreadOutgoing(personId).find(isSame)
     const isRead = message !== undefined && store.addReceipt({ key: recordId, sessionId, at, msgId: message.id, fromAddress: e.type === 'piPrompt' ? PI_AGENT : COPILOT_AGENT, fromName: HELPER_NAME, text })
@@ -476,7 +494,11 @@ export function createJoiner(store: Store) {
       case 'sentResult':
         if (!e.ok) store.dropHelperRun(e.toolUseId)
         return store.setSendResult(e.toolUseId, e.ok, e.msgId)
-      case 'received': return store.addReceipt({ ...e, key: e.msgId ?? e.recordId })
+      case 'received': {
+        const key = e.msgId ?? e.recordId
+        const letter = e.fromName === HELPER_NAME ? letterWith(e.text) : undefined
+        return letter ? saveLetter(letter, { ...e, key }) : store.addReceipt({ ...e, key })
+      }
       case 'recap': return store.addRecap(e)
       case 'closing': return store.addClosing(e)
       case 'typed': return store.addTyped(e)

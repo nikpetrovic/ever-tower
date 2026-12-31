@@ -1,3 +1,4 @@
+import type { MailState } from './letter.ts'
 import type { RoleAccess } from './roles.ts'
 import type { ChangedLine } from './diff.ts'
 import type { OtherTool, Tool } from './tools.ts'
@@ -243,6 +244,8 @@ export interface PersonState {
   consoles?: Console[]
   /** Only when no session is open. */
   asleep?: Asleep
+  /** What the file of their role says about messages to others: it doesn't allow them, or only names the tools that Claude Code itself has. */
+  mail?: 'none' | 'old'
   /** Set when the role isn't real in an open session. Nothing is sent to them then. */
   roleProblem?: Obstacle
   /** Only in pi, where EverTower applies the role: a version the user hasn't approved. The old one stays until then. */
@@ -314,6 +317,8 @@ export interface WorkflowState extends Omit<Workflow, 'steps'> { steps: StepStat
 export interface QueueState { tasks: Task[]; /** Why the next task of a project has to wait. */ holdUps: Record<string, string>; /** How far the workers are, by the ID of the task. Only for tasks whose worker has written down its steps. */ progress?: Record<string, Progress> }
 
 export interface TowerState {
+  /** Messages between agents. Missing in tests that don't need it. */
+  mail?: MailState
   /** Missing in tests that don't need it. */
   queue?: QueueState
   /** Missing in tests that don't need them. */
@@ -354,5 +359,6 @@ export type TowerEvent =
   | { type: 'running'; running: RunningAgent[] }
   | { type: 'warnings'; warnings: string[] }
   | { type: 'places'; places: Place[] }
+  | { type: 'mail'; mail: MailState }
   | { type: 'signal'; signal: SignalState }
   | { type: 'conversations'; conversations: Conversation[] }

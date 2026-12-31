@@ -1,4 +1,4 @@
-import { agentNameOf, isFixed, isSameRole, needsProjects, ROLE_ACCESS } from './roles.ts'
+import { agentNameOf, isFixed, isSameRole, MAIL_TOOLS, needsProjects, ROLE_ACCESS } from './roles.ts'
 import type { Tool } from './tools.ts'
 import type { Role } from './types.ts'
 import { leads, MOST_STEPS } from './workflows.ts'
@@ -23,7 +23,7 @@ export const KNOWN_TOOLS = ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Ed
 const OTHER_TOOLS = ['NotebookEdit', 'Agent', 'Skill', 'TodoWrite', 'ToolSearch', 'LSP', 'Monitor']
 export const isKnownTool = (tool: string): boolean => {
   const name = tool.replace(/\(.*\)$/s, '')
-  return ([...KNOWN_TOOLS, ...OTHER_TOOLS] as string[]).includes(name) || /^mcp__[\w-]+$/.test(name)
+  return ([...KNOWN_TOOLS, ...OTHER_TOOLS, ...MAIL_TOOLS] as string[]).includes(name) || /^mcp__[\w-]+$/.test(name)
 }
 export const canChangeFiles = (tools: string[] | null): boolean => tools === null || tools.some((t) => /^(?:Edit|Write|NotebookEdit|Bash)\b/.test(t))
 

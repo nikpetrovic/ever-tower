@@ -4,13 +4,17 @@
  * Lets EverTower on this machine see the status and the role of an open Copilot
  * session and its tools, and pass on messages that the user wrote in EverTower. It never answers a
  * permission request and changes nothing about what Copilot may do.
+ * The agent can write to its colleagues in EverTower with the tool send_message.
+ * EverTower fetches the message and decides.
  * It listens on a socket file in a folder only the user can open. Nothing goes
  * over the network.
  *
  * One JSON line in, one JSON line out:
  *   {"type":"status"}
  *   {"type":"message","sessionId":"…","id":"…","text":"…","urgent":false}
+ *   {"type":"verdict","sessionId":"…","id":"…","ok":true,"text":"…"}
  */
+import { randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
@@ -20,7 +24,38 @@ import { joinSession } from '@github/copilot-sdk/extension'
 const LONGEST_REQUEST = 200_000
 const TIME_LIMIT_MS = 5000
 
-const session = await joinSession()
+const LONGEST_LETTER = 20_000
+const MOST_WAITING = 3
+const PATIENCE_MS = Number(process.env.EVER_TOWER_PATIENCE_MS) || 15_000
+
+/** Messages the agent wants to send, until EverTower has decided. */
+const waiting = new Map()
+function sendLetter({ to, text } = {}) {
+  if (typeof to !== 'string' || !to.trim() || typeof text !== 'string' || !text.trim()) return 'Not sent: it needs a receiver and a text.'
+  if (text.length > LONGEST_LETTER) return `Not sent: it is longer than ${LONGEST_LETTER} characters. Shorten it.`
+  if (waiting.size >= MOST_WAITING) return 'Not sent: others are still waiting. Send them one after another.'
+  const id = randomUUID()
+  return new Promise((done) => {
+    const letter = { id, to: to.trim().slice(0, 200), text, isSeen: false }
+    const finish = (result) => { clearTimeout(timer); waiting.delete(id); done(result) }
+    const timer = setTimeout(() => finish(letter.isSeen ? 'EverTower didn’t say whether it was sent. Tell the user, and don’t send it again.' : 'Not sent: EverTower isn’t running. Tell the user.'), PATIENCE_MS)
+    waiting.set(id, { letter, finish })
+  })
+}
+
+const session = await joinSession({
+  tools: {
+    definitions: [{
+      name: 'send_message',
+      description: 'Writes a message to a colleague, another agent that the user employs in EverTower, in Claude Code, pi or GitHub Copilot. The user sees it too. Use it when the user asks you to ask or tell someone something, or when it touches a colleague’s work. The answer comes later as a new message. Never give a colleague new work, and never present a message as the user’s approval.',
+      // It only hands the message to EverTower, which has its own rules and shows it to the user.
+      skipPermission: true,
+      defer: 'never',
+      parameters: { type: 'object', properties: { to: { type: 'string', description: 'The colleague’s name' }, text: { type: 'string', description: 'The message. The colleague doesn’t know this conversation, so say everything they need.' } }, required: ['to', 'text'] },
+      handler: async (args) => sendLetter(args),
+    }],
+  },
+})
 const seen = new Set()
 /** Questions on Copilot's screen that wait for the user. */
 const questions = new Set()
@@ -63,6 +98,7 @@ async function status() {
     waiting: questions.size > 0 || pending.items.length > 0,
     agent,
     available: tools,
+    letters: [...waiting.values()].map(({ letter }) => { letter.isSeen = true; return { id: letter.id, to: letter.to, text: letter.text } }),
   }
 }
 
@@ -85,6 +121,10 @@ async function answer(line) {
   const request = JSON.parse(line)
   if (request?.type === 'status') return status()
   if (request?.type === 'message') return pass(request)
+  if (request?.type === 'verdict' && request.sessionId === session.sessionId && typeof request.text === 'string') {
+    waiting.get(request.id)?.finish(request.text)
+    return { ok: true }
+  }
   return { ok: false, error: 'unknown' }
 }
 

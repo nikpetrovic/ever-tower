@@ -16,6 +16,7 @@ export function applyEvent(state: TowerState, event: TowerEvent): TowerState {
     case 'queue': return { ...state, queue: event.queue }
     case 'signal': return { ...state, signal: event.signal }
     case 'conversations': return { ...state, conversations: event.conversations }
+    case 'mail': return { ...state, mail: event.mail }
     case 'places': return { ...state, places: event.places }
     case 'warnings': return { ...state, warnings: event.warnings }
   }
