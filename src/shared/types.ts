@@ -39,7 +39,7 @@ export interface Person {
 }
 
 /** A role as someone new in a project would get it. */
-export interface NewRole { name: string; description: string; obstacle: Obstacle | null; /** What they may use once employed: null for every tool. */ tools: string[] | null; /** Only in pi, where the user approves the instructions. */ file?: RoleFile }
+export interface NewRole { name: string; description: string; obstacle: Obstacle | null; /** What they may use once employed: null for every tool. */ tools: string[] | null; /** Only in pi, where the user approves the instructions. */ file?: RoleFile; /** Only in Copilot: opens a session for someone with this role, which can only read. */ command?: string }
 
 /** Where someone new can be met, and how to open pi there. */
 export interface MeetingPlace { project: string; path: string; command: string }
@@ -131,6 +131,8 @@ export interface RunningAgent {
   /** Name of its folder. */
   project: string
   path: string
+  /** Only in Copilot: it really can't do more than read, so a candidate can be met there. */
+  onlyReads?: true
   status: Status
   tool?: OtherTool
 }
@@ -248,6 +250,8 @@ export interface PersonState {
   lost?: Obstacle
   /** Set when someone new could be met on the page and take over. */
   canMeetSuccessor?: true
+  /** Only for a candidate in Copilot: what the user has to do in the terminal before they can be employed. */
+  toEmploy?: Obstacle
   /** The command that continues their last session. */
   restart?: string
   /** The same for their last session in each tool they don't work in now. */

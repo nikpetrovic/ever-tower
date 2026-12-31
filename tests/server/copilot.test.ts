@@ -382,7 +382,7 @@ describe('people in Copilot', () => {
     rmSync(join(root, '.copilot'), { recursive: true })
     await look()
     expect(of(person.id)).toMatchObject({ lost: { ways: [{ steps: [{ command: `cd '${news()}' && copilot` }, {}] }] } })
-    expect(of(person.id)).not.toHaveProperty('canMeetSuccessor')
+    expect(of(person.id)).toMatchObject({ canMeetSuccessor: true })
     inCopilot = [session({ sessionId: 'c2' })]
     await look()
     expect(c.choicesFor('c2')!.successors).toMatchObject([{ id: person.id, obstacle: null }])

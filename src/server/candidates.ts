@@ -11,7 +11,7 @@ import { groupDir, liaisonOf } from './groups.ts'
 import { COORDINATION, coordinationDir, projectsOf } from './config.ts'
 import { folderOfProject, placeIn, realPath } from './projectFolders.ts'
 import type { ProjectPlace } from './projectFolders.ts'
-import { createPiMeetings, forget } from './piCandidates.ts'
+import { createTerminalMeetings, forget } from './terminalCandidates.ts'
 import { freshCommand, quote } from './roleCheck.ts'
 import type { Collector } from './collector.ts'
 import type { Employer } from './employ.ts'
@@ -45,7 +45,7 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
   const { busy } = employer
   const find = (id: string) => store.people().find((p) => p.id === id && p.candidate)
   const pathOf = (project: string) => folderOfProject(store, project)
-  const inPi = createPiMeetings({ store, collector })
+  const inTerminal = createTerminalMeetings({ store, collector })
   /** What someone may read besides the folder of their session. */
   const foldersFrom = (covers: string[], addDir?: string) => [...(addDir ? [addDir] : []), ...covers.flatMap((c) => pathOf(c) ?? [])]
   const roleIn = (path: string, role: string, folder?: string) => collector.rolesForNew(path, folder).find((r) => r.name === role)
@@ -120,12 +120,18 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     return path ? { project: project!, path } : 'Unknown project'
   }
   const wherever = { project: z.string().optional(), folder: z.string().max(1000).optional() }
+  /** A coordinator works in a folder of its own, everyone else in the project. */
+  const inCopilot = (path: string, session: string | null, covers: string[]) => {
+    const dir = realPath(coordinationDir(store.config()))
+    const coordinator = collector.rolesForCopilot(dir, session, foldersFrom(covers))?.find((r) => isSameRole(r.name, COORDINATOR))
+    return collector.rolesForCopilot(path, session, [])?.map((r) => (coordinator && isSameRole(r.name, COORDINATOR) ? { ...coordinator, ...(coordinator.command && { command: `mkdir -p ${quote(dir)} && ${coordinator.command}` }) } : r))
+  }
   app.get('/api/candidates/roles', (request, reply) => {
-    const { tool, session, ...where } = z.object({ ...wherever, tool: z.enum(['claude', 'pi']).default('claude'), /** An open pi session. */ session: z.string().optional() }).parse(request.query)
+    const { tool, session, covers, ...where } = z.object({ ...wherever, tool: z.enum(['claude', 'pi', 'copilot']).default('claude'), /** An open one in pi or Copilot. */ session: z.string().optional(), /** The projects of a coordinator, whose folders are part of the command for Copilot. */ covers: z.union([z.string().transform((c) => [c]), z.array(z.string()).max(30)]).default([]) }).parse(request.query)
     const place = placeOf(where)
     if (typeof place === 'string') return refuse(reply, 404, place)
-    const roles = tool === 'pi' ? collector.rolesForPi(place.path, session ?? null) : collector.rolesForNew(place.path)
-    return roles ? reply.header('cache-control', 'no-store').send(roles) : refuse(reply, 404, 'This pi session is closed')
+    const roles = tool === 'copilot' ? inCopilot(realPath(place.path), session ?? null, covers) : tool === 'pi' ? collector.rolesForPi(place.path, session ?? null) : collector.rolesForNew(place.path)
+    return roles ? reply.header('cache-control', 'no-store').send(roles) : refuse(reply, 404, 'This session is closed')
   })
   app.get('/api/candidates/place', (request, reply) => {
     const { coordinator, ...where } = z.object({ ...wherever, coordinator: z.literal('yes').optional() }).parse(request.query)
@@ -135,7 +141,7 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     return reply.header('cache-control', 'no-store').send({ project: place.project, path: realPath(place.path), command: `${coordinator ? `mkdir -p ${quote(realPath(dir))} && ` : ''}${freshCommand('pi', realPath(place.path))}` } satisfies MeetingPlace)
   })
   app.post('/api/candidates', async (request, reply) => {
-    const { id, succeeds, isMan: said, covers: chosen, group: groupId, tool, sessionId, print, ...where } = z.object({ id: z.uuid(), ...wherever, tool: z.enum(['claude', 'pi']).default('claude'), /** Only in pi, where the user has opened the session. */ sessionId: z.string().optional(), /** The version of the role that the page showed. */ print: z.string().optional(), succeeds: z.string().optional(), /** Only needed when no photo tells. */ isMan: z.boolean().optional(), /** Only for a coordinator. */ covers: z.array(z.string()).max(30).default([]), /** Only for a shared liaison: its connected projects. */ group: z.string().optional() }).parse(request.body)
+    const { id, succeeds, isMan: said, covers: chosen, group: groupId, tool, sessionId, print, ...where } = z.object({ id: z.uuid(), ...wherever, tool: z.enum(['claude', 'pi', 'copilot']).default('claude'), /** Only in pi and Copilot, where the user has opened the session. */ sessionId: z.string().optional(), /** The version of the role that the page showed. */ print: z.string().optional(), succeeds: z.string().optional(), /** Only needed when no photo tells. */ isMan: z.boolean().optional(), /** Only for a coordinator. */ covers: z.array(z.string()).max(30).default([]), /** Only for a shared liaison: its connected projects. */ group: z.string().optional() }).parse(request.body)
     const known = find(id)
     if (known) return reply.code(201).send(known)
     const person = schemas.person.parse(request.body)
@@ -153,7 +159,7 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     if (typeof place === 'string') return refuse(reply, 404, place)
     const { project, path } = place
     if (group || isCoordinator) mkdirSync(path, { recursive: true, mode: 0o700 })
-    const session = tool === 'pi' ? inPi.sessionFor({ sessionId, path, role: person.role, print }) : null
+    const session = tool !== 'claude' ? inTerminal.sessionFor({ tool, dirs: foldersFrom(covers), sessionId, path, role: person.role, print }) : null
     if (session && 'reason' in session) return refuse(reply, 409, session)
     const role = session ? null : roleIn(path, person.role)
     if (role === undefined) return refuse(reply, 400, 'Unknown role')
@@ -171,7 +177,7 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     const newcomer = { ...person, project, succession: old && isMan !== undefined ? { person: old.id, isMan } : null }
     const start = async () => {
       if (!session) return meet(id, newcomer, role!, covers)
-      const obstacle = await inPi.meet({ id, ...newcomer }, session, covers)
+      const obstacle = await inTerminal.meet({ id, ...newcomer }, session, covers)
       return obstacle ?? find(id)!
     }
     const work = starting.get(id) ?? start().finally(() => { starting.delete(id); reserved.delete(id) })
@@ -196,9 +202,10 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
   app.post<{ Params: { id: string } }>('/api/candidates/:id/employ', (request, reply) => once(request.params.id, reply, async (person, old) => {
     const { id, assignment, print } = z.object({ id: z.uuid(), assignment: schemas.assignment, /** Only in pi: the version of the role that the page showed. */ print: z.string().optional() }).parse(request.body)
     if (!assignment.text) return refuse(reply, 400, 'Please write an assignment')
-    if (person.tool === 'pi') {
+    if (person.tool) {
       const before = person.succeeds === undefined ? undefined : lostOne(person.succeeds)
-      const obstacle = inPi.employ(person, old, assignment, print, before ? { person: before, theirs: collector.sessionsOf(before.id) } : null)
+      const takesOver = before ? { person: before, theirs: collector.sessionsOf(before.id) } : null
+      const obstacle = person.tool === 'pi' ? inTerminal.employ(person, old, assignment, print, takesOver) : await inTerminal.employInCopilot(person, old, assignment, takesOver)
       if (obstacle) return refuse(reply, 409, obstacle)
       return begin(person, id, reply)
     }
@@ -242,8 +249,8 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
   }
   app.delete<{ Params: { id: string } }>('/api/candidates/:id', (request, reply) => once(request.params.id, reply, async (person, sessionId) => {
     await sweep().catch((error) => console.error(error))
-    // A pi session is the user's, and stays open in its terminal.
-    const obstacle = person.tool === 'pi' ? inPi.problemOfEnding(person) : await employer.stop(sessionId)
+    // A session in pi or Copilot is the user's, and stays open in its terminal.
+    const obstacle = person.tool ? inTerminal.problemOfEnding(person) : await employer.stop(sessionId)
     if (obstacle) return refuse(reply, 409, obstacle)
     forget(store, person.id)
     await show()

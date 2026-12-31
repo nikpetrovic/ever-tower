@@ -55,7 +55,9 @@ describe('where a candidate can work', () => {
     for (const state of ['noAddOn', 'oldAddOn'] as const) expect(toolObstacle('pi', [place('pi', state)])!.ways[0]!.steps[0]!.command).toBe('npm run setup')
     for (const state of ['missing', 'noAnswer'] as const) expect(toolObstacle('pi', [place('pi', state)])!.ways).toHaveLength(1)
     expect(toolObstacle('pi', [])!.reason).toContain('doesn’t find pi')
-    expect(toolObstacle('copilot', all)).not.toBeNull()
+    expect(toolObstacle('copilot', all)).toBeNull()
+    expect(toolObstacle('copilot', [place('copilot', 'oldAddOn')])!.reason).toContain('GitHub Copilot is out of date')
+    expect(usualTool([place('claude', 'noProgram'), place('copilot')])).toBe('copilot')
   })
 })
 
@@ -100,7 +102,58 @@ describe('a candidate in pi', () => {
     await pick(dialog().getByLabelText('Works in'), 'pi, in your own terminal')
     await waitFor(() => expect(dialog().getByLabelText('Role').textContent).toBe('researcher'))
     await pick(dialog().getByLabelText('Role'), 'coordinator')
+    expect(dialog().getByText(/Choose the projects first/)).toBeTruthy()
+    await userEvent.click(dialog().getByRole('checkbox', { name: 'ever-news' }))
     expect(await dialog().findByText('mkdir -p /c && cd /c && pi')).toBeTruthy()
+  })
+})
+
+describe('a candidate in Copilot', () => {
+  const inCopilot = session({ tool: 'copilot', onlyReads: true })
+  beforeEach(() => { roles = [{ name: 'researcher', description: '', obstacle: null, tools: ['Read'], command: 'cd /news && copilot --limited' }, { name: 'coordinator', description: '', obstacle: null, tools: ['Read'], command: 'coordinate' }] })
+  const choose = async (o: Partial<TowerState> = {}) => {
+    const view = await open(o)
+    await pick(dialog().getByLabelText('Project'), 'ever-news')
+    await pick(dialog().getByLabelText('Works in'), 'GitHub Copilot, in your own terminal')
+    return view
+  }
+  it('waits for a session that can only read, and ignores all others', async () => {
+    const { update } = await choose({ running: [session({ tool: 'copilot' }), session({ sessionId: 'p2' })] })
+    expect(await dialog().findByText('cd /news && copilot --limited')).toBeTruthy()
+    expect(dialog().getByText('Waiting for Copilot')).toBeTruthy()
+    update({ running: [inCopilot] })
+    await waitFor(() => expect(start().disabled).toBe(false))
+    await userEvent.click(start())
+    expect(posted()).toMatchObject([['/api/candidates', { tool: 'copilot', sessionId: 'p1', project: 'ever-news' }]])
+  })
+  it('tells Copilot which projects a coordinator reads', async () => {
+    await choose()
+    await pick(dialog().getByLabelText('Role'), 'coordinator')
+    await userEvent.click(dialog().getByRole('checkbox', { name: 'ever-news' }))
+    expect(await dialog().findByText('coordinate')).toBeTruthy()
+    expect(fetched.mock.calls.at(-1)![0]).toContain('covers=ever-news')
+  })
+  it('is employed once the session is open with the whole role', async () => {
+    const tom: Person = { ...clara, tool: 'copilot' }
+    const chat = { id: 'chat-c', name: 'Clara R News', members: ['c'], updates: 'none' as const }
+    const toEmploy = { reason: 'Open it again.', ways: [{ title: 'Open it', steps: [{ text: 'Run this.', command: 'copilot --resume p1' }] }] }
+    const console = { name: 's', status: 'idle' as const, attachId: null, sessionId: 'p1', tool: 'copilot' as const }
+    const o = { people: [...testConfig.people, tom], conversations: [...towerState({}).conversations, chat] }
+    const of = (more: object) => ({ ...o, states: [{ personId: 'c', status: 'idle' as const, sessions: ['s'], consoles: [console], ...more }] })
+    const view = render(page(of({ toEmploy })))
+    await userEvent.click(within(screen.getByRole('region', { name: 'Candidates' })).getByRole('button', { name: /^Clara R News/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Don’t employ' }))
+    expect(within(screen.getByRole('dialog')).getByText('/exit')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Keep talking' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
+    const window = within(screen.getByRole('dialog', { name: 'Employ Clara R News' }))
+    await userEvent.type(window.getByLabelText('Assignment'), 'Go')
+    expect(window.getByText('copilot --resume p1')).toBeTruthy()
+    expect(window.getByRole<HTMLButtonElement>('button', { name: 'Employ' }).disabled).toBe(true)
+    view.rerender(page(of({})))
+    expect(window.queryByText('copilot --resume p1')).toBeNull()
+    await userEvent.click(window.getByRole('button', { name: 'Employ' }))
+    expect(posted().at(-1)).toMatchObject(['/api/candidates/c/employ', { assignment: { text: 'Go' } }])
   })
 })
 

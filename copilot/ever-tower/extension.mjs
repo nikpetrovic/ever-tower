@@ -2,7 +2,7 @@
  * EverTower add-on for GitHub Copilot.
  *
  * Lets EverTower on this machine see the status and the role of an open Copilot
- * session, and pass on messages that the user wrote in EverTower. It never answers a
+ * session and its tools, and pass on messages that the user wrote in EverTower. It never answers a
  * permission request and changes nothing about what Copilot may do.
  * It listens on a socket file in a folder only the user can open. Nothing goes
  * over the network.
@@ -41,9 +41,19 @@ async function activeAgent() {
   }
 }
 
+/** The tools the session really has now, whatever its role says. Null when Copilot doesn't know yet or doesn't tell. */
+async function currentTools() {
+  try {
+    const { tools } = await session.rpc.tools.getCurrentMetadata()
+    return tools && tools.map((t) => t.name)
+  } catch {
+    return null
+  }
+}
+
 async function status() {
   const { metadata, name, permissions } = session.rpc
-  const [activity, snapshot, title, pending, agent] = await Promise.all([metadata.activity(), metadata.snapshot(), name.get(), permissions.pendingRequests(), activeAgent()])
+  const [activity, snapshot, title, pending, agent, tools] = await Promise.all([metadata.activity(), metadata.snapshot(), name.get(), permissions.pendingRequests(), activeAgent(), currentTools()])
   return {
     ok: true,
     cwd: snapshot.workingDirectory,
@@ -52,6 +62,7 @@ async function status() {
     busy: activity.hasActiveWork,
     waiting: questions.size > 0 || pending.items.length > 0,
     agent,
+    available: tools,
   }
 }
 

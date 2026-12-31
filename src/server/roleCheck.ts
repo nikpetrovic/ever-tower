@@ -18,7 +18,7 @@ export interface SessionFacts {
   startedWith: string | null | undefined
   liaisonAgent?: string
   /** Only for an open session in Copilot. Nothing active is null, and an older add-on doesn't tell. */
-  copilot?: { active: ActiveRole | null | undefined }
+  copilot?: { active: ActiveRole | null | undefined; available?: string[] | null | undefined }
   pi?: { /** False for an older add-on. */ takesRoles: boolean; tools: string[]; role: { name: string; print: string } | null }
 }
 
@@ -184,6 +184,61 @@ function checkCopilot(role: string, session: SessionFacts, files: AgentFile[]): 
   }
 }
 
+/** What Copilot calls its tools for reading. The model decides which one it gets for searching. */
+const COPILOT_READING_TOOLS = ['view', 'grep', 'rg', 'glob']
+/** Whether a session can't do more than read, whatever its role allows. Only what Copilot says about it counts. While it opens, its list is still empty, which proves nothing. */
+export const onlyReads = (available: string[] | null | undefined): boolean => available != null && available.length > 0 && available.every((t) => COPILOT_READING_TOOLS.includes(t))
+
+const copilotCommand = (path: string, { sessionId, agent, dirs, isLimited }: { sessionId?: string | undefined; agent: string | undefined; dirs: string[]; isLimited: boolean }): string =>
+  inFolder(path, ['copilot', ...(sessionId ? ['--resume', sessionId] : []), ...(agent ? ['--agent', agentArgument(agent)] : []), ...(isLimited ? ['--available-tools=view,grep,glob'] : []), ...dirs.flatMap((d) => ['--add-dir', quote(d)])].join(' '))
+
+/** Opens a Copilot session for someone the user wants to meet, or theirs again. Its tools are fixed from then on. */
+export const copilotCandidateCommand = (path: string, agent: string | undefined, dirs: string[], sessionId?: string): string | null =>
+  (sessionId !== undefined && !SESSION_ID.test(sessionId) ? null : copilotCommand(path, { sessionId, agent, dirs, isLimited: true }))
+
+/** What is wrong with the role itself, or with what the session tells. */
+function copilotBasics(role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null {
+  const file = isWorker(role) ? undefined : fileFor(role, session, files)
+  const itself = checkCopilot(role, { ...session, copilot: { active: file ? { name: file.name, path: file.path, tools: file.tools } : null } }, files)
+  if (itself || !session.copilot) return itself
+  const { active, available } = session.copilot
+  if (active === undefined || available === undefined) return { reason: 'The EverTower add-on in this Copilot session is too old to tell what it may do.', ways: [{ title: 'Update the add-on', steps: [{ text: 'Run this in a terminal.', command: inFolder(TOWER, 'npm run setup') }, { text: 'Type /exit in the console of the session, then open it again.' }] }] }
+  return available === null || available.length === 0 ? { reason: 'Copilot doesn’t tell yet what this session may do.', ways: [{ title: 'Give it a moment', steps: [{ text: 'This window continues by itself.' }] }] } : null
+}
+
+/** Until they are employed: the right role, and nothing but reading. Without an open session, only what is wrong with the role itself counts. */
+export function checkCopilotCandidate(role: string, session: SessionFacts, files: AgentFile[], dirs: string[], /** They are a candidate already. */ isMet = false): Obstacle | null {
+  const basics = copilotBasics(role, session, files)
+  if (basics || !session.copilot) return basics
+  const { path, sessionId, copilot: { active, available } } = session
+  const isRole = checkCopilot(role, session, files) === null
+  if (isRole && onlyReads(available)) return null
+  const agent = isWorker(role) ? undefined : fileFor(role, session, files)?.name
+  const command = copilotCandidateCommand(path, agent, dirs, sessionId)
+  return {
+    reason: isRole ? 'This Copilot session can do more than read. A candidate can’t, until you employ them.'
+      : active ? `The role “${active.name}” is active in this Copilot session, not ${role}.` : `This Copilot session doesn’t have the role “${role}”.`,
+    ways: [
+      ...(isRole && isMet ? [{ title: 'Employ them', steps: [{ text: 'Click “Employ…” in your conversation.' }] }] : []),
+      ...(command ? [{ title: isMet ? 'Or keep talking first' : 'Open it again', steps: [{ text: 'Type /exit in its console.' }, { text: 'Run this in a terminal. It keeps the history, and can only read.', command }] }] : []),
+    ],
+  }
+}
+
+/** What is still in the way of working with the whole role. Copilot gives a session its tools when it opens. */
+export function checkCopilotEmployed(role: string, session: SessionFacts, files: AgentFile[], dirs: string[]): Obstacle | null {
+  const basics = copilotBasics(role, session, files)
+  if (basics) return basics
+  const file = isWorker(role) ? undefined : fileFor(role, session, files)
+  const needsMore = !file?.tools || neededTools(file).some((t) => !['Read', 'Grep', 'Glob'].includes(t))
+  const { path, sessionId, copilot } = session
+  if (copilot && checkCopilot(role, session, files) === null && !(needsMore && onlyReads(copilot.available))) return null
+  return {
+    reason: copilot ? 'Copilot gives a session its tools when it opens, so this one has to be opened again with the whole role.' : 'The Copilot session is closed. Open it again, with the whole role.',
+    ways: SESSION_ID.test(sessionId) ? [{ title: 'Open it with the whole role', steps: [...(copilot ? [{ text: 'Type /exit in its console.' }] : []), { text: 'Run this in the same terminal. It keeps the history. This window then continues by itself.', command: copilotCommand(path, { sessionId, agent: file?.name, dirs, isLimited: false }) }] }] : [],
+  }
+}
+
 const CHECKS = { claude: checkClaude, pi: checkPi, copilot: checkCopilot }
 
 /** Null when the agent really has this role, or gets it as soon as the user says so. Otherwise why not, and what to do. */
@@ -211,5 +266,5 @@ export const freshCommand = (tool: Tool, path: string, agent?: string, /** Anoth
   inFolder(path, tool === 'pi' ? tool : tool === 'copilot' ? [tool, ...(agent ? ['--agent', agentArgument(agent)] : [])].join(' ') : ['claude', ...(addDir ? ['--add-dir', quote(addDir)] : []), ...(agent ? ['--agent', agentArgument(agent)] : [])].join(' '))
 
 /** Continues a session with everything it remembers. */
-export const restartCommand = (tool: Tool, sessionId: string, path: string, /** Claude Code forgets them when a session is resumed. */ addDirs: string[] = []): string | null =>
-  (SESSION_ID.test(sessionId) ? inFolder(path, `${resumeCommand(tool, sessionId)}${tool === 'claude' && addDirs.length > 0 ? ` --add-dir ${addDirs.map(quote).join(' ')}` : ''}`) : null)
+export const restartCommand = (tool: Tool, sessionId: string, path: string, /** Forgotten when a session is resumed, in Claude Code and in Copilot. */ addDirs: string[] = []): string | null =>
+  (SESSION_ID.test(sessionId) ? inFolder(path, `${resumeCommand(tool, sessionId)}${tool === 'claude' && addDirs.length > 0 ? ` --add-dir ${addDirs.map(quote).join(' ')}` : tool === 'copilot' ? addDirs.map((d) => ` --add-dir ${quote(d)}`).join('') : ''}`) : null)

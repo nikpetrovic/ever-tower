@@ -11,7 +11,7 @@ import type { AgentFile } from './agentFiles.ts'
 import { repoForPath } from './config.ts'
 import type { Member } from './config.ts'
 import type { ActiveRole, PiRole, PiSession } from './piLink.ts'
-import { ALL_PI_TOOLS, checkRole, fileFor, freshCommand, inFolder, isSameName, piCandidateRole, piRoleFor, problemInCopilot, restartCommand } from './roleCheck.ts'
+import { ALL_PI_TOOLS, checkCopilotCandidate, checkCopilotEmployed, checkRole, copilotCandidateCommand, fileFor, freshCommand, inFolder, isSameName, piCandidateRole, piRoleFor, problemInCopilot, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
 import { folderProblem } from './places.ts'
 import { foldersSeen, isLinked, roleTree, takenBy } from './roleFolders.ts'
@@ -27,7 +27,7 @@ export interface NewStart extends NewRole { agent: string | null; readingTools: 
 const TOWER = resolve(import.meta.dirname, '../..')
 /** Where someone would go on. */
 export interface LastPlace { sessionId: string; path: string }
-export interface OpenSession { agent: RunningAgent; startedWith: string | null | undefined; pi?: PiSession; /** An open session in Copilot. */ copilot?: { active: ActiveRole | null | undefined } }
+export interface OpenSession { agent: RunningAgent; startedWith: string | null | undefined; pi?: PiSession; /** An open session in Copilot. */ copilot?: { active: ActiveRole | null | undefined; available?: string[] | null | undefined } }
 
 /** Why nobody in this pi session could start any helper. */
 const helperProblemInPi = (role: string, session: PiSession | undefined): Obstacle | null =>
@@ -174,6 +174,14 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     return person.candidate ? piCandidateRole(roleOf(person), role ?? null) : role
   }
 
+  /** The projects a coordinator reads. */
+  const dirsOf = (person: Member): string[] => store.covers(person.id).flatMap((name) => folderOfProject(store, name) ?? [])
+  /** The last session of someone in Copilot, as if it were open. Nothing is known about what it can do. */
+  const inCopilotAgain = (person: Member, last: LastPlace | null): OpenSession => {
+    const { agent } = asIfOpen(person, last)
+    return { startedWith: null, agent: { ...agent, tool: 'copilot' } }
+  }
+
   /** They work in another tool now, but an old Copilot session is open again, maybe without their role. */
   const hasLeftOpen = (person: Member, { agent }: OpenSession) => agent.tool === 'copilot' && person.tool !== 'copilot'
 
@@ -191,11 +199,22 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
       // What a closed session outside Claude Code can do isn't known. Nothing can be sent to it either.
       if (!open && person.tool) return null
       const session = open ?? asIfOpen(person, last)
+      if (person.candidate && session.copilot) return checkCopilotCandidate(roleOf(person), factsOf(session), filesOf(roleOf(person), session), dirsOf(person), true)
       if (!session.pi) return hasLeftOpen(person, session) && check(roleOf(person), session) ? stillOpen(person, session) : check(roleOf(person), session)
       const files = filesInUse(person, session)
       const problem = files ? checkRole(roleOf(person), factsOf(session), files) : NOT_APPROVED
       if (problem) return problem
       return (wanted(person, session)?.print ?? null) === (session.pi.role?.print ?? null) ? null : PENDING
+    },
+    /** Only for a candidate in Copilot: what the user still has to do before they can be employed. */
+    problemOfEmploying(person: Member, open: OpenSession | null, last: LastPlace | null): Obstacle | null {
+      const session = open ?? inCopilotAgain(person, last)
+      return checkCopilotEmployed(roleOf(person), factsOf(session), filesOf(roleOf(person), session), dirsOf(person))
+    },
+    /** Opens the session of a candidate in Copilot again, still only for reading. */
+    restartCandidate(person: Member, last: LastPlace): string | null {
+      const session = inCopilotAgain(person, last)
+      return copilotCandidateCommand(last.path, currentFile(roleOf(person), session)?.name, dirsOf(person), last.sessionId)
     },
     /** Someone's history is gone: why, and how a new person can take over. */
     lostOf(person: Member, last: LastPlace): Obstacle {
@@ -290,7 +309,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
       }
     },
     /** Whether someone new could get exactly what this lost person has. The settings file may name another agent for them, with other limits. */
-    canMeetSuccessor: (person: Member): boolean => person.tool !== 'copilot' && isSameRole(roleOf(person), person.role) && pathOf(person) !== '' && store.roles().some((r) => r.name === person.role),
+    canMeetSuccessor: (person: Member): boolean => isSameRole(roleOf(person), person.role) && pathOf(person) !== '' && store.roles().some((r) => r.name === person.role),
     /** Whether someone in this tool and folder could start a helper with this role. `inPi` is their open session there. */
     helperFor(role: string, tool: Tool, path: string, inPi?: PiSession, print?: string): Helper {
       const session: OpenSession = { startedWith: null, agent: { sessionId: '?', name: role, project: basename(path), path, status: 'offline', ...(tool !== 'claude' && { tool }) }, ...(inPi && { pi: inPi }) }
@@ -316,6 +335,13 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
       const session: OpenSession = open ?? { startedWith: null, agent: { sessionId: '?', name, project: basename(path), path, status: 'offline', tool: 'pi' }, pi: { sessionId: '?', cwd: path, name: null, busy: false, takesRoles: true, tools: ALL_PI_TOOLS, role: null } }
       const file = currentFile(name, session)
       return { name, description, obstacle: check(name, session), tools: file?.tools ?? null, ...(file && { file: roleFile(file) }) }
+    }),
+    /** Someone new in Copilot, each with the command that opens a session for them. */
+    forCopilot: (path: string, dirs: string[], open?: OpenSession): NewRole[] => store.roles().map(({ name, description }) => {
+      const session: OpenSession = open ?? { startedWith: null, agent: { sessionId: '?', name, project: basename(path), path, status: 'offline', tool: 'copilot' } }
+      const file = currentFile(name, session)
+      const command = copilotCandidateCommand(path, file?.name, dirs)
+      return { name, description, obstacle: checkCopilotCandidate(name, factsOf(session), filesOf(name, session), dirs), tools: file?.tools ?? null, ...(command && { command }) }
     }),
     /** Files the user has put into the folder for own roles become roles by themselves, once. */
     adopt(): void {

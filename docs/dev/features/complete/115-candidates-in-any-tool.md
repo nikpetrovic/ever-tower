@@ -1,6 +1,6 @@
 # 115: Candidates in any tool
 
-**Status:** approved by the user. Part 1 (pi) is done, part 2 (GitHub Copilot) is in progress (EVRTWR-115-FEAT)
+**Status:** done (EVRTWR-115-FEAT), in two parts: pi, then GitHub Copilot
 
 ## What the user wants
 
@@ -32,7 +32,13 @@ The first version of this plan let EverTower start pi without a terminal. That w
 
 ## GitHub Copilot
 
-It is started in a terminal too, so its permission questions stay there. Its tools are fixed when it starts: a candidate starts with reading tools only, and the window gives the command to continue the same session with the role once employed. Tested on 31 December 2026 with a real session: the conversation stays. Until part 2 is there, the window says that Copilot can't have candidates yet.
+It is started in a terminal too, so its permission questions stay there. Its tools are fixed when it starts: a candidate starts with reading tools only, and the window gives the command to continue the same session with the role once employed. Tested on 31 December 2026 with a real session: the conversation stays, the role is followed, and other folders can be read with `--add-dir`.
+
+- The add-on tells which tools the session really has. Only a session with nothing but reading tools can become a candidate's. The user has to run `npm run setup` once more for this version of the add-on.
+- While a session opens, Copilot reports an empty list for about a second and a half, also when it can do everything. That counts as "not known yet".
+- If a candidate's session is opened with more tools, nothing is sent to it until the user employs them or limits it again.
+- "Employ" waits until the same session is open with the whole role. A role that only reads, such as a coordinator, needs no second start.
+- In Copilot, the instructions aren't approved in EverTower: Copilot reads the file itself.
 
 ## Agents in Claude Code that run in the background
 
