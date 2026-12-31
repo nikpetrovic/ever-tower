@@ -47,6 +47,22 @@ describe.skipIf(existsSync(join(REPO, 'ever-tower.config.json')))('npm run setup
     expect(run().stdout).toContain(`Before, it led to ${at('other/roles')}`)
     expect(existsSync(at('.claude/agents/ever-tower/tower-writer.md'))).toBe(true)
   })
+  it('adds one MCP server to Claude Code, once, and leaves someone else’s alone', () => {
+    const say = (get: string) => { write('bin/claude', `#!/bin/sh\necho "$*" >> "${at('calls')}"\n[ "$2" = get ] && { ${get}; }\nexit 0\n`); chmodSync(at('bin/claude'), 0o755) }
+    const calls = () => readFileSync(at('calls'), 'utf8').trim().split('\n').filter((c) => /^mcp (add|remove)/.test(c))
+    say('exit 1')
+    const first = run()
+    expect(first.stdout).toMatch(/Messages to agents in other tools: added[\s\S]*To undo it/)
+    expect(calls()).toEqual([`mcp add --scope user ever-tower -- ${process.execPath} ${join(REPO, 'claude/server.mjs')}`])
+    say(`echo "Command: ${process.execPath} ${join(REPO, 'claude/server.mjs')}"; exit 0`)
+    expect(run().stdout).toContain('Messages to agents in other tools: already there')
+    say('echo "Command: npx something-else"; exit 0')
+    expect(run()).toMatchObject({ status: 1, stdout: expect.stringContaining('another MCP server called "ever-tower"') })
+    expect(calls()).toHaveLength(1)
+    say('echo "Command: node /old/ever-tower/claude/server.mjs"; exit 0')
+    expect(run().stdout).toContain('Messages to agents in other tools: updated')
+    expect(calls().slice(1).map((c) => c.split(' ')[1])).toEqual(['remove', 'add'])
+  })
   it('updates an old add-on, and says what isn’t there', () => {
     write('.pi/agent/extensions/ever-tower.ts', 'old')
     rmSync(at('.claude'), { recursive: true })

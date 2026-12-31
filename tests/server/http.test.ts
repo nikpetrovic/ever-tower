@@ -18,6 +18,7 @@ import * as fx from '../fixtures.ts'
 
 let courier: ReturnType<typeof vi.fn<Courier>>
 let suggester: ReturnType<typeof vi.fn<Suggester>>
+let paused = false
 let root: string, config: Config, app: ReturnType<typeof buildServer>, collector: ReturnType<typeof createCollector>
 const host = 'localhost:4317'
 const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, payload?: object | Buffer, headers = {}) =>
@@ -36,7 +37,7 @@ beforeEach(() => {
   courier = vi.fn(async () => ({ ok: true, msgId: 'm1', exact: true }))
   const outbox = createOutbox({ store, courier, states: collector.states, onChange: collector.outgoingChanged })
   suggester = vi.fn<Suggester>(async () => 'Use blue.')
-  app = buildServer({ config, store, collector, outbox, suggester })
+  app = buildServer({ config, store, collector, outbox, suggester, post: { state: () => ({ paused, limited: [], cant: {} }), pause: (next) => { paused = next }, subscribe: () => () => {} } })
 })
 afterEach(() => app.close())
 
@@ -245,4 +246,10 @@ describe('main', () => {
     first.p.kill('SIGINT')
     expect(await first.exit).toBe(0)
   }, 15_000)
+})
+
+it('pauses the messages between agents', async () => {
+  expect((await call('PUT', '/api/mail', { paused: true })).statusCode).toBe(204)
+  expect((await call('GET', '/api/state')).json()).toMatchObject({ mail: { paused: true } })
+  expect((await call('PUT', '/api/mail', { paused: 'yes' })).statusCode).toBe(400)
 })

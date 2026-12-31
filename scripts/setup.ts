@@ -2,6 +2,7 @@
  *  The user runs it, as often as they like: it only adds or updates EverTower's own files, and leaves everything else as it is. */
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { loadSettings } from '../src/server/config.ts'
 import { addOnOf, folderProblem } from '../src/server/places.ts'
@@ -15,6 +16,7 @@ if (chosen) mkdirSync(chosen, { recursive: true, mode: 0o700 })
 const rolesDir = chosen && realpathSync(chosen)
 const isInstalled = (program: string) => spawnSync(program, ['--version'], { stdio: 'ignore' }).status === 0
 const isSame = ({ from, to }: { from: string; to: string }) => existsSync(to) && readFileSync(from, 'utf8') === readFileSync(to, 'utf8')
+const SERVER_NAME = 'ever-tower'
 const ELSEWHERE = 'If it is somewhere else, choose its folder in EverTower under "Agents on this computer", then run this again.'
 
 function link(title: string, folder: RoleFolder, isOwn: boolean): void {
@@ -44,6 +46,29 @@ console.log('Claude Code:')
 const claudeProblem = folderProblem('claude', claudeDir)
 if (claudeProblem) console.log(`- not set up. ${claudeProblem}\n  You only need this for agents in Claude Code. ${ELSEWHERE}`)
 else linkRoles('claude', claudeDir)
+
+/** With Claude Code's own command, so that only its own entry changes. It writes to the user's settings, not to a project. */
+function addServer(dir: string): void {
+  const title = 'Messages to agents in other tools'
+  const claude = (...args: string[]) => spawnSync('claude', ['mcp', ...args], { encoding: 'utf8', cwd: homedir(), env: dir === join(homedir(), '.claude') ? process.env : { ...process.env, CLAUDE_CONFIG_DIR: dir } })
+  if (!isInstalled('claude')) return console.log(`- ${title}: not added. The program "claude" was not found.`)
+  const server = join(import.meta.dirname, '../claude/server.mjs')
+  const before = claude('get', SERVER_NAME)
+  const found = before.status === 0 ? before.stdout : null
+  if (found?.includes(server) && found.includes(process.execPath)) return console.log(`- ${title}: already there, nothing changed.`)
+  if (found && !/[\\/]claude[\\/]server\.mjs/.test(found)) {
+    process.exitCode = 1
+    return console.log(`- ${title}: not added, and nothing changed. Claude Code already has another MCP server called "${SERVER_NAME}".\n  If you don't need that, run: claude mcp remove ${SERVER_NAME}\n  Then run this again.`)
+  }
+  if (found) claude('remove', '--scope', 'user', SERVER_NAME)
+  const added = claude('add', '--scope', 'user', SERVER_NAME, '--', process.execPath, server)
+  if (added.status !== 0) {
+    process.exitCode = 1
+    return console.log(`- ${title}: not added. ${(added.stderr || added.stdout).trim()}`)
+  }
+  console.log(`- ${title}: ${found ? 'updated' : 'added'}, as the MCP server "${SERVER_NAME}" in your settings of Claude Code.\n  Close open sessions and continue them. When an agent first uses it, Claude Code asks you. Choose "don't ask again", or it asks every time.\n  To undo it, run: claude mcp remove --scope user ${SERVER_NAME}`)
+}
+if (!claudeProblem) addServer(claudeDir)
 
 console.log('\npi:')
 const piProblem = pi ? folderProblem('pi', pi.dir) : 'It is not in the settings.'

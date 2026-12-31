@@ -14,7 +14,7 @@ it('reads the example without a problem, and suggests nothing', () => {
   const { draft: d, problems, notes } = checkImport(EXAMPLE)
   expect([problems, notes]).toEqual([[], []])
   expect(names(d!)).toEqual(['market researcher', 'worker', 'reviewer'])
-  expect(d!.roles[0]).toMatchObject({ name: 'market researcher', tools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'SendMessage', 'ListAgents'] })
+  expect(d!.roles[0]).toMatchObject({ name: 'market researcher', tools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'SendMessage', 'ListAgents', 'send_message', 'mcp__ever-tower__send_message'] })
   expect(hintsFor(d!)).toEqual([])
 })
 it('reads back exactly what it exports', () => {

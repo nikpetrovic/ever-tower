@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
-import { agentNameOf, includedNameOf, isSameRole, needsProjects, SHARED_LIAISON } from '../shared/roles.ts'
+import { MAIL_TOOLS, mayWrite, agentNameOf, includedNameOf, isSameRole, needsProjects, SHARED_LIAISON } from '../shared/roles.ts'
 import { changedLines } from '../shared/diff.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
@@ -131,7 +131,8 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     const problem = problemInCopilot(file) ?? (file.notInCopilot === 'elsewhere' ? 'Its file is in a folder that only Claude Code reads. Move it into the folder for your own roles.' : null)
     if (problem) return { state: 'no', note: problem }
     if (file.notInCopilot) return { state: 'setup', ...(file.copilotSetupProblem && { note: `The setup can’t do it yet: ${file.copilotSetupProblem}` }) }
-    return { state: 'ready', note: `${file.tools?.includes('WebSearch') ? 'It can open web pages there, but has no search engine. ' : ''}It can’t write to other agents there.` }
+    const notes = [file.tools?.includes('WebSearch') && 'It can open web pages there, but has no search engine.', file.tools && !file.tools.includes('send_message') && 'It can’t write to other agents there. For that, add send_message to its tools.'].filter((n) => typeof n === 'string')
+    return { state: 'ready', ...(notes.length > 0 && { note: notes.join(' ') }) }
   }
   const pathOf = (person: Member) => folderOfProject(store, person.repo) ?? ''
   const repoLiaison = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.liaisonAgent
@@ -362,6 +363,15 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
         return { ...r, file: file?.path ?? null, ...(file?.unlinked && { needsSetup: true }), ...(file?.setupProblem && { setupProblem: file.setupProblem }), ...(file?.source && { source: file.source }), ...(file && copilot && { copilot: copilotStateOf(file) }) }
       }
       return roles.map((r) => (isSameRole(r.name, 'worker') ? r : withFile(r)))
+    },
+    /** Whether someone may write to the others, as far as the file of their role says. */
+    mailOf(person: Member, path: string): 'none' | 'old' | null {
+      const [role, { repo }] = [roleOf(person), person]
+      if (isSameRole(role, 'worker')) return null
+      const liaisonAgent = store.config().repos.find((r) => r.name === repo)?.liaisonAgent
+      const file = fileFor(role, { tool: 'claude', sessionId: '', path, project: repo, startedWith: undefined, ...(liaisonAgent && { liaisonAgent }) }, filesFor(path))
+      if (!file) return null
+      return !mayWrite(file.tools) ? 'none' : file.tools && !MAIL_TOOLS.every((t) => file.tools!.includes(t)) ? 'old' : null
     },
     restart: restartCommand,
   }

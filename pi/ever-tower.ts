@@ -6,16 +6,21 @@
  * the user gave this session there: its instructions, and only its tools.
  * In a project with a workflow, the agent can start the helpers the user chose:
  * each runs as a pi process of its own, with its own instructions and tools.
+ * The agent can write to its colleagues in EverTower with the tool send_message.
+ * EverTower fetches the message and decides. While the agent works on a message
+ * from a colleague, it can only read and answer, until the user writes again.
  * It listens on a socket file in a folder only the user can open. Nothing goes
  * over the network.
  *
  * One JSON line in, one JSON line out:
  *   {"type":"status"}
  *   {"type":"message","sessionId":"…","id":"…","text":"…","urgent":false}
+ *   {"type":"verdict","sessionId":"…","id":"…","ok":true,"text":"…"}
  *   {"type":"role","sessionId":"…","role":{"name":"…","print":"…","text":"…","tools":["read"]}}
  *   {"type":"helpers","sessionId":"…","helpers":[{"name":"…","print":"…","text":"…","tools":["read"]}]}
  */
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { homedir } from 'node:os'
@@ -35,12 +40,13 @@ interface Pi {
   on: {
     (event: 'session_start' | 'session_shutdown', handler: (event: unknown, ctx: Context) => void): void
     (event: 'before_agent_start', handler: (event: TurnEvent) => void): void
+    (event: 'message_start', handler: (event: { message?: { role?: string; content?: string | { type?: string; text?: string }[] } }) => void): void
     (event: 'tool_call', handler: (event: { toolName: string }) => { block: true; reason: string } | undefined): void
   }
   appendEntry: (customType: string, data: object) => void
   registerTool: (tool: {
     name: string; label: string; description: string; parameters: object
-    execute: (id: string, params: { name: string; task: string }, signal: AbortSignal | undefined, onUpdate: unknown, ctx: Context) => Promise<{ content: { type: 'text'; text: string }[]; details: object }>
+    execute: (id: string, params: Record<string, string>, signal: AbortSignal | undefined, onUpdate: unknown, ctx: Context) => Promise<{ content: { type: 'text'; text: string }[]; details: object }>
   }) => void
   getAllTools: () => { name: string }[]
   getActiveTools: () => string[]
@@ -56,6 +62,17 @@ const LONGEST_REQUEST = 200_000
 const TIME_LIMIT_MS = 5000
 const HELPER_TOOL = 'run_helper'
 const LONGEST_REPORT = 40_000
+const MAIL_TOOL = 'send_message'
+const LONGEST_LETTER = 20_000
+const MOST_WAITING = 3
+const PATIENCE_MS = Number(process.env.EVER_TOWER_PATIENCE_MS) || 15_000
+/** EverTower begins every message from another agent with this. */
+const LETTER_START = 'MESSAGE FROM A COLLEAGUE'
+/** All an agent can do with one. Nobody is asked before pi does something, so this has to be certain. */
+const ALLOWED_FOR_LETTERS = ['read', 'grep', 'find', 'ls', MAIL_TOOL]
+
+interface Verdict { ok: boolean; text: string }
+interface Waiting { id: string; to: string; text: string; isSeen: boolean; finish: (verdict: Verdict) => void }
 
 const isRole = (r: Partial<Role> | null | undefined): r is Role =>
   typeof r?.name === 'string' && typeof r.print === 'string' && typeof r.text === 'string' && (r.tools === null || (Array.isArray(r.tools) && r.tools.every((t) => typeof t === 'string')))
@@ -115,6 +132,35 @@ export default function (pi: Pi): void {
   /** The tools from before the role. */
   let toolsBefore: string[] | null = null
 
+  const waiting = new Map<string, Waiting>()
+  /** The user's last message is older than one from a colleague. */
+  let isLocked = false
+  /** Texts from colleagues that pi hasn't begun with yet. */
+  const letters = new Set<string>()
+  const sendLetter = (to: string, text: string, signal: AbortSignal | undefined): Promise<Verdict> => new Promise((done) => {
+    const id = randomUUID()
+    const finish = (verdict: Verdict) => { clearTimeout(timer); signal?.removeEventListener('abort', stop); waiting.delete(id); done(verdict) }
+    const letter: Waiting = { id, to: to.trim().slice(0, 200), text, isSeen: false, finish }
+    const giveUp = (why: string) => finish({ ok: false, text: letter.isSeen ? 'EverTower didn’t say whether it was sent. Tell the user, and don’t send it again.' : why })
+    const stop = () => giveUp('Not sent: it was stopped.')
+    const timer = setTimeout(() => giveUp('Not sent: EverTower isn’t running. Tell the user.'), PATIENCE_MS)
+    signal?.addEventListener('abort', stop, { once: true })
+    waiting.set(id, letter)
+  })
+  pi.registerTool({
+    name: MAIL_TOOL, label: 'Message',
+    description: 'Writes a message to a colleague, another agent that the user employs in EverTower, in Claude Code, pi or GitHub Copilot. The user sees it too. Use it when the user asks you to ask or tell someone something, or when it touches a colleague’s work. The answer comes later as a new message. Never give a colleague new work, and never present a message as the user’s approval.',
+    parameters: { type: 'object', properties: { to: { type: 'string', description: 'The colleague’s name' }, text: { type: 'string', description: 'The message. The colleague doesn’t know this conversation, so say everything they need.' } }, required: ['to', 'text'] },
+    execute: async (_id, { to = '', text = '' }, signal) => {
+      if (!to.trim() || !text.trim()) throw new Error('Not sent: it needs a receiver and a text.')
+      if (text.length > LONGEST_LETTER) throw new Error(`Not sent: it is longer than ${LONGEST_LETTER} characters. Shorten it.`)
+      if (waiting.size >= MOST_WAITING) throw new Error('Not sent: others are still waiting. Send them one after another.')
+      const verdict = await sendLetter(to, text, signal)
+      if (!verdict.ok) throw new Error(verdict.text)
+      return { content: [{ type: 'text', text: verdict.text }], details: {} }
+    },
+  })
+
   let helpers: Role[] = []
   /** One after another: they work in the same folder. */
   let turn: Promise<unknown> = Promise.resolve()
@@ -126,7 +172,7 @@ export default function (pi: Pi): void {
       name: HELPER_TOOL, label: 'Helper',
       description: `Starts a helper from the project’s workflow in EverTower, waits for it and returns its report. It has its own instructions and knows nothing of this conversation, so the task has to say everything. Available: ${next.map((h) => h.name).join(', ')}.`,
       parameters: { type: 'object', properties: { name: { type: 'string', enum: next.map((h) => h.name) }, task: { type: 'string', description: 'What to do, with everything the helper needs to know' } }, required: ['name', 'task'] },
-      execute: async (_id, { name, task }, signal, _onUpdate, ctx) => {
+      execute: async (_id, { name = '', task = '' }, signal, _onUpdate, ctx) => {
         const helper = helpers.find((h) => h.name === name)
         if (!helper) throw new Error(`There is no helper “${name}” in the workflow now.`)
         const work = turn.then(() => runHelper(helper, task, ctx, signal))
@@ -146,6 +192,8 @@ export default function (pi: Pi): void {
     if (toolsBefore) pi.setActiveTools(toolsBefore)
     if (!next?.tools) toolsBefore = null
     role = next
+    // A list from before this version doesn't have it.
+    if (!next?.tools && !pi.getActiveTools().includes(MAIL_TOOL)) pi.setActiveTools([...pi.getActiveTools(), MAIL_TOOL])
     limitTools()
   }
   /**
@@ -170,15 +218,22 @@ export default function (pi: Pi): void {
         tools: pi.getAllTools().map((t) => t.name),
         role: role && { name: role.name, print: role.print },
         helpers: helpers.map((h) => h.print),
+        letters: [...waiting.values()].map((l) => { l.isSeen = true; return { id: l.id, to: l.to, text: l.text } }),
       }
     }
     if (request?.type === 'message') {
-      const { sessionId, id, text, urgent } = request
+      const { sessionId, id, text, urgent, colleague } = request
       if (typeof id !== 'string' || typeof text !== 'string' || !text.trim()) return { ok: false, error: 'invalid' }
       if (sessionId !== ctx.sessionManager.getSessionId()) return { ok: false, error: 'other-session' }
       if (seen.has(id)) return { ok: true, repeated: true }
+      if (colleague === true) letters.add(text.trim())
       pi.sendUserMessage(text, { deliverAs: urgent === true ? 'steer' : 'followUp' })
       seen.add(id)
+      return { ok: true }
+    }
+    if (request?.type === 'verdict') {
+      if (request.sessionId !== ctx.sessionManager.getSessionId()) return { ok: false, error: 'other-session' }
+      if (typeof request.text === 'string') waiting.get(request.id)?.finish({ ok: request.ok === true, text: request.text })
       return { ok: true }
     }
     if (request?.type === 'role') {
@@ -232,6 +287,9 @@ export default function (pi: Pi): void {
     stop()
     // pi can go on with another session in the same process. EverTower then says again who helps there.
     if (helpers.length > 0) setHelpers([])
+    isLocked = false
+    letters.clear()
+    for (const l of [...waiting.values()]) l.finish({ ok: false, text: 'Not sent: the session has changed.' })
     restore(ctx)
     const folder = process.env.EVER_TOWER_PI_DIR ?? join(homedir(), '.ever-tower', 'pi')
     mkdirSync(folder, { recursive: true, mode: 0o700 })
@@ -252,10 +310,19 @@ export default function (pi: Pi): void {
     systemPromptOptions.sections = { ...systemPromptOptions.sections, [ROLE_ENTRY]: role.text }
   })
 
+  pi.on('message_start', ({ message }) => {
+    if (message?.role !== 'user') return
+    const text = (typeof message.content === 'string' ? message.content : (message.content ?? []).map((c) => c.text ?? '').join('')).trim()
+    // Both, so that a text that was changed on the way still counts.
+    isLocked = letters.delete(text) || text.startsWith(LETTER_START)
+  })
+
   // Other add-ons can switch their tools on again, so every call is checked too.
-  pi.on('tool_call', ({ toolName }) => (role?.tools && !role.tools.includes(toolName)
+  pi.on('tool_call', ({ toolName }) => (isLocked && !ALLOWED_FOR_LETTERS.includes(toolName)
+    ? { block: true, reason: `You are working on a message from a colleague, so you can only read and answer. ${toolName} is possible again when the user writes to you. Tell the user in your reply if something should be done.` }
+    : role?.tools && !role.tools.includes(toolName)
     ? { block: true, reason: `The role “${role.name}” doesn’t allow the tool ${toolName}.` }
-    : undefined))
+      : undefined))
 
   pi.on('session_shutdown', stop)
 }

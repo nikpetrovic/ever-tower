@@ -368,7 +368,9 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     const toEmploy = p.candidate && home === 'copilot' ? roles.problemOfEmploying(p, openNow[0] ?? null, lastPlaceOf(p, home) ?? (theirs ? { sessionId: theirs.session, path: theirs.path } : null)) : null
     // It would bring back an agent without the role; the problem says what to do instead.
     const restart = home === 'claude' && roleProblem ? undefined : restartOf(p, home)
-    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(roleUpdate && { roleUpdate }), ...(toEmploy && { toEmploy }), ...(restart && { restart }), ...elsewhereOf(p) }
+    const folder = openNow[0]?.agent.path ?? lastPlaceOf(p, home)?.path ?? store.config().repos.find((r) => r.name === p.repo)?.path
+    const mail = folder ? roles.mailOf(p, folder) : null
+    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(mail && { mail }), ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(roleUpdate && { roleUpdate }), ...(toEmploy && { toEmploy }), ...(restart && { restart }), ...elsewhereOf(p) }
   }
   /** Open sessions that belong to nobody. One without a transcript yet may still turn out to be of someone in its project. */
   const findRunning = (): RunningAgent[] => {

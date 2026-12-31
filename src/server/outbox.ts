@@ -10,7 +10,7 @@ import { holdText, removalText, resumeText, sentText, startOf } from '../shared/
 import { hasSignal } from '../shared/signal.ts'
 import type { Conversation, Outgoing } from '../shared/types.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
-import type { PiLink } from './piLink.ts'
+import type { PiLink, PiMessage } from './piLink.ts'
 import type { OutgoingRow, Store } from './store.ts'
 import type { Woken } from './wake.ts'
 import { folderOfProject } from './projectFolders.ts'
@@ -28,7 +28,7 @@ export const holdId = ({ id }: Pick<OutgoingRow, 'id'>, editingAt: string): stri
 
 interface Deps { store: Store
   /** Whose session it is. */
-  personOf?: PersonOf; workflows?: Pick<Workflows, 'textFor' | 'dueFor'>; /** For the reports of auditors, with a folder for each project. */ reportsDir?: string; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; copilot?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; onChange: () => void }
+  personOf?: PersonOf; workflows?: Pick<Workflows, 'textFor' | 'dueFor'>; /** For the reports of auditors, with a folder for each project. */ reportsDir?: string; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; copilot?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; /** Whether something keeps an agent from writing to the others. */ cantWrite?: (personId: string) => boolean; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
 
 /** Long sessions forget what they were told. */
@@ -53,7 +53,7 @@ function resultOf(outcome: SendOutcome): Pick<OutgoingRow, 'state' | 'reason' | 
 }
 
 /** Sends the user's messages, one helper per receiver. */
-export function createOutbox({ store, personOf, workflows, reportsDir, courier, pi, copilot, states, wake, isBusy = () => false, onChange }: Deps) {
+export function createOutbox({ store, personOf, workflows, reportsDir, courier, pi, copilot, states, wake, isBusy = () => false, cantWrite = () => false, onChange }: Deps) {
   store.forgetSending()
 
   const checkReceiver = ({ personId, session, wake: sleeper }: Receiver) => {
@@ -82,7 +82,7 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
     const people = store.people()
     const person = people.find((p) => p.id === personId)
     if (urgent || !person) return undefined
-    const text = introductionFor(person, people, person.covers ? person.covers.map((c) => `${c}: ${folderOfProject(store, c) ?? 'its folder is unknown'}`).join('\n') : folderOutside(person.id), reportsDir && join(reportsDir, person.repo), workflows?.textFor(person), connectionsText(store, person))
+    const text = introductionFor(person, people, person.covers ? person.covers.map((c) => `${c}: ${folderOfProject(store, c) ?? 'its folder is unknown'}`).join('\n') : folderOutside(person.id), reportsDir && join(reportsDir, person.repo), workflows?.textFor(person), connectionsText(store, person), !cantWrite(person.id))
     const known = store.introduction(sleeper ?? sessionKey(personId, session))
     return known?.text === text && Date.parse(at) - Date.parse(known.at) < REPEAT_AFTER_MS ? undefined : text
   }
@@ -103,16 +103,16 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
     const held = id.startsWith(HOLD) && removes ? store.outgoingOf(removes)[0] : undefined
     return held !== undefined && store.readerOf(held) !== undefined
   }
-  const pass = async (row: OutgoingRow, session: string): Promise<SendOutcome> => {
-    const text = sentText(row)
+  const pass = (row: OutgoingRow, session: string): Promise<SendOutcome> => passText(row.to, session, { id: row.id, text: sentText(row), urgent: row.urgent || isUrgentHold(row) })
+  const passText = async (to: string, session: string, message: PiMessage): Promise<SendOutcome> => {
     // The session decides, not the person: an older one may be in another tool.
-    const console = states().find((s) => s.personId === row.to)?.consoles?.find((c) => c.name === session)
-    const { tool } = console ?? store.people().find((p) => p.id === row.to) ?? {}
-    if (!tool) return courier(session, text)
+    const console = states().find((s) => s.personId === to)?.consoles?.find((c) => c.name === session)
+    const { tool } = console ?? store.people().find((p) => p.id === to) ?? {}
+    if (!tool) return courier(session, message.text)
     const link = { pi, copilot }[tool]
     const sessionId = console?.sessionId
     if (!link || !sessionId) return { ok: false, reason: `This ${TOOL_NAMES[tool]} session is no longer open.`, unknown: false }
-    return link.send(sessionId, { id: row.id, text, urgent: row.urgent || isUrgentHold(row) })
+    return link.send(sessionId, message)
   }
   const open = async (row: OutgoingRow, sleeper: string): Promise<Woken> => {
     const woken = await wake!(sleeper)
@@ -193,6 +193,11 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
     return members.map((p) => ({ id: `${id}:${p.id}`, at, to: p.id, text, urgent, answers, chat: chat.id, state: 'waiting', reason: null, msgId: null }))
   }
   return {
+    /** A message from another agent. */
+    async passOn(to: Receiver, { id, text }: { id: string; text: string }): Promise<SendOutcome> {
+      checkReceiver(to)
+      return passText(to.personId, to.session, { id, text, urgent: false, colleague: true })
+    },
     /** Brings waiting messages to someone who is back. False when nothing was sent, and they wait on. Never twice: when it isn't known whether it arrived, it counts as sent. */
     async carry({ id, to, chat, text, rows }: Carried): Promise<boolean> {
       checkReceiver(to)

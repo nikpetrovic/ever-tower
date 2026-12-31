@@ -311,9 +311,9 @@ describe('people in Copilot', () => {
       const state = async (name: string) => { const { roles } = (await app.inject({ url: '/api/state', headers: { host: 'localhost:4317' } })).json<TowerState>(); return roles.find((r) => r.name === name)?.copilot }
       expect(await state('critic')).toEqual({ state: 'setup' })
       link()
-      expect(await state('critic')).toEqual({ state: 'ready', note: 'It can’t write to other agents there.' })
+      expect(await state('critic')).toEqual({ state: 'ready', note: expect.stringContaining('It can’t write to other agents there.') })
       expect(await state('writer')).toEqual({ state: 'ready', note: expect.stringContaining('no search engine') })
-      expect(await state('liaison')).toEqual({ state: 'no', note: expect.stringContaining('SendMessage') })
+      expect(await state('liaison')).toEqual({ state: 'ready' })
     })
   })
   it('move here from Claude Code and on to pi, as the same person', async () => {

@@ -90,7 +90,7 @@ it('creates a role after changes to its name and tools', async () => {
   await userEvent.click(c.getByRole('checkbox', { name: /^Bash/ }))
   expect(c.getByText(/can change files and run commands/)).toBeTruthy()
   await click('Save 1 role and check the steps')
-  expect(sent('/api/imports/roles')).toMatchObject([{ create: [{ name: 'market scout', tools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'SendMessage', 'ListAgents', 'Bash'] }], replace: [] }])
+  expect(sent('/api/imports/roles')).toMatchObject([{ create: [{ name: 'market scout', tools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'SendMessage', 'ListAgents', 'send_message', 'mcp__ever-tower__send_message', 'Bash'] }], replace: [] }])
 })
 it('replaces only own roles, and shows what changes and for whom', async () => {
   show()

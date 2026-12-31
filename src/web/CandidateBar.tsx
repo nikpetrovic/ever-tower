@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { agreementState, ASK_FOR_AGREEMENT } from '../shared/agreement.ts'
-import { canTalk } from '../shared/roles.ts'
+import { writesEverywhere } from '../shared/roles.ts'
 import type { Assignment, Item, NewRole, Obstacle, Person } from '../shared/types.ts'
 import { employ, loadNewRoles, Refusal, send, sendMessage } from './api.ts'
 import { AssignmentFields } from './Assignment.tsx'
@@ -68,7 +68,7 @@ function EmployDialog({ person, isWriting, onWriteMyself, hint, value, onChange,
         {person.tool === 'copilot' && <p className="hint">Copilot asks in its terminal before many actions. Answer it there.</p>}
         {/* While the assignment is being written, the session has to stay open. */ toEmploy && !isWriting && <ObstacleBox obstacle={toEmploy} />}
         {role?.file && <details><summary>Instructions of the role</summary><RoleText file={role.file} once /></details>}
-        {role && !person.tool && !canTalk(role.tools) && <p className="hint">The file of this role doesn’t allow messages to other agents. For that, add SendMessage and ListAgents to its tools before you employ them.</p>}
+        {role && person.tool !== 'pi' && !writesEverywhere(role.tools) && <p className="hint">The file of this role doesn’t allow messages to every other agent. For that, add SendMessage, ListAgents, send_message and mcp__ever-tower__send_message to its tools before you employ them.</p>}
         <p className="role hint">{person.name} remembers this conversation, and starts to work at once. The assignment is an instruction, not a lock: what {person.name} can do is decided by the role.</p>
         {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
         <div className="actions">

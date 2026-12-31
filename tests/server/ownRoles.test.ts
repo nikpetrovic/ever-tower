@@ -84,7 +84,7 @@ describe('own roles', () => {
   it('are saved as a file that says the same, and never over another one', async () => {
     expect((await call('POST', '/api/roles', critic)).statusCode).toBe(201)
     const path = join(own(), 'film-critic.md')
-    expect(parseAgentFile(readFileSync(path, 'utf8'), path)).toMatchObject({ name: 'film-critic', description: critic.description, instructions: critic.instructions, tools: ['Read', 'Grep', 'Glob', 'SendMessage', 'ListAgents'] })
+    expect(parseAgentFile(readFileSync(path, 'utf8'), path)).toMatchObject({ name: 'film-critic', description: critic.description, instructions: critic.instructions, tools: ['Read', 'Grep', 'Glob', 'SendMessage', 'ListAgents', 'send_message', 'mcp__ever-tower__send_message'] })
     expect(await role('Film critic')).toMatchObject({ file: path, needsSetup: true, source: 'own' })
     writeFileSync(join(own(), 'taken.md'), 'mine')
     writeFileSync(join(agents(), 'home.md'), 'mine')

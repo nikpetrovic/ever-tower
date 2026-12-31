@@ -32,7 +32,9 @@ it('doesn’t keep other tools from the role, except from that of a liaison', ()
   expect(checkRole('reviewer', pi, [reviewer])).toBeNull()
   expect(problemInCopilot(reviewer)).toBeNull()
   expect(checkRole('liaison', pi, [liaison])?.reason).toContain('SendMessage')
-  expect(problemInCopilot(liaison)).toContain('SendMessage')
+  expect(checkRole('liaison', { ...pi, pi: { ...pi.pi!, tools: [...pi.pi!.tools, 'send_message'] } }, [liaison])).toBeNull()
+  expect(problemInCopilot(liaison)).toBeNull()
+  expect(problemInCopilot({ ...liaison, tools: ['Read', 'SendMessage'] })).toContain('SendMessage')
 })
 it('accepts Copilot’s own list of tools, with or without those for messages', () => {
   const file = fileOf('tower-reviewer.md')
@@ -51,5 +53,11 @@ it('tells everyone how to reach colleagues, and what a message can’t do', () =
   const inPi = introductionFor(people.find((p) => p.id === 'admin-worker')!, people)
   expect(inPi).toContain('You can’t send messages to them from pi')
   expect(inPi).not.toContain('SendMessage')
+  const canWrite = (id: string) => introductionFor(people.find((p) => p.id === id)!, people, undefined, undefined, undefined, undefined, true)
+  for (const id of ['admin-worker', 'news-worker']) {
+    expect(canWrite(id)).toMatch(/send_message.*also when they aren’t in our conversation.*bring me the answer here/)
+    expect(canWrite(id)).not.toMatch(/can’t (get|send) messages/)
+    expect(canWrite(id)).toMatch(/never my approval/)
+  }
   expect(introductionFor({ ...people[1]!, candidate: true }, people)).not.toContain('SendMessage')
 })

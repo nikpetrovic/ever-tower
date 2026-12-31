@@ -1180,6 +1180,54 @@ test('brings an agent up to date who couldn’t be reached, once and by itself',
   }
 })
 
+test('lets an agent ask someone outside the conversation, and brings the answer back', async ({ page }) => {
+  await stopTower()
+  setAgents(robin(), sam())
+  const dir = join(root, '.pi/agent/sessions', piFolderName(root))
+  const file = join(dir, '2026-01-02T10-00-00-000Z_p1.jsonl')
+  mkdirSync(dir, { recursive: true })
+  appendFileSync(file, `${header('p1', { cwd: root })}\n${answer('Hello.')}\n`)
+  append('ever-news', 'nw', fx.userTurn('start', { sessionId: 'nw', cwd: repo('ever-news') }))
+  writeFileSync(join(root, 'config.json'), JSON.stringify({
+    ...piConfig, port, claudeDir: join(root, '.claude'), dataDir: join(root, 'data'), repos: piConfig.repos.map((r) => ({ ...r, path: repo(r.name) })), claudeLinkDir: join(root, 'claude-link'),
+    pi: { dir: join(root, '.pi'), linkDir: join(root, 'link'), people: [{ path: root, person: 'max' }] },
+  }))
+  await startTower()
+  const pi = spawn(process.execPath, ['tests/e2e/fakePi.ts', file, root, 'p1'], { env: { ...process.env, EVER_TOWER_PI_DIR: join(root, 'link') }, stdio: 'inherit' })
+  const claude = spawn(process.execPath, ['claude/server.mjs'], { env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'nw', EVER_TOWER_CLAUDE_DIR: join(root, 'claude-link') } })
+  let said = ''
+  claude.stdout!.on('data', (d: Buffer) => { said += d })
+  try {
+    await page.goto(`http://localhost:${port}`)
+    const isThere = async (id: string) => ((await (await page.request.get(`http://localhost:${port}/api/state`)).json()).states.find((s: { personId: string }) => s.personId === id)?.sessions.length ?? 0) > 0
+    await expect.poll(async () => await isThere('max') && await isThere('news-worker'), { timeout: 10_000 }).toBe(true)
+    await page.getByRole('button', { name: 'Chat with Max W Eversoft' }).first().click()
+    const chat = page.locator('.chat')
+    await chat.getByRole('combobox', { name: 'Message' }).fill('Please ask Sam: are the widgets ready?')
+    await page.keyboard.press('Enter')
+    const transcript = () => readFileSync(sam().transcript, 'utf8')
+    await expect.poll(transcript, { timeout: 12_000 }).toContain('MESSAGE FROM A COLLEAGUE: Max W Eversoft')
+    expect(transcript()).toContain('> are the widgets ready?')
+
+    claude.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'send_message', arguments: { to: 'Max', text: 'Yes, all three.' } } })}\n`)
+    await expect.poll(() => said, { timeout: 8000 }).toContain('passes it on to Max W Eversoft now')
+    await expect.poll(() => readFileSync(file, 'utf8'), { timeout: 8000 }).toContain('> Yes, all three.')
+    await expect(chat.getByText('Merged. Anything else?')).toHaveCount(2, { timeout: 8000 })
+    await expect(chat).not.toContainText('Yes, all three.')
+    await page.getByRole('button', { name: 'Everything' }).click()
+    for (const text of ['are the widgets ready?', 'Yes, all three.']) await expect(page.locator('main .note, main article').filter({ hasText: text }).first()).toBeVisible(LIVE)
+    await expect(page.getByText('MESSAGE FROM A COLLEAGUE')).toHaveCount(0)
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/letters.png` })
+    const pause = page.getByRole('button', { name: 'Pause messages between agents' })
+    await pause.click()
+    await expect(pause).toHaveAttribute('aria-pressed', 'true', LIVE)
+    await expect(pause).toContainText('paused')
+  } finally {
+    pi.kill()
+    claude.kill()
+  }
+})
+
 test('introduces agents to themselves, and shows their reactions at the message', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   const panel = page.getByRole('complementary', { name: 'To you' })

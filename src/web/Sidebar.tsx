@@ -8,10 +8,12 @@ import type { ReactNode } from 'react'
 import { isChat } from '../shared/chat.ts'
 import { hasSignal, SIGNAL_NAME } from '../shared/signal.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
+import type { MailState } from '../shared/letter.ts'
 import type { Conversation, Person, Place, RunningAgent } from '../shared/types.ts'
 import { needsSetup } from './Places.tsx'
 import { ChatButton } from './ChatButton.tsx'
 import { Logo } from './Logo.tsx'
+import { MailSwitch } from './MailSwitch.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { Lost, RoleOff } from './Obstacle.tsx'
 import { RoleChanged } from './RoleChange.tsx'
@@ -22,7 +24,7 @@ import { describing, DirectoryContext, Face, Reincarnated, useActivity } from '.
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; onMeet: () => void; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; mail?: MailState | undefined; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -81,7 +83,7 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, mail, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
   const { states, signal } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
@@ -159,6 +161,7 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
         <button type="button" className="entry" onClick={onRoles}>Roles</button>
         <button type="button" className="entry" onClick={onWorkflows}>Workflows</button>
         {places && <button type="button" className="entry" onClick={onPlaces}><span>Agents on this computer{waiting.length > 0 && <> <small>{waiting.map((p) => TOOL_NAMES[p.tool]).join(' and ')}: setup needed</small></>}</span></button>}
+        {mail && <MailSwitch mail={mail} />}
         <button type="button" className="entry" aria-label="Suggested replies" aria-pressed={suggests} title="The question goes to the AI provider that its agent already uses" onClick={() => onSuggests(!suggests)}>Suggested replies: {suggests ? 'on' : 'off'}</button>
         {signal && <button type="button" className="entry" onClick={onSignal}>{signal.status === 'off' ? <span>Connect Signal{signal.missing && <> <small>{MISSING_TEXT[signal.missing]}</small></>}</span> : `Signal: ${SIGNAL_TEXT[signal.status].toLowerCase()}`}</button>}
       </Part>
