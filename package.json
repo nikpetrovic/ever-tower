@@ -20,7 +20,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fastify/static": "^11.0.0",
+    "@fastify/send": "^4.2.1",
     "fastify": "^5.12.10",
     "highlight.js": "^11.13.0",
     "react": "^19.3.1",
@@ -41,9 +41,6 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
-  },
-  "overrides": {
-    "glob": "^15.0.14"
   },
   "allowScripts": {
     "fsevents": false

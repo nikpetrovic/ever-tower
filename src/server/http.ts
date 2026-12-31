@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import fastifyStatic from '@fastify/static'
 import Fastify from 'fastify'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
@@ -11,6 +10,7 @@ import { TOOLS } from '../shared/tools.ts'
 import { hasSignal, SIGNAL } from '../shared/signal.ts'
 import { canSuggest } from '../shared/suggest.ts'
 import type { Conversation, TowerEvent, TowerState } from '../shared/types.ts'
+import { serveFiles } from './files.ts'
 import type { Collector } from './collector.ts'
 import { isCurrent } from './config.ts'
 import type { Config } from './config.ts'
@@ -519,8 +519,8 @@ export function buildServer(deps: Deps): FastifyInstance {
     post.pause(z.object({ paused: z.boolean() }).parse(request.body).paused)
     return reply.code(204).send()
   })
-  app.register(fastifyStatic, { root: photosDir, prefix: '/photos/', index: false })
-  if (existsSync(PAGE_DIR)) app.register(fastifyStatic, { root: PAGE_DIR, decorateReply: false })
+  serveFiles(app, '/photos/', photosDir)
+  if (existsSync(PAGE_DIR)) serveFiles(app, '/', PAGE_DIR, 'index.html')
   else app.get('/', (_request, reply) => reply.send('The page is not built yet. Run "npm run build" and start ever-tower again.'))
   return app
 }
