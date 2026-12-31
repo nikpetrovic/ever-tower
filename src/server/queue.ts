@@ -1,4 +1,7 @@
-import { isNeeded, needsDecision, waitsFor } from '../shared/requests.ts'
+import { isForUser } from '../shared/holdUps.ts'
+import type { Cause, HoldUp } from '../shared/holdUps.ts'
+import { blockOf, isNeeded, needsDecision, waitsFor } from '../shared/requests.ts'
+import type { Block } from '../shared/requests.ts'
 import { isSameRole, needsProjects } from '../shared/roles.ts'
 import { isDoneIn, TASK_DONE, tasksIn, taskText, withoutDone } from '../shared/tasks.ts'
 import { currentStep, doneOf, STEPS_RULE, withoutSteps } from '../shared/steps.ts'
@@ -70,19 +73,37 @@ export function createQueue({ store, items, states, send, now = () => new Date()
   const saidSince = (person: Person, since: string): Item | undefined => items()
     .filter((i) => i.kind === 'closing' && i.from.type === 'person' && i.from.personId === person.id && i.at > since)
     .toSorted((a, b) => a.at.localeCompare(b.at)).at(-1)
-  const isAsking = (person: Person) => items().some((i) => i.forYou === 'open' && i.from.type === 'person' && i.from.personId === person.id)
+  const questionsOf = (person: Person) => items().filter((i) => i.forYou === 'open' && i.from.type === 'person' && i.from.personId === person.id).toSorted((a, b) => a.at.localeCompare(b.at)).map((i) => i.id)
 
   /** Why the next task of a project has to wait. Null when its worker can have it now. */
-  const holdUp = (repo: string): string | null => {
+  const holdUp = (repo: string): HoldUp | null => {
     const worker = workerOf(repo)
-    if (!worker) return `${repo || 'This project'} has no worker yet.`
-    if (store.tasks().some((t) => t.repo === repo && (t.status === 'working' || t.status === 'needsYou'))) return `${worker.name} has another task.`
+    if (!worker) return { kind: 'none', text: `${repo || 'This project'} has no worker yet.` }
+    const because = (kind: HoldUp['kind'], text: string, more: Partial<HoldUp> = {}): HoldUp => ({ kind, text, personId: worker.id, ...more })
+    if (store.tasks().some((t) => t.repo === repo && (t.status === 'working' || t.status === 'needsYou'))) return because('task', `${worker.name} has another task.`)
     const state = states().find((s) => s.personId === worker.id)
-    if (!state || state.sessions.length === 0) return `${worker.name} isn’t running.`
-    if (state.roleProblem) return `The role of ${worker.name} isn’t active at the moment.`
-    if (state.sessions.length > 1) return `${worker.name} has several open sessions. Close all but one.`
-    if (isAsking(worker)) return `${worker.name} is waiting for an answer from you.`
-    return state.status === 'idle' ? null : `${worker.name} is still busy.`
+    if (!state || state.sessions.length === 0) return because('closed', `${worker.name} isn’t running.`)
+    if (state.roleProblem) return because('role', `The role of ${worker.name} isn’t active at the moment.`)
+    if (state.sessions.length > 1) return because('sessions', `${worker.name} has several open sessions. Close all but one.`)
+    const questions = questionsOf(worker)
+    if (questions.length > 0) return because('asking', `${worker.name} is waiting for an answer from you.`, { questions })
+    return state.status === 'idle' ? null : because('busy', `${worker.name} is still busy.`)
+  }
+
+  /** Where a chain of waiting tasks begins. Undefined when it goes on without the user. */
+  const causeOf = ({ before }: Block, all: Task[], seen: string[] = []): Cause | undefined => {
+    if (!before || seen.includes(before.id)) return undefined
+    const at = (task: Task, text: string): Cause => ({ repo: task.repo, task: task.id, text })
+    if (before.status === 'needsYou') return at(before, `“${before.title}” needs you.`)
+    if (before.status === 'draft') return at(before, `“${before.title}” is still a draft. It can start once you put it into the queue.`)
+    if (before.status !== 'waiting') return undefined
+    const next = blockOf(before, all)
+    if (next) return next.isDecision && next.before ? at(next.before, next.text) : causeOf(next, all, [...seen, before.id])
+    const held = holdUp(before.repo)
+    if (held?.kind === 'asking') return { repo: before.repo, text: `“${before.title}” waits for your answer to ${workerOf(before.repo)?.name}.` }
+    if (held && isForUser(held)) return { repo: before.repo, text: `“${before.title}” waits: ${held.text}` }
+    const other = held?.kind === 'task' ? all.find((t) => t.repo === before.repo && t.status === 'needsYou') : undefined
+    return other && at(other, `“${before.title}” comes after “${other.title}”, which needs you.`)
   }
 
   /** Whether someone may write a draft for this project. A worker only for one that is connected with its own, and since then. */
@@ -165,12 +186,19 @@ export function createQueue({ store, items, states, send, now = () => new Date()
     return next !== undefined && holdUp(repo) === null && start(next)
   }).includes(true)
 
+  const whyWaits = (repo: string, tasks: Task[]): HoldUp | null => {
+    const blocks = tasks.filter((t) => t.repo === repo && t.status === 'waiting').map((t) => blockOf(t, tasks))
+    const first = blocks[0]
+    if (!first || blocks.includes(null)) return holdUp(repo)
+    const cause = causeOf(first, tasks)
+    return { kind: first.isDecision ? 'decision' : 'before', text: first.text, ...(cause && { cause }) }
+  }
   /** The tasks, and what each project's queue is waiting for. */
   const state = (): QueueState => {
     const tasks = store.tasks()
     const waiting = [...new Set(tasks.filter((t) => t.status === 'waiting').map((t) => t.repo))]
     const progress = Object.fromEntries(tasks.flatMap((t) => { const p = t.status === 'draft' || t.status === 'waiting' ? undefined : progressOf(store, personOf, t); return p ? [[t.id, p]] : [] }))
-    return { tasks, progress, holdUps: Object.fromEntries(waiting.flatMap((repo) => { const own = tasks.filter((t) => t.repo === repo && t.status === 'waiting'); const why = own.every((t) => waitsFor(t, tasks)) ? waitsFor(own[0]!, tasks) : holdUp(repo); return why ? [[repo, why]] : [] })) }
+    return { tasks, progress, holdUps: Object.fromEntries(waiting.flatMap((repo) => { const why = whyWaits(repo, tasks); return why ? [[repo, why]] : [] })) }
   }
   const onChange = (): void => {
     const queue = state()

@@ -4,6 +4,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Progress } from '../../src/shared/steps.ts'
+import type { HoldUp } from '../../src/shared/holdUps.ts'
 import type { Task } from '../../src/shared/tasks.ts'
 import type { TaskRequest } from '../../src/shared/requests.ts'
 import type { Item, Person, PersonState } from '../../src/shared/types.ts'
@@ -19,18 +20,19 @@ const part = (o: Partial<TaskRequest> = {}): TaskRequest => ({ id: 'r', name: 'S
 const find = task('find', { repo: 'ever-admin', request: part({ showFirst: true }) })
 const build = task('build', { request: part({ after: ['find'] }) })
 const calls = vi.fn(async (_url: string, _init?: { method: string; body?: string }) => new Response(null, { status: 204 }))
-const show = (tasks: Task[], holdUps = {}, progress: Record<string, Progress> = {}, first: TasksPlace = { project: 'ever-news' }, o: { items?: Item[]; states?: PersonState[]; people?: Person[] } = {}) => {
+const show = (tasks: Task[], holdUps: object = {}, progress: Record<string, Progress> = {}, first: TasksPlace = { project: 'ever-news' }, o: { items?: Item[]; states?: PersonState[]; people?: Person[] } = {}) => {
   const all = o.people ?? people
   function Page() {
     const [place, setPlace] = useState(first)
-    return <DirectoryContext value={{ people: all, everyone: all, states: o.states ?? [], yourPhoto: null, openPerson: () => {} }}><TasksPage place={place} onPlace={setPlace} queue={{ tasks, holdUps, progress }} projects={['ever-admin', 'ever-news']} people={all} workflows={[]} items={o.items ?? []} onSaved={async () => {}} onShow={shown} /></DirectoryContext>
+    return <DirectoryContext value={{ people: all, everyone: all, states: o.states ?? [], yourPhoto: null, openPerson: () => {} }}><TasksPage place={place} onPlace={setPlace} queue={{ tasks, holdUps: holdUps as Record<string, HoldUp>, progress }} projects={['ever-admin', 'ever-news']} people={all} workflows={[]} items={o.items ?? []} onSaved={async () => {}} onShow={shown} onMeet={met} /></DirectoryContext>
   }
   return render(<Page />)
 }
 const shown = vi.fn()
+const met = vi.fn()
 const lane = (name: string) => within(screen.getByRole('region', { name }))
 const click = (name: string) => userEvent.click(screen.getByRole('button', { name }))
-beforeEach(() => { calls.mockClear(); shown.mockClear(); vi.stubGlobal('fetch', calls) })
+beforeEach(() => { calls.mockClear(); shown.mockClear(); met.mockClear(); vi.stubGlobal('fetch', calls) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 it('puts a draft into the queue with what it shows', async () => {
@@ -41,7 +43,7 @@ it('puts a draft into the queue with what it shows', async () => {
   expect(JSON.parse(init!.body!)).toEqual({ do: 'queue', seen: { repo: 'ever-news', title: 'Export', goal: 'G', notIncluded: '', doneWhen: '' } })
 })
 it('shows what needs the user first, and why the queue waits', () => {
-  show([task('b', { status: 'waiting' }), task('a', { status: 'needsYou', report: 'May I merge?' })], { 'ever-news': 'Sam has another task.' })
+  show([task('b', { status: 'waiting' }), task('a', { status: 'needsYou', report: 'May I merge?' })], { 'ever-news': { kind: 'task', text: 'Sam has another task.' } })
   expect(within(screen.getByRole('region', { name: 'The chosen task' })).getByText('May I merge?')).toBeTruthy()
   expect(screen.getByText('Waiting: Sam has another task.')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Do this next' })).toBeNull()
@@ -192,4 +194,45 @@ it('offers no answer to a worker who isn’t there', () => {
 it('keeps its place in the address', () => {
   for (const place of [{}, { project: 'a b&c' }, { project: 'x', task: 'm:0' }, { request: 'r:1' }]) expect(parsePlace(placeHash(place))).toEqual(place)
   expect(['', '#other', '#tasksx'].map(parsePlace)).toEqual([null, null, null])
+})
+
+const question = (id: string, text: string) => item({ id, kind: 'closing', via: 'closing', from: { type: 'person', personId: 'ever-news' }, to: { type: 'you' }, forYou: 'open', sessionId: 'aa', text })
+const open: PersonState[] = [{ personId: 'ever-news', status: 'idle', sessions: ['sam'], consoles: [{ name: 'sam', status: 'idle', attachId: null, sessionId: 'aa' }] }]
+const asking = { 'ever-news': { kind: 'asking', personId: 'ever-news', questions: ['q1', 'q2'], text: 'Sam is waiting for an answer from you.' } }
+
+it('shows the questions that hold a queue, and puts one aside', async () => {
+  show([task('a', { status: 'waiting' })], asking, {}, { project: 'ever-news' }, { items: [question('q1', 'Blue or green?'), question('q2', 'Shall I merge it?')], states: open })
+  const held = within(screen.getByRole('region', { name: 'What holds the queue' }))
+  expect(held.getByText(/2 questions for you/)).toBeTruthy()
+  // Only the console can approve a merge.
+  expect(held.getAllByRole('button', { name: 'Answer' })).toHaveLength(1)
+  await userEvent.click(held.getAllByRole('button', { name: 'Not needed' })[0]!)
+  expect(calls.mock.calls[0]).toMatchObject(['/api/items/q1/aside', { method: 'PUT' }])
+})
+it('answers exactly the question that was clicked', async () => {
+  show([task('a', { status: 'waiting' })], asking, {}, { project: 'ever-news' }, { items: [question('q1', 'Blue or green?'), question('q2', 'Big or small?')], states: open })
+  await userEvent.click(within(screen.getByRole('region', { name: 'What holds the queue' })).getAllByRole('button', { name: 'Answer' })[0]!)
+  await userEvent.type(screen.getByLabelText(/^Your answer to/), 'Blue')
+  await click('Send')
+  expect(JSON.parse(calls.mock.calls[0]![1]!.body!)).toMatchObject({ text: 'Blue', answers: 'q1' })
+})
+it('says in a closed lane that questions hold the queue, and opens it', async () => {
+  show([task('a', { status: 'waiting' })], asking, {}, {}, { items: [question('q1', 'Blue?'), question('q2', 'Big?')], states: open })
+  await click('2 questions from ever-news hold the queue')
+  expect(screen.getByText('Blue?')).toBeTruthy()
+})
+it('goes to what a chain of tasks comes down to', async () => {
+  show([find, { ...build, status: 'waiting' }], { 'ever-news': { kind: 'before', text: 'x', cause: { repo: 'ever-admin', task: 'find', text: '“find” is still a draft.' } } })
+  expect(screen.getByText(/“find” is still a draft/)).toBeTruthy()
+  await click('Go to it')
+  expect(lane('ever-admin').getByRole('button', { name: /^ever-admin/ }).getAttribute('aria-expanded')).toBe('true')
+})
+it('gives the command that opens a closed session', () => {
+  show([task('a', { status: 'waiting' })], { 'ever-news': { kind: 'closed', personId: 'ever-news', text: 'Sam isn’t running.' } }, {}, { project: 'ever-news' }, { states: [{ personId: 'ever-news', status: 'offline', sessions: [], asleep: { sessionId: 'ab12', name: 'sam', lastUsed: '2026-12-30T10:00:00.000Z' } }] })
+  expect(screen.getByText('claude --resume ab12')).toBeTruthy()
+})
+it('offers a candidate to a project without a worker', async () => {
+  show([task('a', { status: 'waiting' })], { 'ever-news': { kind: 'none', text: 'ever-news has no worker yet.' } })
+  await click('New candidate')
+  expect(met).toHaveBeenCalled()
 })

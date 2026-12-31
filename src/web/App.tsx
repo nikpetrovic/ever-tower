@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { gather } from '../shared/broadcast.ts'
-import { needsDecision } from '../shared/requests.ts'
+import { countForUser } from '../shared/holdUps.ts'
 import { directChat, isChat } from '../shared/chat.ts'
 import { attachReactions } from '../shared/reactions.ts'
 import { selectItems } from '../shared/select.ts'
@@ -232,12 +232,12 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     <DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app" style={{ '--menu-chosen': `${menuWidth}px` } as CSSProperties}>
         {!inWindows && <div className="menu">
-          <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} onMeet={() => setMeeting({})} running={running} current={isOnPage ? '' : conversation.id} isOnTasks={isOnTasks} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && ((task) => setTasksPlace(task ? { project: task.repo, task: task.id } : {}))} atWork={(state.queue?.tasks ?? []).filter((t) => t.status === 'working' || t.status === 'needsYou').map((task) => ({ task, progress: state.queue?.progress?.[task.id] }))} tasksForYou={state.queue?.tasks.filter((t) => t.status === 'draft' || t.status === 'needsYou' || needsDecision(t, state.queue!.tasks)).length ?? 0} mail={state.mail} onSignal={() => setShowsSignal(true)} places={state.places} isOnSettings={isOnSettings} onSettings={openSettings} />
+          <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} onMeet={() => setMeeting({})} running={running} current={isOnPage ? '' : conversation.id} isOnTasks={isOnTasks} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && ((task) => setTasksPlace(task ? { project: task.repo, task: task.id } : {}))} atWork={(state.queue?.tasks ?? []).filter((t) => t.status === 'working' || t.status === 'needsYou').map((task) => ({ task, progress: state.queue?.progress?.[task.id] }))} tasksForYou={state.queue ? countForUser(state.queue.tasks, state.queue.holdUps) : 0} mail={state.mail} onSignal={() => setShowsSignal(true)} places={state.places} isOnSettings={isOnSettings} onSettings={openSettings} />
           <ResizeEdge label="Width of the menu" side="right" width={menuWidth} min={MENU.min} max={widestMenu} standard={MENU.standard} onWidth={setMenuWidth} />
         </div>}
         {isOnTasks && <main>
           <Notices connected={connected} warnings={warnings} />
-          <TasksPage place={tasksPlace} onPlace={setTasksPlace} queue={state.queue!} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} items={items} onSaved={reload} onShow={showInList} />
+          <TasksPage place={tasksPlace} onPlace={setTasksPlace} queue={state.queue!} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} items={items} onSaved={reload} onShow={showInList} onMeet={() => setMeeting({})} />
         </main>}
         {isOnSettings && <main>
           <Notices connected={connected} warnings={warnings} />

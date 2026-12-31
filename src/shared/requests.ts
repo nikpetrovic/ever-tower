@@ -22,16 +22,18 @@ export const isNeeded = (task: Task, all: Task[]): boolean => all.some((t) => ne
 export const needsDecision = (task: Task, all: Task[]): boolean =>
   task.status === 'done' && task.request?.showFirst === true && task.request.decision === null && all.some((t) => t.status !== 'done' && needs(t, task.id))
 
-/** Why a task can't start yet, whoever is free. Null when nothing before it is open. */
-export function waitsFor(task: Task, all: Task[]): string | null {
+export interface Block { text: string; /** The task before, when it still exists. */ before: Task | null; isDecision: boolean }
+/** What keeps a task from starting, whoever is free. Null when nothing before it is open. */
+export function blockOf(task: Task, all: Task[]): Block | null {
   for (const id of task.request?.after ?? []) {
     const before = all.find((t) => t.id === id)
-    if (!before) return `“${task.title}” needs a task that no longer exists.`
-    if (before.status !== 'done') return `“${task.title}” waits for “${before.title}” in ${before.repo}.`
-    if (before.request?.showFirst && before.request.decision === null) return `“${task.title}” waits for your decision about “${before.title}”.`
+    if (!before) return { text: `“${task.title}” needs a task that no longer exists.`, before: null, isDecision: false }
+    if (before.status !== 'done') return { text: `“${task.title}” waits for “${before.title}” in ${before.repo}.`, before, isDecision: false }
+    if (before.request?.showFirst && before.request.decision === null) return { text: `“${task.title}” waits for your decision about “${before.title}”.`, before, isDecision: true }
   }
   return null
 }
+export const waitsFor = (task: Task, all: Task[]): string | null => blockOf(task, all)?.text ?? null
 
 /** Every task after those it needs. Null when some need each other in a circle. */
 export function inOrder(tasks: Task[]): Task[] | null {

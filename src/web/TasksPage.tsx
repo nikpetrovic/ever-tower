@@ -14,10 +14,10 @@ import type { TasksPlace } from './usePage.ts'
 
 const MINUTE = 60_000
 
-interface Props { place: TasksPlace; onPlace: (place: TasksPlace) => void; queue: QueueState; projects: string[]; people: Person[]; workflows: WorkflowState[]; items: Item[]; onSaved: () => Promise<void>; onShow: (itemId: string) => void }
+interface Props { place: TasksPlace; onPlace: (place: TasksPlace) => void; queue: QueueState; projects: string[]; people: Person[]; workflows: WorkflowState[]; items: Item[]; onSaved: () => Promise<void>; onShow: (itemId: string) => void; onMeet: () => void }
 
 /** A lane for each project: what its worker does now, next and later, and who waits for whom. */
-export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = {} }, projects, people, workflows, items, onSaved, onShow }: Props) {
+export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = {} }, projects, people, workflows, items, onSaved, onShow, onMeet }: Props) {
   const [editing, setEditing] = useState<{ id: string | null; first: Content } | null>(null)
   const page = useRef<HTMLDivElement>(null)
   // On a narrow screen, the menu is above it.
@@ -85,7 +85,7 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
             {all.map((p) => (
               <ProjectLane key={p} project={p} isOpen={!request && p === place.project} own={tasks.filter((t) => t.repo === p)} all={tasks} progress={progress} holdUp={holdUps[p]} people={people} workflows={workflows} items={items} now={now}
                 taskId={place.task} request={request?.tasks ?? null} onNew={projects.includes(p) ? () => setEditing({ id: null, first: emptyTask(p) }) : null}
-                onOpen={(task) => go({ project: p, ...(task && { task }) })} onClose={() => go({})} onShow={onShow}>{(t) => view(t, false)}</ProjectLane>
+                onOpen={(task) => go({ project: p, ...(task && { task }) })} onClose={() => go({})} onShow={onShow} onPlace={go} onMeet={onMeet}>{(t) => view(t, false)}</ProjectLane>
             ))}
           </div>
         </>
