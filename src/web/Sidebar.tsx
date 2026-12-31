@@ -6,6 +6,7 @@ import { hasSignal, SIGNAL_NAME } from '../shared/signal.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Conversation, Person, Place, RunningAgent } from '../shared/types.ts'
 import { needsSetup } from './Places.tsx'
+import { ChatButton } from './ChatButton.tsx'
 import { Logo } from './Logo.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { Lost, RoleOff } from './Obstacle.tsx'
@@ -17,7 +18,7 @@ import { describing, DirectoryContext, Face, Reincarnated, useActivity } from '.
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; /** Whether new ones can be started. */ canMeet: boolean; onMeet: () => void; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ onTasks?: (() => void) | undefined; /** Tasks that wait for the user. */ tasksForYou?: number; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ onTasks?: (() => void) | undefined; /** Tasks that wait for the user. */ tasksForYou?: number; suggests: boolean; onSuggests: (on: boolean) => void; onSignal: () => void; places?: Place[] | undefined; onPlaces: () => void
 }
 
 function WorkingIn({ person }: { person: Person }) {
@@ -76,7 +77,7 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onAgent, onRoles, onWorkflows, onGroups, onTasks, tasksForYou, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, canMeet, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, tasksForYou, suggests, onSuggests, onSignal, places, onPlaces }: Props) {
   const { states, signal } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
@@ -96,10 +97,13 @@ export function Sidebar({ conversations, unread, people, candidates, canMeet, on
       <Part title="People">
         {people.length === 0 && <p className="hint">Nobody yet</p>}
         {people.map((p) => (
-          <button key={p.id} type="button" className="entry" onClick={() => onPerson(p.id)}>
-            <Face person={p} size={34} />
-            <span>{p.name}<small>{jobOf(p)}</small><Reincarnated person={p} />{states.some((s) => s.personId === p.id && s.lost) && <Lost />}{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
-          </button>
+          <div key={p.id} className="closable">
+            <button type="button" className="entry" onClick={() => onPerson(p.id)}>
+              <Face person={p} size={34} />
+              <span>{p.name}<small>{jobOf(p)}</small><Reincarnated person={p} />{states.some((s) => s.personId === p.id && s.lost) && <Lost />}{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
+            </button>
+            <ChatButton person={p} onChat={onChat} isSmall />
+          </div>
         ))}
         {signal && ['on', 'down', 'changed'].includes(signal.status) && (
           <button type="button" className="entry" onClick={onSignal}>

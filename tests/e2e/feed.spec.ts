@@ -774,6 +774,27 @@ test('defines a role once and keeps it', async ({ page }) => {
   if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await page.screenshot({ path: join(process.env.SHOTS, 'roles-narrow.png') }) }
 })
 
+test('starts a chat with someone in one click, from the menu and the profile', async ({ page }) => {
+  await page.goto(`http://localhost:${port}`)
+  const menu = page.getByRole('region', { name: 'People' })
+  await menu.getByRole('button', { name: /^Sam W News/ }).click()
+  const profile = page.getByRole('complementary', { name: 'Profile of Sam W News' })
+  await expect(profile.getByRole('button', { name: 'Chat with Sam W News' })).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(profile.getByRole('button', { name: 'Chat with Sam W News' })).toHaveCSS('background-color', 'rgb(27, 47, 66)')
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'chat-buttons.png') })
+  await profile.getByRole('button', { name: 'Chat with Sam W News' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sam W News' })).toBeVisible()
+  await expect(profile).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Message' })).toBeFocused()
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'chat-open.png') })
+  await page.getByRole('button', { name: 'Close Sam W News' }).click()
+  await menu.getByRole('button', { name: 'Chat with Sam W News' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sam W News' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Close Sam W News' })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Edit conversation' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+})
+
 test('sets up a workflow for one project, and keeps it', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   await page.getByRole('button', { name: 'Workflows' }).click()
@@ -1347,7 +1368,7 @@ test('starts empty on a new computer, and connects an agent that is already runn
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'welcome.png') })
   await page.getByRole('button', { name: 'Connect News work' }).click()
   await page.getByRole('button', { name: 'Add to EverTower' }).click()
-  await expect(page.getByRole('region', { name: 'People' }).getByRole('button')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'People' }).getByRole('button', { name: /^Chat with/ })).toHaveCount(1)
   await expect(page.getByRole('heading', { name: 'Everything' })).toBeVisible()
 })
 

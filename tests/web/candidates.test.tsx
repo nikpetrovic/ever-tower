@@ -21,7 +21,7 @@ const base = towerState({})
 const withClara = (o: Partial<TowerState> = {}) => towerState({ people: [...testConfig.people, clara], conversations: [...base.conversations, chat], states: [{ personId: 'c', status: 'idle', sessions: ['Clara R News'], consoles: [{ name: 'Clara R News', status: 'idle', attachId: 'ab', sessionId: 's' }] }], ...o })
 const show = (state: TowerState) => render(<Tower state={state} connected reload={async () => {}} />)
 const bodies = (method: string) => fetched.mock.calls.filter(([, r]) => r?.method === method).map(([url, r]) => [url, r!.body ? JSON.parse(String(r!.body)) : null])
-const openChat = async () => userEvent.click(within(screen.getByRole('region', { name: 'Candidates' })).getByRole('button', { name: /Clara R News/ }))
+const openChat = async () => userEvent.click(within(screen.getByRole('region', { name: 'Candidates' })).getByRole('button', { name: /^Clara R News/ }))
 
 beforeEach(() => {
   localStorage.clear(); localStorage.setItem('suggestions', 'off')
@@ -129,7 +129,7 @@ describe('a successor', () => {
   const marina: Person = { id: 'm', repo: 'ever-news', role: 'researcher', added: true, name: 'Marina R News', photo: '/faces/emma.jpg', assignment: { topic: 'Stocks', text: 'Watch them.', at: '2026-12-26T10:00:00.000Z' } }
   it('is met from the profile, with the same role and gender', async () => {
     show(towerState({ people: [...testConfig.people, marina], states: [{ personId: 'm', status: 'offline', sessions: [], canMeetSuccessor: true, lost: { reason: 'Gone.', ways: [] } }] }))
-    await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: /Marina/ }))
+    await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: /^Marina/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Meet a successor' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Successor of Marina R News' }))
     expect(dialog.queryByLabelText('Project')).toBeNull()
@@ -148,7 +148,7 @@ describe('a successor', () => {
   })
   it('isn’t offered when the server says that it wouldn’t work', async () => {
     show(towerState({ people: [...testConfig.people, marina], states: [{ personId: 'm', status: 'offline', sessions: [], lost: { reason: 'Gone.', ways: [] } }] }))
-    await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: /Marina/ }))
+    await userEvent.click(within(screen.getByRole('region', { name: 'People' })).getByRole('button', { name: /^Marina/ }))
     expect(screen.queryByRole('button', { name: 'Meet a successor' })).toBeNull()
   })
 })
