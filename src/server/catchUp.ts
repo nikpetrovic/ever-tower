@@ -52,7 +52,7 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
   return {
     /**
      * Once, for conversations from before messages waited for anyone: finds who has no copy of a message.
-     * One to a single agent that answers them was meant only for them.
+     * Only messages that went to several agents, and to nobody by name: any other may have been meant for one of them.
      */
     findOlder(): void {
       if (!store.beginCatchingUp()) return
@@ -65,7 +65,7 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
           const members = people.filter((p) => chat.members.includes(p.id))
           for (const [id, copies] of messages) {
             const [first] = copies
-            if (first!.chat !== chat.id || (!first!.also && first!.answers !== null)) continue
+            if (first!.chat !== chat.id || !first!.also || first!.text.trimStart().startsWith('@')) continue
             for (const { id: to } of members.filter((p) => !copies.some((c) => c.to === p.id))) {
               store.addOutgoing({ id: `${id}:${to}`, at: first!.at, to, text: first!.text, urgent: false, answers: null, chat: chat.id, background: true, state: 'waiting', reason: null, msgId: null })
             }
