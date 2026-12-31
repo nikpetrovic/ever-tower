@@ -16,7 +16,7 @@ export function Consoles({ consoles, onSomeoneElse }: { consoles: Console[]; onS
         <li key={i}>
           <b>{name}</b> <StatusTag status={status} />
           {attachId
-            ? <p>To open it, run this in a terminal:<br /><code>claude attach {attachId}</code> <CopyButton text={`claude attach ${attachId}`} /></p>
+            ? <p>To open it, run this in a terminal:<br /><code>claude attach {attachId}</code> <CopyButton text={`claude attach ${attachId}`} /><br />It runs in the background, also when EverTower is stopped. This ends it, and keeps the history:<br /><code>claude stop {attachId}</code> <CopyButton text={`claude stop ${attachId}`} /></p>
             : <p>Open in its own terminal window.</p>}
           {onSomeoneElse && sessionId && <button type="button" className="quiet" onClick={() => onSomeoneElse(consoles[i]!)}>This is someone else…</button>}
         </li>

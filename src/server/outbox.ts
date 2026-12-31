@@ -13,6 +13,7 @@ import { TOOL_NAMES } from '../shared/tools.ts'
 import type { PiLink } from './piLink.ts'
 import type { OutgoingRow, Store } from './store.ts'
 import type { Woken } from './wake.ts'
+import { folderOfProject } from './projectFolders.ts'
 
 export interface Receiver { personId: string; /** Name of the session that gets the message. */ session: string; /** ID of the closed session to wake for it. */ wake?: string }
 /** `id` is made by the page, so that a repeated request can't send the message again. */
@@ -79,7 +80,7 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
     const people = store.people()
     const person = people.find((p) => p.id === personId)
     if (urgent || !person) return undefined
-    const text = introductionFor(person, people, person.covers ? person.covers.map((c) => `${c}: ${store.config().repos.find((r) => r.name === c)?.path ?? 'its folder is unknown'}`).join('\n') : folderOutside(person.id), reportsDir && join(reportsDir, person.repo), workflows?.textFor(person), connectionsText(store, person))
+    const text = introductionFor(person, people, person.covers ? person.covers.map((c) => `${c}: ${folderOfProject(store, c) ?? 'its folder is unknown'}`).join('\n') : folderOutside(person.id), reportsDir && join(reportsDir, person.repo), workflows?.textFor(person), connectionsText(store, person))
     const known = store.introduction(sleeper ?? sessionKey(personId, session))
     return known?.text === text && Date.parse(at) - Date.parse(known.at) < REPEAT_AFTER_MS ? undefined : text
   }

@@ -11,13 +11,14 @@ import type { AgentFile } from './agentFiles.ts'
 import { repoForPath } from './config.ts'
 import type { Member } from './config.ts'
 import type { ActiveRole, PiRole, PiSession } from './piLink.ts'
-import { checkRole, fileFor, freshCommand, inFolder, isSameName, piRoleFor, problemInCopilot, restartCommand } from './roleCheck.ts'
+import { ALL_PI_TOOLS, checkRole, fileFor, freshCommand, inFolder, isSameName, piCandidateRole, piRoleFor, problemInCopilot, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
 import { folderProblem } from './places.ts'
 import { foldersSeen, isLinked, roleTree, takenBy } from './roleFolders.ts'
 import type { RoleFolder, RoleFolders } from './roleFolders.ts'
 import type { Store } from './store.ts'
 import type { Helper } from './workflows.ts'
+import { folderOfProject } from './projectFolders.ts'
 
 interface Deps { store: Store; claudeDir: string; /** EverTower's own folder. */ towerDir?: string; /** Roles outside of Claude Code's own folders. */ folders?: RoleFolders; /** The same roles, where Copilot finds them. */ copilot?: { dir: string; folders?: RoleFolders } }
 /** What is needed to start someone new. */
@@ -132,7 +133,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     if (file.notInCopilot) return { state: 'setup', ...(file.copilotSetupProblem && { note: `The setup can’t do it yet: ${file.copilotSetupProblem}` }) }
     return { state: 'ready', note: `${file.tools?.includes('WebSearch') ? 'It can open web pages there, but has no search engine. ' : ''}It can’t write to other agents there.` }
   }
-  const pathOf = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.path ?? ''
+  const pathOf = (person: Member) => folderOfProject(store, person.repo) ?? ''
   const repoLiaison = (person: Member) => store.config().repos.find((r) => r.name === person.repo)?.liaisonAgent
   const agentOf = (person: Member) => person.agent ?? (person.role === 'liaison' ? repoLiaison(person) : undefined) ?? null
   /** Someone in Claude Code whose session is closed, as if it were open. */
@@ -168,7 +169,9 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
   const wanted = (person: Member | undefined, session: OpenSession): PiRole | null | undefined => {
     if (!person) return null
     const files = filesInUse(person, session)
-    return !files || checkRole(roleOf(person), factsOf(session), files) ? undefined : piRoleFor(roleOf(person), factsOf(session), files)
+    const role = !files || checkRole(roleOf(person), factsOf(session), files) ? undefined : piRoleFor(roleOf(person), factsOf(session), files)
+    // Whatever is wrong with the role: until they are employed, they only read.
+    return person.candidate ? piCandidateRole(roleOf(person), role ?? null) : role
   }
 
   /** They work in another tool now, but an old Copilot session is open again, maybe without their role. */
@@ -287,7 +290,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
       }
     },
     /** Whether someone new could get exactly what this lost person has. The settings file may name another agent for them, with other limits. */
-    canMeetSuccessor: (person: Member): boolean => !person.tool && isSameRole(roleOf(person), person.role) && pathOf(person) !== '' && store.roles().some((r) => r.name === person.role),
+    canMeetSuccessor: (person: Member): boolean => person.tool !== 'copilot' && isSameRole(roleOf(person), person.role) && pathOf(person) !== '' && store.roles().some((r) => r.name === person.role),
     /** Whether someone in this tool and folder could start a helper with this role. `inPi` is their open session there. */
     helperFor(role: string, tool: Tool, path: string, inPi?: PiSession, print?: string): Helper {
       const session: OpenSession = { startedWith: null, agent: { sessionId: '?', name: role, project: basename(path), path, status: 'offline', ...(tool !== 'claude' && { tool }) }, ...(inPi && { pi: inPi }) }
@@ -307,6 +310,12 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
       const session: OpenSession = { startedWith: null, agent: { sessionId: '?', name, project: basename(folder), path: folder, status: 'offline' } }
       const file = currentFile(name, session)
       return { name, description, obstacle: check(name, { ...session, startedWith: file?.name ?? null }), folder, ...(folder !== project && { addDir: project }), tools: file ? file.tools : null, agent: file?.name ?? null, readingTools: readingToolsOf(file) }
+    }),
+    /** Someone new in a pi session. Before there is one, only what is wrong with the role itself counts. */
+    forPi: (path: string, open?: OpenSession): NewRole[] => store.roles().map(({ name, description }) => {
+      const session: OpenSession = open ?? { startedWith: null, agent: { sessionId: '?', name, project: basename(path), path, status: 'offline', tool: 'pi' }, pi: { sessionId: '?', cwd: path, name: null, busy: false, takesRoles: true, tools: ALL_PI_TOOLS, role: null } }
+      const file = currentFile(name, session)
+      return { name, description, obstacle: check(name, session), tools: file?.tools ?? null, ...(file && { file: roleFile(file) }) }
     }),
     /** Files the user has put into the folder for own roles become roles by themselves, once. */
     adopt(): void {

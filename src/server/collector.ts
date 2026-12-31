@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import type { Console, Elsewhere, Obstacle, Person, PersonState, RunningAgent, SessionChoices, Status, TowerEvent } from '../shared/types.ts'
+import type { Console, Elsewhere, Obstacle, Person, PersonState, RunningAgent, SessionChoices, Status, TowerEvent, NewRole } from '../shared/types.ts'
 import { isCurrent, isInProject, piPersonFor, repoForPath } from './config.ts'
 import type { Config, Member, RepoConfig } from './config.ts'
 import { compareInbox } from './inbox.ts'
@@ -27,6 +27,7 @@ import type { AgentSession } from './status.ts'
 import type { Store } from './store.ts'
 import { readNewLines } from './tail.ts'
 import { parseLine } from './transcript.ts'
+import { folderOfProject } from './projectFolders.ts'
 
 const FILES_EVERY_MS = 1000
 const STATUS_EVERY_MS = 2000
@@ -255,7 +256,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
       : openSessionsOf(p).filter((s) => (s.agent.tool ?? 'claude') === tool).map((s) => ({ sessionId: s.agent.sessionId, path: s.agent.path }))[0] ?? null
   }
   /** The projects a coordinator reads. */
-  const foldersFor = (personId: string): string[] => store.covers(personId).flatMap((name) => store.config().repos.find((r) => r.name === name)?.path ?? [])
+  const foldersFor = (personId: string): string[] => store.covers(personId).flatMap((name) => folderOfProject(store, name) ?? [])
   const restartOf = (p: Person, tool: Tool): string | undefined => {
     const last = lastPlaceOf(p, tool)
     return (last && roles.restart(tool, last.sessionId, last.path, foldersFor(p.id))) ?? undefined
@@ -500,6 +501,13 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     rolesForNew: (path: string, folder?: string): NewStart[] => {
       roles.forget()
       return roles.forNew(path, folder)
+    },
+    /** The same for a pi session. Null when it isn't open. Without one, only the roles themselves are checked. */
+    rolesForPi(path: string, sessionId: string | null): NewRole[] | null {
+      const session = sessionId === null ? undefined : openSession(sessionId)
+      if (session === null || (session && !session.pi)) return null
+      roles.forget()
+      return roles.forPi(path, session)
     },
     rolesWithFiles: () => {
       roles.forget()

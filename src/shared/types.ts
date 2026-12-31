@@ -39,7 +39,10 @@ export interface Person {
 }
 
 /** A role as someone new in a project would get it. */
-export interface NewRole { name: string; description: string; obstacle: Obstacle | null; /** What they may use once employed: null for every tool. */ tools: string[] | null }
+export interface NewRole { name: string; description: string; obstacle: Obstacle | null; /** What they may use once employed: null for every tool. */ tools: string[] | null; /** Only in pi, where the user approves the instructions. */ file?: RoleFile }
+
+/** Where someone new can be met, and how to open pi there. */
+export interface MeetingPlace { project: string; path: string; command: string }
 
 export interface Assignment { /** A few words that tell people with the same role apart. */ topic: string; text: string }
 

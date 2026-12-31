@@ -470,6 +470,8 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .obstacle p { margin: 0; }
 .obstacle h3 { margin: 12px 0 4px; font-size: 15px; }
 .obstacle ol { margin: 0; padding-left: 20px; list-style: decimal; }
+.pi-session { margin-top: 14px; }
+.pi-session .dots { margin: 0 6px; }
 .command { display: flex; align-items: flex-start; gap: 8px; margin: 4px 0 8px; }
 .command code { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 6px; background: #1b2f4214; font-family: var(--console-font); font-size: 13px; overflow-wrap: anywhere; }
 .status.role-off { background: #f6d5d1; color: #8c1f15; }

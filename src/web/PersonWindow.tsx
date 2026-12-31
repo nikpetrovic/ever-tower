@@ -4,7 +4,9 @@ import { groupOf } from '../shared/roleGroups.ts'
 import type { RoleGroup } from '../shared/roleGroups.ts'
 import type { Option } from './Dropdown.tsx'
 import { Modal } from './Modal.tsx'
+import type { RoleFile } from '../shared/types.ts'
 import { RoleIcon } from './RoleIcon.tsx'
+import { toolsText } from './RoleChange.tsx'
 
 export const TINTS: Record<RoleGroup, string> = { 'Build and coordinate': 'tint-build', 'Research and write': 'tint-write', 'Review and check': 'tint-check', 'Your own roles': 'tint-own' }
 /** The colour a role has everywhere. */
@@ -41,6 +43,14 @@ export function Portrait({ photo, isOwn = false, name, role, project }: { photo:
 
 /** A role in a dropdown. */
 export const roleOption = (name: string, obstacle?: unknown): Option => ({ value: name, label: name, note: obstacle ? 'not possible yet' : undefined, icon: <span className={`option-icon ${tintOf(name)}`}><RoleIcon role={name} size={18} /></span> })
+
+/** What the user approves for someone in pi. */
+export const RoleText = ({ file, once = false }: { file: RoleFile; /** Only when they are employed. */ once?: boolean }) => (
+  <>
+    <p className="hint">{once ? 'Once employed, may use' : 'May use'}: {toolsText(file.tools)}<br />Instructions: <code>{file.path}</code></p>
+    <pre className="instructions" tabIndex={0} aria-label="Instructions">{file.instructions}</pre>
+  </>
+)
 
 /** What a role is about, next to its icon. */
 export const AboutRole = ({ role, children }: { role: string; children: ReactNode }) => (

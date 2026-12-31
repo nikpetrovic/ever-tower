@@ -15,6 +15,7 @@ import type { Collector } from './collector.ts'
 import { isCurrent } from './config.ts'
 import type { Config } from './config.ts'
 import { addCandidates } from './candidates.ts'
+import { projectsToMeetIn } from './projectFolders.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
 import type { SignalService } from './signal.ts'
@@ -436,7 +437,7 @@ const newFolder = z.object({ tool: z.enum([...TOOLS, 'roles', 'workflows']), dir
 /** The user chooses where a tool keeps its files. */
 function addPlaces(app: FastifyInstance, { file, restart }: NonNullable<Deps['settings']>, claudeDir: string): void {
   app.get('/api/folders', (request, reply) => {
-    const { tool, dir } = newFolder.parse(request.query)
+    const { tool, dir } = newFolder.extend({ tool: z.enum([...TOOLS, 'roles', 'workflows', 'project']) }).parse(request.query)
     try {
       return reply.header('cache-control', 'no-store').send(listFolders(tool, toFolder(dir)))
     } catch {
@@ -485,7 +486,7 @@ export function buildServer(deps: Deps): FastifyInstance {
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
-      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? store.config().repos.map((r) => r.name).filter((n) => projectsOf(store.config()).includes(n)) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(), ...(workflows && { workflows: workflows.list() }), ...(queue && { queue: queue.state(), groups: groupStates(store) }), ...(imports && { imports: imports.state() }),
+      people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? projectsToMeetIn(store) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), warnings: collector.warnings(), ...(workflows && { workflows: workflows.list() }), ...(queue && { queue: queue.state(), groups: groupStates(store) }), ...(imports && { imports: imports.state() }),
       yourPhoto: findYourPhoto(photosDir),
     }
     return reply.header('cache-control', 'no-store').send(state)

@@ -8,7 +8,7 @@ import { addPerson, continueAs } from './api.ts'
 import { AssignmentFields } from './Assignment.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { Dropdown } from './Dropdown.tsx'
-import { AboutRole, PersonWindow, Portrait, roleOption } from './PersonWindow.tsx'
+import { AboutRole, RoleText, PersonWindow, Portrait, roleOption } from './PersonWindow.tsx'
 import { ObstacleBox } from './Obstacle.tsx'
 import { keepOwn, NameField } from './NameField.tsx'
 import type { TypedName } from './NameField.tsx'
@@ -176,12 +176,7 @@ export function AgentDialog({ agent: first, people, usedPhotos, seed = '', onClo
           ))}
         </fieldset>
       )}
-      {file && current && (
-        <>
-          <p className="hint">May use: {toolsText(file.tools)}<br />Instructions: <code>{file.path}</code></p>
-          <pre className="instructions" tabIndex={0} aria-label="Instructions">{file.instructions}</pre>
-        </>
-      )}
+      {file && current && <RoleText file={file} />}
       {isChanged && <p className="error" role="status">The role file has changed while this window was open. <button type="button" className="quiet" onClick={() => setSeen({ ...seen, [key]: current })}>Show the new version</button></p>}
       {obstacle && <ObstacleBox obstacle={obstacle} />}
       {!returning && !obstacle && !lost && <AssignmentFields value={{ topic, text }} isOptional onChange={setAssignment} />}

@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { isManIn, isUploaded, portraitsFor, suggestName } from '../shared/portraits.ts'
+import type { Tool } from '../shared/tools.ts'
 import type { GroupState } from '../shared/groups.ts'
 import { COORDINATOR, isSameRole, SHARED_LIAISON } from '../shared/roles.ts'
-import type { NewRole, Obstacle, Person } from '../shared/types.ts'
-import { loadNewRoles, meetCandidate, Refusal } from './api.ts'
+import type { MeetingPlace, NewRole, Obstacle, Person, Place, RoleFile, RunningAgent } from '../shared/types.ts'
+import { loadMeetingPlace, loadNewRoles, meetCandidate, Refusal } from './api.ts'
+import type { Where } from './api.ts'
+import { PiSessionChoice, toolObstacle, toolOptions, usualTool } from './CandidateTool.tsx'
+import { FolderChoice } from './FolderChoice.tsx'
 import { Dropdown } from './Dropdown.tsx'
-import { AboutRole, PersonWindow, Portrait, roleOption } from './PersonWindow.tsx'
+import { AboutRole, PersonWindow, RoleText, Portrait, roleOption } from './PersonWindow.tsx'
 import { ObstacleBox } from './Obstacle.tsx'
 import { keepOwn, NameField } from './NameField.tsx'
 import type { TypedName } from './NameField.tsx'
@@ -14,33 +18,70 @@ import { PhotoChoice } from './PhotoChoice.tsx'
 
 /** Most often someone is needed who finds something out. */
 const FIRST_CHOICE = 'researcher'
+const OTHER_FOLDER = '/'
+const refusalOf = (e: unknown): Obstacle => (e instanceof Refusal && e.obstacle ? e.obstacle : { reason: e instanceof Error ? e.message : String(e), ways: [] })
 
-interface Props { projects: string[]; /** Also former ones. */ people: Person[]; usedPhotos: string[]; seed?: string; /** Someone who can't come back. Role and project are theirs. */ succeeds?: Person | undefined; /** Connected projects that need a shared liaison. The role is given then. */ group?: GroupState | undefined; onClose: () => void; onMet: (person: Person) => Promise<void> }
+interface Props { projects: string[]; /** What is there on this computer. */ places?: Place[] | undefined; /** Open sessions of nobody. */ running?: RunningAgent[]; /** Also former ones. */ people: Person[]; usedPhotos: string[]; seed?: string; /** Someone who can't come back. Role and project are theirs. */ succeeds?: Person | undefined; /** Connected projects that need a shared liaison. The role is given then. */ group?: GroupState | undefined; onClose: () => void; onMet: (person: Person) => Promise<void> }
 
 /** Starts someone the user wants to get to know. */
-export function CandidateDialog({ projects, people, usedPhotos, seed = '', succeeds, group, onClose, onMet }: Props) {
+export function CandidateDialog({ projects: listed, places, running = [], people, usedPhotos, seed = '', succeeds, group, onClose, onMet }: Props) {
   // The same start keeps its ID, so that trying again can't start two agents.
   const [id] = useState(() => crypto.randomUUID())
-  const [project, setProject] = useState((succeeds?.covers ? projects[0] : succeeds?.repo) ?? group?.projects[0] ?? projects[0] ?? '')
+  const [project, setProject] = useState((succeeds?.covers ? listed[0] : succeeds?.repo) ?? group?.projects[0] ?? listed[0] ?? '')
+  /** Folders EverTower doesn't know as projects yet. */
+  const [added, setAdded] = useState<{ project: string; path: string }[]>([])
+  const [isChoosing, setChoosing] = useState(false)
+  const [chosenTool, setTool] = useState<Tool | null>(succeeds ? succeeds.tool ?? 'claude' : null)
+  const [chosenSession, setSession] = useState<string | null>(null)
+  const [place, setPlace] = useState<{ key: string; place: MeetingPlace } | null>(null)
+  const [seen, setSeen] = useState<Record<string, RoleFile>>({})
   const [covers, setCovers] = useState<string[]>([])
   const [saidIsMan, setSaidIsMan] = useState<boolean | null>(null)
-  const [known, setKnown] = useState<{ project: string; roles: NewRole[] } | null>(null)
+  const [known, setKnown] = useState<{ key: string; roles: NewRole[] } | null>(null)
   const [chosenRole, setRole] = useState<string | null>(null)
   const [chosenPhoto, setPhoto] = useState<string | null>(null)
   const [typedName, setTypedName] = useState<TypedName | null>(null)
   const [error, setError] = useState<Obstacle | null>(null)
   const [isStarting, setStarting] = useState(false)
 
+  const projects = [...listed, ...added.map((a) => a.project).filter((p) => !listed.includes(p))]
+  const folder = listed.includes(project) ? undefined : added.find((a) => a.project === project)?.path
+  // A shared liaison writes to other agents, which only Claude Code can.
+  const tool: Tool = group ? 'claude' : chosenTool ?? usualTool(places)
+  const noTool = toolObstacle(tool, places)
+  const inPi = tool === 'pi' && !noTool
+  // Which roles are possible is known before the session is there, except for what pi itself lacks.
+  const placeKey = JSON.stringify([project, folder, isSameRole(succeeds?.role ?? chosenRole ?? '', COORDINATOR)])
+  const meetingPlace = place?.key === placeKey ? place.place : null
+  const sessions = inPi && meetingPlace ? running.filter((r) => r.tool === 'pi' && r.path === meetingPlace.path) : []
+  const session = sessions.find((s) => s.sessionId === chosenSession) ?? (sessions.length === 1 ? sessions[0] : undefined)
+  const sessionId = session?.sessionId
+  const rolesKey = JSON.stringify([project, folder, inPi, sessionId])
+
+  const [changes, setChanges] = useState(0)
   useEffect(() => {
+    if (!project) return
     let isGone = false
-    loadNewRoles(project)
-      .then((roles) => { if (!isGone) setKnown({ project, roles }) })
-      .catch((e: Error) => { if (!isGone) setError({ reason: e.message, ways: [] }) })
+    const where: Where = { project, folder }
+    loadNewRoles(where, inPi ? { session: sessionId } : undefined)
+      .then((roles) => { if (!isGone) setKnown({ key: rolesKey, roles }) })
+      .catch((e: unknown) => { if (!isGone) setError(refusalOf(e)) })
     return () => { isGone = true }
-  }, [project])
+  }, [project, folder, inPi, sessionId, rolesKey, changes])
+  useEffect(() => {
+    if (!inPi || !project) return
+    let isGone = false
+    const [, , coordinates] = JSON.parse(placeKey) as [string, string | undefined, boolean]
+    loadMeetingPlace(coordinates ? { coordinator: 'yes' } : { project, folder })
+      .then((found) => { if (!isGone) setPlace({ key: placeKey, place: found }) })
+      .catch((e: unknown) => { if (!isGone) setError(refusalOf(e)) })
+    return () => { isGone = true }
+  }, [inPi, project, folder, placeKey])
 
   // A shared liaison is added in its group.
-  const roles = (known?.project === project ? known.roles : []).filter((r) => succeeds || group || !isSameRole(r.name, SHARED_LIAISON))
+  // The ones from before the session appeared stay until the new ones are there.
+  const isCurrent = known?.key === rolesKey
+  const roles = (isCurrent || (inPi && known?.key === JSON.stringify([project, folder, inPi, undefined])) ? known!.roles : []).filter((r) => succeeds || group || !isSameRole(r.name, SHARED_LIAISON))
   const role = group ? roles.find((r) => isSameRole(r.name, SHARED_LIAISON)) : succeeds ? roles.find((r) => isSameRole(r.name, succeeds.role)) : roles.find((r) => r.name === chosenRole) ?? roles.find((r) => r.name === FIRST_CHOICE && !r.obstacle) ?? roles.find((r) => !r.obstacle)
   const isMan = succeeds ? isManIn(succeeds.photo) ?? saidIsMan : null
   const free = portraitsFor(role?.name ?? '', people, usedPhotos, isMan, seed)
@@ -48,7 +89,12 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
   const portrait = free.find((p) => p.photo === photo)
   const name = typedName?.text ?? (portrait && role ? suggestName(portrait, role.name, group?.name ?? project) : '')
   const isCoordinator = isSameRole(role?.name ?? '', COORDINATOR)
-  const isReady = (!isCoordinator || succeeds !== undefined || covers.length > 0) && role !== undefined && !role.obstacle && name.trim() !== '' && photo !== null && (!succeeds || isMan !== null) && !isStarting
+  // Employing uses the version that was shown, so a changed one never takes its place by itself.
+  const current = role?.file
+  if (inPi && current && !seen[role.name]) setSeen({ ...seen, [role.name]: current })
+  const file = role && current ? seen[role.name] ?? current : undefined
+  const isChanged = file?.print !== current?.print
+  const isReady = !noTool && isCurrent && !isChanged && !isChoosing && (!inPi || session !== undefined) && (!isCoordinator || succeeds !== undefined || covers.length > 0) && role !== undefined && !role.obstacle && name.trim() !== '' && photo !== null && (!succeeds || isMan !== null) && !isStarting
 
   const start = async (e: FormEvent) => {
     e.preventDefault()
@@ -56,17 +102,39 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
     setStarting(true)
     setError(null)
     try {
-      const person = await meetCandidate({ id, project, role: role.name, name: name.trim(), photo, ...(isCoordinator && !succeeds && { covers }), ...(group && { group: group.id }), ...(succeeds && { succeeds: succeeds.id, ...(saidIsMan !== null && { isMan: saidIsMan }) }) })
+      const person = await meetCandidate({ id, project, ...(folder && { folder }), ...(inPi && { tool: 'pi' as const, sessionId: sessionId!, ...(file && { print: file.print }) }), role: role.name, name: name.trim(), photo, ...(isCoordinator && !succeeds && { covers }), ...(group && { group: group.id }), ...(succeeds && { succeeds: succeeds.id, ...(saidIsMan !== null && { isMan: saidIsMan }) }) })
       onClose()
       await onMet(person)
     } catch (e) {
-      setError(e instanceof Refusal && e.obstacle ? e.obstacle : { reason: e instanceof Error ? e.message : String(e), ways: [] })
+      setError(refusalOf(e))
       setStarting(false)
+      // The file of the role may have changed.
+      setChanges(changes + 1)
     }
   }
+  const chooseProject = (next: string) => { setError(null); if (next === OTHER_FOLDER) setChoosing(true); else { setChoosing(false); setProject(next) } }
+  const useFolder = async (dir: string) => {
+    setError(null)
+    try {
+      const found = await loadMeetingPlace({ folder: dir })
+      setAdded([...added.filter((a) => a.project !== found.project), { project: found.project, path: found.path }])
+      setProject(found.project)
+      setChoosing(false)
+    } catch (e) {
+      setError(refusalOf(e))
+    }
+  }
+  const toolField = !group && (
+    <>
+      <label htmlFor="candidate-tool">Works in</label>
+      <Dropdown id="candidate-tool" value={tool} options={toolOptions(places)} onChange={(next) => { setTool(next as Tool); setError(null) }} />
+      {noTool && <ObstacleBox obstacle={noTool} />}
+      {tool === 'claude' && !noTool && <p className="hint">EverTower starts it in the background. It stays there when you stop EverTower, and its profile says how to end it.</p>}
+    </>
+  )
   const title = succeeds ? `Successor of ${succeeds.name}` : group ? `Shared liaison for ${group.name}` : 'New candidate'
   const roleName = role?.name ?? ''
-  const card = !role?.obstacle && (
+  const card = role && !role.obstacle && !noTool && (
     <>
       <Portrait photo={photo} isOwn={photo !== null && isUploaded(photo)} name={name} project={group?.name ?? project} role={roleName} />
       <NameField id="candidate-name" value={name} onChange={setTypedName} isMan={portrait?.isMan ?? isMan} role={roleName} {...{ photo, people, seed }} project={group?.name ?? project} />
@@ -95,17 +163,23 @@ export function CandidateDialog({ projects, people, usedPhotos, seed = '', succe
         {isCoordinator ? (
           <fieldset className="covers">
             <legend>Projects to talk about</legend>
-            {projects.map((p) => <label key={p}><input type="checkbox" checked={covers.includes(p)} onChange={() => setCovers(covers.includes(p) ? covers.filter((c) => c !== p) : [...covers, p])} /> {p}</label>)}
+            {listed.length === 0 && <p className="hint">EverTower knows no project yet. Meet or add an agent in a project first.</p>}
+            {listed.map((p) => <label key={p}><input type="checkbox" checked={covers.includes(p)} onChange={() => setCovers(covers.includes(p) ? covers.filter((c) => c !== p) : [...covers, p])} /> {p}</label>)}
           </fieldset>
         ) : <>
           <label htmlFor="candidate-project">Project</label>
-          <Dropdown id="candidate-project" value={project} options={projects.map((p) => ({ value: p, label: p }))} onChange={(next) => { setProject(next); setError(null) }} />
+          <Dropdown id="candidate-project" value={isChoosing ? OTHER_FOLDER : project} options={[...projects.map((p) => ({ value: p, label: p, note: added.find((a) => a.project === p)?.path })), { value: OTHER_FOLDER, label: 'Another folder…' }]} onChange={chooseProject} />
+          {isChoosing && <FolderChoice tool="project" from="~" busy={false} onChoose={(dir) => void useFolder(dir)} onCancel={() => setChoosing(false)} />}
         </>}
         <label htmlFor="candidate-role">Role</label>
         <Dropdown id="candidate-role" value={roleName} options={roles.map((r) => roleOption(r.name, r.obstacle))} onChange={(next) => { setRole(next); setTypedName(keepOwn) }} />
       </>}
       {role && <AboutRole role={role.name}>{role.description}</AboutRole>}
-      {role?.obstacle && <ObstacleBox obstacle={role.obstacle} />}
+      {!noTool && role?.obstacle && <ObstacleBox obstacle={role.obstacle} />}
+      {toolField}
+      {inPi && meetingPlace && !isChoosing && <PiSessionChoice place={meetingPlace} sessions={sessions} chosen={sessionId} onChoose={setSession} />}
+      {inPi && file && !role?.obstacle && <RoleText file={file} once />}
+      {inPi && isChanged && current && <p className="error" role="status">The role file has changed while this window was open. <button type="button" className="quiet" onClick={() => setSeen({ ...seen, [role.name]: current })}>Show the new version</button></p>}
       {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
     </PersonWindow>
   )
