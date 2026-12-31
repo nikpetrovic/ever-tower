@@ -297,7 +297,8 @@ describe('people in Copilot', () => {
     it('are refused where Copilot can’t keep the limits or can’t do the work', async () => {
       link()
       const says = async (text: string) => { writeFileSync(join(own(), 'critic.md'), text); await see(active('critic')); return obstacle('critic')?.reason }
-      expect(await says(file('critic', 'Read, SendMessage'))).toContain('doesn’t have what the role needs: SendMessage')
+      expect(await says(file('critic', 'Read, SendMessage'))).toContain('The tools in the file')
+      expect(await says(file('critic', 'Read, NotebookEdit'))).toContain('doesn’t have what the role needs: NotebookEdit')
       expect(await says(file('critic', 'Read, Bash(git log)'))).toContain('Bash(git log)')
       expect(await says(file('critic', 'Read, Edit'))).toContain('both “Edit” and “Write”')
       expect(await says('---\nname: critic\ndisallowedTools: Bash\n---\nDo it.\n')).toContain('disallowedTools')
@@ -310,7 +311,7 @@ describe('people in Copilot', () => {
       const state = async (name: string) => { const { roles } = (await app.inject({ url: '/api/state', headers: { host: 'localhost:4317' } })).json<TowerState>(); return roles.find((r) => r.name === name)?.copilot }
       expect(await state('critic')).toEqual({ state: 'setup' })
       link()
-      expect(await state('critic')).toEqual({ state: 'ready' })
+      expect(await state('critic')).toEqual({ state: 'ready', note: 'It can’t write to other agents there.' })
       expect(await state('writer')).toEqual({ state: 'ready', note: expect.stringContaining('no search engine') })
       expect(await state('liaison')).toEqual({ state: 'no', note: expect.stringContaining('SendMessage') })
     })

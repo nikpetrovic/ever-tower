@@ -1,4 +1,4 @@
-import { needsProjects } from '../shared/roles.ts'
+import { isSameRole } from '../shared/roles.ts'
 import { isFromPhone } from '../shared/signal.ts'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -101,8 +101,8 @@ function createDirectory(config: Config, facts: Facts) {
     originOf: (party: Party): Party => (party.type === 'person' ? { type: 'person', personId: asOf(party.personId, LONG_AGO) } : party),
     isFormer: (party: Party) => party.type === 'person' && byId.get(party.personId)?.former !== undefined,
     isLiaison: (id: string) => config.people.some((p) => p.id === id && p.role === 'liaison'),
-    /** Their only way to answer another agent is their reply in their own session. */
-    canOnlyReply: (id: string) => config.people.some((p) => p.id === id && needsProjects(p.role)),
+    /** They exchange messages with other agents, and what they say at the end of that isn't meant for the user. A worker's is. */
+    talksAside: (id: string) => config.people.some((p) => p.id === id && !isSameRole(p.role, 'worker')),
     isWorkerIn: (id: string | null, repo: string) => config.people.some((p) => p.id === id && isInProject(p) && p.repo === repo && p.role === 'worker'),
     isPerson: (id: string) => config.people.some((p) => p.id === id),
     repoOf: (p: Party) => (p.type === 'person' ? config.people.find((x) => x.id === p.personId)?.repo : undefined),
@@ -248,7 +248,7 @@ function speaksToYou({ closings, typed, receipts }: Facts, replies: Map<ReceiptR
   const fromAgents = timesOf(receipts.filter((r) => !replies.has(r) && r.fromName !== HELPER_NAME))
   return (sessionId, at) => {
     const personId = d.personForSession(sessionId)
-    if (personId === null || !(d.isLiaison(personId) || d.canOnlyReply(personId))) return true
+    if (personId === null || !(d.isLiaison(personId) || d.talksAside(personId))) return true
     const before = ended.get(sessionId)?.findLast((t) => t < time(at)) ?? -Infinity
     const isInTurn = (times: number[] = []) => times.some((t) => t > before && t <= time(at))
     return isInTurn(written.get(sessionId)) || (!d.isLiaison(personId) && !isInTurn(fromAgents.get(sessionId)))

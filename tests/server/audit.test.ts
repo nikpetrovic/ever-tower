@@ -18,7 +18,7 @@ describe('the instructions of the auditors', () => {
     for (const [dir, name] of [[AGENTS, id], [ROLES, `tower-${id}`]] as const) {
       const text = readFileSync(join(dir, `${name}.md`), 'utf8')
       expect(text).toMatch(new RegExp(`^---\nname: ${name}\n`))
-      expect(/^tools: (.*)$/m.exec(text)![1]).toBe('Read, Grep, Glob, Bash')
+      expect(/^tools: (.*)$/m.exec(text)![1]).toBe('Read, Grep, Glob, Bash, SendMessage, ListAgents')
     }
     // The short version is only for a session in ever-tower.
     expect(readFileSync(join(AGENTS, `${id}.md`), 'utf8')).toContain(`Read \`roles/tower-${id}.md\``)

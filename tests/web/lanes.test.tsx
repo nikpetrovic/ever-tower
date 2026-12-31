@@ -4,7 +4,7 @@ import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { TowerState } from '../../src/shared/types.ts'
 import { Tower } from '../../src/web/App.tsx'
-import { hasLane, laneSpan, moveLane, parseChoice, planLanes, toggleLane, toggleOthers, toOthers } from '../../src/web/lanes.ts'
+import { hasLane, laneSpan, moveLane, parseChoice, planLanes, toggleLane, toggleOthers, toOthers, withNewcomers } from '../../src/web/lanes.ts'
 import { testConfig } from '../config.ts'
 import { item, noteToYou, person, reply, towerState, update } from '../items.ts'
 
@@ -307,5 +307,38 @@ describe('the lanes on the page', () => {
     show({ items: [between, item({ from: person('news-liaison'), to: 'news-worker' })] })
     await click('Remove Sam W News from the lanes')
     expect(screen.getAllByRole('article').map((a) => a.querySelector('.who')!.textContent!.trim())).toEqual(['Alex W Admin to Sam W News', 'Nora L News to Sam W News'])
+  })
+})
+
+describe('someone who is employed after the lanes were chosen', () => {
+  const choice = { lanes: ['news-worker'], others: true }
+  const henry = { ...everyone[0]!, id: 'henry', name: 'Henry C Admin', role: 'coordinator', agent: 'tower-coordinator' }
+  const later = [...everyone, henry]
+  it('gets a lane, and only once', () => {
+    const known = everyone.map((p) => p.id)
+    expect(withNewcomers(later, { ...choice, known })).toMatchObject({ lanes: ['news-worker', 'henry'], others: true })
+    expect(withNewcomers(later, { ...choice, known: [...known, 'henry'] })).toEqual({ ...choice, known: [...known, 'henry'] })
+  })
+  it('gets one also when the choice is from before this was remembered', () => {
+    expect(withNewcomers(later, choice)).toMatchObject({ lanes: ['news-worker', 'henry'] })
+    expect(withNewcomers(everyone, choice)).toEqual(choice)
+  })
+  it('needs no “Others” when nobody is left for it, and changes nothing when no chosen lane is left', () => {
+    const all = { lanes: everyone.map((p) => p.id), others: true }
+    expect(withNewcomers(later, all)).toMatchObject({ others: false })
+    expect(withNewcomers(later, { lanes: ['gone'], others: true })).toEqual({ lanes: ['gone'], others: true })
+    expect(withNewcomers(later, null)).toBeNull()
+  })
+  it('stays away on the page once the user has removed the lane', async () => {
+    localStorage.setItem('lanes:everything', JSON.stringify(choice))
+    const state = towerState({ people: later })
+    render(<Tower state={state} connected reload={async () => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Lanes' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Henry C Admin from the lanes' }))
+    expect(screen.queryByRole('button', { name: 'Remove Henry C Admin from the lanes' })).toBeNull()
+    cleanup()
+    render(<Tower state={state} connected reload={async () => {}} />)
+    expect(JSON.parse(localStorage.getItem('lanes:everything')!)).toMatchObject({ lanes: ['news-worker'], known: expect.arrayContaining(['henry']) })
+    expect(screen.queryByRole('button', { name: 'Remove Henry C Admin from the lanes' })).toBeNull()
   })
 })

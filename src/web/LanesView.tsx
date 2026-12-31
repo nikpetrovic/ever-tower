@@ -3,7 +3,7 @@ import { formatTime } from '../shared/profile.ts'
 import type { Item, Person } from '../shared/types.ts'
 import { LaneDialog } from './LaneDialog.tsx'
 import { LaneHead, OthersHead } from './LaneHeads.tsx'
-import { hasLane, heirsOf, laneSpan, parseChoice, moveLane, planLanes, quietOnes, toggleLane, toggleOthers, toOthers } from './lanes.ts'
+import { hasLane, heirsOf, laneSpan, parseChoice, moveLane, planLanes, quietOnes, toggleLane, toggleOthers, toOthers, withNewcomers } from './lanes.ts'
 import type { LaneChoice, LaneOrder } from './lanes.ts'
 import { LatestInLane } from './LatestInLane.tsx'
 import { Time, useItemClass, Who } from './Message.tsx'
@@ -62,7 +62,7 @@ export function LanesView({ conversationId, conversationName, items, people, mis
   }
   const closeDialog = useCallback(() => setChoosing(false), [])
 
-  const choice = useMemo(() => parseChoice(stored), [stored])
+  const choice = useMemo(() => withNewcomers(people, parseChoice(stored)), [people, stored])
   const plan = useMemo(() => planLanes(people, choice), [people, choice])
   const { shown, rest, others } = plan
   const order = useMemo(() => ({ ids: shown.map((p) => p.id), others, heirs }), [shown, others, heirs])
@@ -83,7 +83,7 @@ export function LanesView({ conversationId, conversationName, items, people, mis
     return next
   }
 
-  const save = (next: LaneChoice | null) => setStored(next ? JSON.stringify(next) : '')
+  const save = (next: LaneChoice | null) => setStored(next ? JSON.stringify({ ...next, known: people.map((p) => p.id) }) : '')
   // An older choice, or someone who has left EverTower, can leave it without anyone.
   const isDeserted = others && rest.length === 0 && people.length > 1
   useLayoutEffect(() => {
