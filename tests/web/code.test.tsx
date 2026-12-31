@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { colour, diffLines, languageOf } from '../../src/web/code.ts'
+import { diffLines, languageOf } from '../../src/web/code.ts'
+import { colour } from '../../src/web/highlighter.ts'
 import { MessageText } from '../../src/web/MessageText.tsx'
 
 afterEach(cleanup)
@@ -89,11 +90,21 @@ describe('code in a message', () => {
     expect(screen.getByLabelText('2 lines added, 1 removed')).toBeTruthy()
   })
 
+  it('shows the code before its colours are loaded', async () => {
+    vi.resetModules()
+    const { MessageText: Fresh } = await import('../../src/web/MessageText.tsx')
+    const { container } = render(<Fresh text={'```js\nconst a = 1\n```'} />)
+    expect(container.querySelector('.line.code code')!.textContent).toBe('const a = 1\n')
+    expect(container.querySelector('.code-keyword')).toBeNull()
+    await waitFor(() => expect(container.querySelector('.code-keyword')).toBeTruthy())
+    expect(container.querySelector('.line.code code')!.textContent).toBe('const a = 1\n')
+  })
+
   it('names the language and copies the code', async () => {
     const user = userEvent.setup()
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
     render(<MessageText text={'```js\nconst a = 1\n```'} />)
-    expect(screen.getByText('JavaScript')).toBeTruthy()
+    expect(await screen.findByText('JavaScript')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Copy' }))
     expect(write).toHaveBeenCalledWith('const a = 1')
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
@@ -117,10 +128,10 @@ describe('code in a message', () => {
     expect(write).toHaveBeenCalledWith(`export TOKEN="${secret}"`)
   })
 
-  it('adds nothing around a text that the user approves', () => {
+  it('adds nothing around a text that the user approves', async () => {
     const { container } = render(<MessageText isExact text={'```js\nconst a = 1\n```'} />)
     expect(screen.queryByRole('button')).toBeNull()
-    expect(container.querySelector('.code-keyword')!.textContent).toBe('const')
+    await waitFor(() => expect(container.querySelector('.code-keyword')!.textContent).toBe('const'))
     expect(container.querySelector('.line.code')!.textContent).toContain('js\n')
   })
 })
