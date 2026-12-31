@@ -73,8 +73,15 @@ In pi, EverTower's add-on has offered a tool of its own since the helpers.
 - The lock in pi begins with the colleague's message and ends with the user's next one.
 - Claude Code asks the user before the first use. EverTower doesn't change permissions, so the setup and README say to choose "don't ask again".
 
+## Added after the security review
+
+- A pi session with an older add-on, which doesn't know the lock, gets no colleague's message. It waits.
+- `disallowedTools` in a role counts too.
+- The helper that delivers into Claude Code can change a text. If the note about the sender is gone, or the message went to someone else, EverTower pauses all messages between agents and warns the user.
+
 ## Known limits
 
+- Copilot has no lock like pi: it asks the user itself, unless the user has started it with permission for everything.
 - A helper that an agent starts inside its own Claude Code session shares that session's MCP server. It would write in the name of the agent who started it.
 - The lists of what someone "can't write yet" are only as new as EverTower's last look at the open sessions.
 

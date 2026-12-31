@@ -110,6 +110,15 @@ describe('own roles', () => {
     expect(await role('film critic')).toBeUndefined()
     expect(existsSync(join(own(), 'film-critic.md'))).toBe(true)
   })
+  it('say whether someone may write to others, also with forbidden tools', () => {
+    link()
+    const mail = (tools: string) => { writeFileSync(join(own(), 'critic.md'), `---\nname: critic\n${tools}---\nDo it.\n`); return inUse().mailOf({ id: 'c', name: 'C', role: 'critic', repo: 'ever-news', photo: '' }, root) }
+    expect(mail('')).toBeNull()
+    expect(mail('tools: Read, SendMessage, ListAgents, send_message, mcp__ever-tower__send_message\n')).toBeNull()
+    expect(mail('tools: Read, SendMessage, ListAgents\n')).toBe('old')
+    expect(mail('tools: Read\n')).toBe('none')
+    for (const tool of ['SendMessage', 'send_message', 'mcp__ever-tower__send_message', 'mcp__ever-tower']) expect(mail(`disallowedTools: Bash, ${tool}\n`), tool).toBe('none')
+  })
   it('count for nobody while two files have the same name', () => {
     link()
     for (const dir of [own(), agents()]) writeFileSync(join(dir, 'writer.md'), file('writer'))

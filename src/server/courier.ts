@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
  * so a small helper session with a single tool passes the text on. Everything that knows its output is here.
  */
 export type SendOutcome =
-  | { ok: true; msgId: string | null; /** False when the helper changed the text or the receiver, or sent it twice. */ exact: boolean }
+  | { ok: true; msgId: string | null; /** False when the helper changed the text or the receiver, or sent it twice. */ exact: boolean; /** When not exact: what was really sent, and to whom. */ sent?: { to: unknown; message: unknown }[] }
   | { ok: false; reason: string; /** True when the message may have been sent all the same. */ unknown: boolean }
 export type Courier = (to: string, text: string) => Promise<SendOutcome>
 
@@ -88,7 +88,8 @@ function outcomeOf({ output, error, cutOff }: HelperRun, to: string, text: strin
   const [sent, ...more] = attempts.filter((a) => a.result?.success === true)
   if (sent) {
     const msgId = typeof sent.result?.msg_id === 'string' ? sent.result.msg_id : null
-    return { ok: true, msgId, exact: more.length === 0 && sent.to === to && sameText(sent.message, text) }
+    const exact = more.length === 0 && sent.to === to && sameText(sent.message, text)
+    return { ok: true, msgId, exact, ...(!exact && { sent: [sent, ...more].map(({ to, message }) => ({ to, message })) }) }
   }
   if (attempts.some((a) => a.result === null) || (cutOff && attempts.length === 0)) {
     return { ok: false, reason: 'The helper stopped before it was done. The message may or may not have been sent.', unknown: true }

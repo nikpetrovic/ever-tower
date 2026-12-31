@@ -28,7 +28,7 @@ describe('courier', () => {
   })
   it('notices when the helper sent more than once', async () => {
     const output = lines(call('news', 'Hello'), answer({ success: true, msg_id: 'm1' }), call('news', 'Hello', 't2'), answer({ success: true, msg_id: 'm2' }, 't2'))
-    expect(await courierWith(output)('news', 'Hello')).toEqual({ ok: true, msgId: 'm1', exact: false })
+    expect(await courierWith(output)('news', 'Hello')).toEqual({ ok: true, msgId: 'm1', exact: false, sent: [expect.anything(), expect.anything()] })
   })
   it('counts a second try after a refused one as one message', async () => {
     const output = lines(call('news', 'Hello'), answer({ success: false, message: 'busy' }), call('news', 'Hello', 't2'), answer({ success: true, msg_id: 'm2' }, 't2'))

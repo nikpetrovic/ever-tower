@@ -1,4 +1,4 @@
-import { letterText } from '../shared/letter.ts'
+import { isStillMarked, letterText } from '../shared/letter.ts'
 import type { MailState } from '../shared/letter.ts'
 import { withoutSecrets } from '../shared/mask.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
@@ -75,9 +75,11 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
   const state = (): MailState => {
     const people = store.people().filter(isColleague)
     const all = states()
+    const alarm = store.mailAlarm()
     const nameOf = (id: string) => people.find((p) => p.id === id)?.name
     return {
       paused: store.isMailPaused(),
+      ...(alarm && { alarm }),
       limited: store.busyPairs(sinceAnHour(), MOST_AN_HOUR).flatMap(({ a, b }) => (nameOf(a) && nameOf(b) ? [`${nameOf(a)} and ${nameOf(b)}`] : [])),
       cant: Object.fromEntries(people.flatMap((p) => { const problem = problemOf(p, all); return problem ? [[p.id, problem]] : [] })),
     }
@@ -89,10 +91,21 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
     listeners.forEach((fn) => fn({ type: 'mail', mail: next }))
   }
 
+  /** Where someone gets it. In pi only with the add-on that limits them to reading, because pi asks nobody. */
+  const sessionFor = (personId: string): string | null => {
+    const state = states().find((s) => s.personId === personId)
+    const name = reachableSession(state)
+    const console = state?.consoles?.find((c) => c.name === name)
+    return console?.tool === 'pi' && !(console.sessionId && connected.get('pi')?.has(console.sessionId)) ? null : name
+  }
+  /** Without the note about the sender, a colleague's message could be taken for the user's. */
+  const isSafe = (outcome: SendOutcome, session: string, text: string): boolean => !outcome.ok || outcome.exact
+    || (outcome.sent?.length === 1 && outcome.sent[0]!.to === session && typeof outcome.sent[0]!.message === 'string' && isStillMarked(outcome.sent[0]!.message, text))
+
   const deliver = async (letter: LetterRow): Promise<boolean> => {
     const people = store.people()
     const [from, to] = [people.find((p) => p.id === letter.from), people.find((p) => p.id === letter.to)]
-    const session = reachableSession(states().find((s) => s.personId === letter.to))
+    const session = sessionFor(letter.to)
     if (!from || !to || !isColleague(to) || !mayTalk(to)) {
       store.setLetter(letter.id, 'failed')
       return true
@@ -101,6 +114,10 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
     const text = letterText(from, letter.text)
     store.beginLetter(letter.id, text)
     const outcome = await pass({ personId: to.id, session }, { id: letter.id, text }).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: false }))
+    if (!isSafe(outcome, session, text)) {
+      store.setMailPaused(true)
+      store.setMailAlarm(`A message from ${from.name} to ${to.name} was changed on its way, and may look as if you had written it, or have reached someone else. Check in the terminal of ${to.name} what arrived. Until you switch them on again, EverTower passes on no messages between agents.`)
+    }
     if (outcome.ok || outcome.unknown) {
       store.setLetter(letter.id, outcome.ok ? 'sent' : 'unknown')
       return true
@@ -124,7 +141,7 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
     if (!store.isMailPaused()) {
       for (const [to, letters] of Map.groupBy(store.waitingLetters(), (l) => l.to)) {
         if (underWay.has(to) || now() - (failedAt.get(to) ?? -Infinity) < RETRY_AFTER_MS) continue
-        if (reachableSession(states().find((s) => s.personId === to)) === null) continue
+        if (sessionFor(to) === null) continue
         underWay.add(to)
         bring(letters).catch((error) => { failedAt.set(to, now()); console.error(error) }).finally(() => { underWay.delete(to); if (store.waitingLetters().some((l) => l.to === to)) look() })
       }
@@ -147,7 +164,7 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
     if (isAtLimit(from.id, receiver.id)) return refuse(`Not sent: you and ${receiver.name} have written ${MOST_AN_HOUR} messages to each other within an hour. Stop, and tell the user where you stand.`)
     store.addLetter({ id, session: sessionId, from: from.id, to: receiver.id, at: new Date(now()).toISOString(), text: withoutSecrets(text) })
     onChange()
-    const isThere = reachableSession(states().find((s) => s.personId === receiver.id)) !== null
+    const isThere = sessionFor(receiver.id) !== null
     return { ok: true, text: isThere
       ? `EverTower passes it on to ${receiver.name} now. An answer comes as a new message, so don’t wait for it.`
       : `${receiver.name} can’t be reached now, and gets it when they are back. Tell the user if it is urgent.` }
