@@ -26,6 +26,11 @@ export function Undelivered() {
   )
 }
 
+const whenText = ({ timing }: SignalState): string =>
+  !timing || timing.isOpen ? 'What is said here also goes to your phone, through Signal.'
+    : timing.when === 'never' ? 'What is said here only goes to your phone after you write from it.'
+      : `What is said here goes to your phone when you haven’t used this page for ${timing.minutes} minute${timing.minutes === 1 ? '' : 's'}.`
+
 /** Above the text box of a conversation with agents: what is said there leaves this computer. */
 export function PhoneNote() {
   const { signal } = useContext(DirectoryContext)
@@ -33,7 +38,7 @@ export function PhoneNote() {
   return (
     <div className="phone-note">
       {signal.status === 'on'
-        ? <p role="status">What is said here also goes to your phone, through Signal.</p>
+        ? <p role="status">{whenText(signal)}</p>
         : <p className="error" role="status">Signal isn’t connected, so nothing goes to your phone. {signal.status === 'down' ? 'EverTower tries again by itself, and sends what is missing.' : 'Connect it under Settings.'}</p>}
       <Undelivered />
     </div>

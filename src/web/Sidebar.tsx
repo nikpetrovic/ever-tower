@@ -17,6 +17,7 @@ import { mailNote } from './MailSwitch.tsx'
 import { StatusTag } from './Consoles.tsx'
 import { Lost, RoleOff } from './Obstacle.tsx'
 import { RoleChanged } from './RoleChange.tsx'
+import { hasPhone, phoneNow, PhoneSwitch } from './PhoneTiming.tsx'
 import { SIGNAL_TEXT } from './signal.tsx'
 import { SignalFace } from './SignalFace.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
@@ -129,10 +130,11 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
           </div>
         ))}
         {signal && ['on', 'down', 'changed'].includes(signal.status) && (
-          <button type="button" className="entry" onClick={onSignal}>
+          <><button type="button" className="entry" onClick={onSignal}>
             <SignalFace size={34} />
-            <span>{SIGNAL_NAME}<small>Your phone</small>{signal.status !== 'on' && <span className="status">{SIGNAL_TEXT[signal.status]}</span>}</span>
+            <span>{SIGNAL_NAME}<small>Your phone</small>{signal.status === 'on' && signal.timing && <small>{phoneNow(signal.timing)}</small>}{signal.status !== 'on' && <span className="status">{SIGNAL_TEXT[signal.status]}</span>}</span>
           </button>
+          {hasPhone(signal) && <PhoneSwitch timing={signal.timing} />}</>
         )}
       </Part>
       {(

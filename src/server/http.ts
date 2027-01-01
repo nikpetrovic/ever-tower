@@ -19,6 +19,7 @@ import { projectsToMeetIn } from './projectFolders.ts'
 import type { Employer } from './employ.ts'
 import type { Outbox } from './outbox.ts'
 import type { SignalService } from './signal.ts'
+import { timingInput } from './signalTiming.ts'
 import { IMAGES } from './images.ts'
 import { addWorkflows } from './workflowRoutes.ts'
 import type { Workflows } from './workflows.ts'
@@ -452,6 +453,14 @@ function addSignal(app: FastifyInstance, signal: SignalService): void {
   app.post('/api/signal/messages', (request, reply) => {
     signal.write(newText.parse(request.body))
     return reply.code(202).send()
+  })
+  app.post('/api/signal/used', (_request, reply) => {
+    signal.used()
+    return reply.code(204).send()
+  })
+  app.put('/api/signal/timing', (request, reply) => {
+    signal.setTiming(timingInput.parse(request.body))
+    return reply.code(204).send()
   })
   app.post('/api/signal/again', (_request, reply) => {
     signal.again()

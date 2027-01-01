@@ -62,6 +62,8 @@ beforeEach(() => {
   }
   send = vi.fn(async () => {})
   signal = create()
+  // When messages go to the phone has tests of its own.
+  signal.setTiming({ when: 'always', minutes: 10 })
 })
 afterEach(async () => { await signal.stop(); vi.useRealTimers() })
 
@@ -70,16 +72,16 @@ describe('connecting', () => {
     cli.accounts.mockRejectedValue(new SignalError('Signal CLI is not installed.', false, 'program'))
     signal.start()
     await flush()
-    expect(signal.state()).toEqual({ status: 'off', missing: 'program', undelivered: 0 })
+    expect(signal.state()).toMatchObject({ status: 'off', missing: 'program', undelivered: 0 })
     cli.accounts.mockResolvedValue([])
     await signal.check()
     expect(signal.state()).toMatchObject({ status: 'off', missing: 'number' })
     cli.accounts.mockRejectedValue(new SignalError('Signal CLI couldn’t list its accounts.'))
     await signal.check()
-    expect(signal.state()).toEqual({ status: 'off', problem: 'Signal CLI couldn’t list its accounts.', undelivered: 0 })
+    expect(signal.state()).toEqual({ status: 'off', problem: 'Signal CLI couldn’t list its accounts.', undelivered: 0, timing: expect.anything() })
     cli.accounts.mockResolvedValue(['+1000'])
     await signal.check()
-    expect(signal.state()).toEqual({ status: 'off', undelivered: 0 })
+    expect(signal.state()).toEqual({ status: 'off', undelivered: 0, timing: expect.anything() })
     expect(cli.start).not.toHaveBeenCalled()
   })
   it('leaves a connection alone when it checks', async () => {
@@ -102,7 +104,7 @@ describe('connecting', () => {
     signal.start()
     await flush()
     expect(cli.start).not.toHaveBeenCalled()
-    expect(signal.state()).toEqual({ status: 'off', undelivered: 0 })
+    expect(signal.state()).toMatchObject({ status: 'off', undelivered: 0 })
   })
   it('listens only to the phone that sends the code', async () => {
     await signal.connect()
