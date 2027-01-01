@@ -14,6 +14,8 @@ import { isLead } from '../shared/lead.ts'
 import { leads } from '../shared/workflows.ts'
 import { activityOf, DirectoryContext, Face, PersonButton } from './people.tsx'
 import { QueueHold } from './QueueHold.tsx'
+import { ChatLinks } from './TaskChatPane.tsx'
+import type { TaskChats } from './TaskChatPane.tsx'
 import { Bar, shownPercent } from './TaskProgress.tsx'
 import type { TasksPlace } from './usePage.ts'
 
@@ -45,6 +47,7 @@ interface Props extends Actions {
   /** The chosen task. */ taskId: string | undefined
   /** The tasks of the chosen request, in their order. */ request: Task[] | null
   onNew: (() => void) | null
+  chats: TaskChats | undefined
   children: (task: Task) => ReactNode
 }
 
@@ -105,7 +108,7 @@ function Card({ task, all, progress, isChosen, onChoose }: { task: Task; all: Ta
   )
 }
 
-function Participants({ project, people, workflow }: { project: string; people: Person[]; workflow: WorkflowState | undefined }) {
+function Participants({ project, people, workflow, chats }: { chats: TaskChats | undefined; project: string; people: Person[]; workflow: WorkflowState | undefined }) {
   const { states } = useContext(DirectoryContext)
   const there = people.filter((p) => !p.former && !p.candidate && (isInside(p, project) || p.covers?.includes(project))).toSorted((a, b) => Number(leads(b.role)) - Number(leads(a.role)))
   const helpers = [...new Set((workflow?.steps ?? []).filter((s) => !leads(s.role)).map((s) => s.role))]
@@ -114,7 +117,7 @@ function Participants({ project, people, workflow }: { project: string; people: 
       <h3>Participants</h3>
       {there.length === 0 && <p className="hint">Nobody works here yet.</p>}
       <ul className="participants">
-        {there.map((p) => <li key={p.id}><PersonButton person={p} size={36} /><span><b>{p.name}</b><small>{p.role}{p.covers && `, for ${p.covers.length === 1 ? 'this project' : `${p.covers.length} projects`}`}. {ACTIVITY_TEXT[activityOf(p.id, states).status]}</small></span></li>)}
+        {there.map((p) => <li key={p.id}><PersonButton person={p} size={36} /><span><b>{p.name}</b><small>{p.role}{p.covers && `, for ${p.covers.length === 1 ? 'this project' : `${p.covers.length} projects`}`}. {ACTIVITY_TEXT[activityOf(p.id, states).status]}</small>{chats && <ChatLinks person={p} chats={chats} />}</span></li>)}
       </ul>
       {helpers.length > 0 && <p className="role">The {workflow?.lead ? 'research lead' : 'worker'} starts these helpers itself: {new Intl.ListFormat('en').format(helpers)}.</p>}
     </section>
@@ -144,7 +147,7 @@ function Outside({ talks, onShow }: { talks: Talk[]; onShow: Actions['onShow'] }
 }
 
 /** One project: closed it says what happens now, open it shows everything. */
-export function ProjectLane({ project, isOpen, own, all, progress, holdUps, people, workflows, items, now, taskId, request, onNew, onOpen, onClose, onShow, onPlace, onMeet, children }: Props) {
+export function ProjectLane({ project, isOpen, own, all, progress, holdUps, people, workflows, items, now, taskId, request, onNew, onOpen, onClose, onShow, onPlace, onMeet, chats, children }: Props) {
   const [showsAllDone, setShowsAllDone] = useState(false)
   const worker = people.find((p) => leads(p.role) && !isLead(p.role) && p.repo === project && !p.former && !p.candidate)
   const lead = people.find((p) => isLead(p.role) && p.repo === project && !p.former && !p.candidate)
@@ -164,11 +167,13 @@ export function ProjectLane({ project, isOpen, own, all, progress, holdUps, peop
         </button>
         {!isOpen && <Now own={own.filter((t) => !t.lead)} all={all} progress={progress} isKnown={onNew !== null} />}
         {isOpen && onNew && <button type="button" className="button" onClick={onNew}>New task</button>}
+        {chats && worker && <ChatLinks person={worker} chats={chats} />}
       </header>
       {!isOpen && (lead || research.some((t) => t.status !== 'done')) && (
         <div className="lane-second" role="group" aria-label={lead ? `${lead.name}, research lead` : 'No research lead'}>
           <span>{lead && <Face person={lead} size={40} />}<small><b>{lead?.name ?? 'No research lead'}</b>{lead && 'Research lead'}</small></span>
           <Now own={research} all={all} progress={progress} isKnown={onNew !== null} />
+          {chats && lead && <ChatLinks person={lead} chats={chats} />}
         </div>
       )}
       {places.length > 0 && <p className="lane-parts">{places.map(({ task, place }) => <button key={task.id} type="button" onClick={() => onOpen(task.id)}><i>{place}</i>{task.title}</button>)}</p>}
@@ -197,7 +202,7 @@ export function ProjectLane({ project, isOpen, own, all, progress, holdUps, peop
           )}
           <div className="lane-details">
             {chosen && <section aria-label="The chosen task">{children(chosen)}</section>}
-            <aside><Participants project={project} people={people} workflow={workflow} /><Outside talks={talks} onShow={onShow} /></aside>
+            <aside><Participants project={project} people={people} workflow={workflow} chats={chats} /><Outside talks={talks} onShow={onShow} /></aside>
           </div>
         </div>
       )}

@@ -8,12 +8,14 @@ import { forUser } from '../shared/waiting.ts'
 import { waitsOf } from '../shared/waits.ts'
 import type { WaitTarget } from '../shared/waits.ts'
 import { leads } from '../shared/workflows.ts'
+import { Bubble, ChatButton } from './ChatButton.tsx'
 import { DirectoryContext } from './people.tsx'
 import { ProjectLane } from './ProjectLane.tsx'
 import { Decision, RequestPane } from './RequestPane.tsx'
 import { TaskAnswer } from './TaskAnswer.tsx'
 import { contentOf, emptyTask, TaskEditor } from './TaskEditor.tsx'
 import type { Content } from './TaskEditor.tsx'
+import type { TaskChats } from './TaskChatPane.tsx'
 import { TaskView } from './TaskView.tsx'
 import type { TasksPlace } from './usePage.ts'
 import { Waits } from './Waits.tsx'
@@ -22,10 +24,10 @@ const MINUTE = 60_000
 /** Where a draft for the worker begins. The user says what should become of it. */
 const fromReport = ({ title, repo, file, report }: Task): Content => ({ ...emptyTask(repo), goal: `The research “${title}” is done.${file ? ` Read its report first: ${file}` : ''}\n${ONLY_INFORMATION}${file ? '' : `\n\n${(report ?? '').split('\n').map((l) => `> ${l}`).join('\n')}`}\n\nWhat should be built from it: ` })
 
-interface Props { place: TasksPlace; onPlace: (place: TasksPlace) => void; queue: QueueState; projects: string[]; people: Person[]; workflows: WorkflowState[]; items: Item[]; onSaved: () => Promise<void>; onShow: (itemId: string) => void; onMeet: () => void }
+interface Props { place: TasksPlace; onPlace: (place: TasksPlace) => void; queue: QueueState; projects: string[]; people: Person[]; workflows: WorkflowState[]; items: Item[]; onSaved: () => Promise<void>; onShow: (itemId: string) => void; onMeet: () => void; chats?: TaskChats }
 
 /** A lane for each project: what its worker does now, next and later, and who waits for whom. */
-export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = {} }, projects, people, workflows, items, onSaved, onShow, onMeet }: Props) {
+export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = {} }, projects, people, workflows, items, onSaved, onShow, onMeet, chats }: Props) {
   const [editing, setEditing] = useState<{ id: string | null; first: Content } | null>(null)
   const page = useRef<HTMLDivElement>(null)
   // On a narrow screen, the menu is above it.
@@ -64,6 +66,8 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
       </>
     )
   }
+  /** Whom the button of the page means: the worker of the open project, or the last one. */
+  const partner = doers.find((p) => p.repo === place.project && !isLead(p.role)) ?? people.find((p) => p.id === chats?.last && !p.former && !p.candidate) ?? doers[0]
   const count = (status: Task['status']) => tasks.filter((t) => t.status === status).length
   const yours = forUser(tasks, tasks).length
   return (
@@ -79,6 +83,8 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
           <div><dt>In the queue</dt><dd>{count('waiting')}</dd></div>
           <div><dt>Drafts</dt><dd>{count('draft')}</dd></div>
         </dl>
+        {chats?.isOpen && <button type="button" className="button page-chat" aria-pressed="true" onClick={chats.close}><Bubble size={18} />Chat</button>}
+        {chats && !chats.isOpen && partner && <ChatButton person={partner} onChat={chats.here} as="page" />}
         {!editing && projects.length > 0 && <button type="button" className="primary" onClick={() => setEditing({ id: null, first: emptyTask(place.project && projects.includes(place.project) ? place.project : projects[0]!) })}>New task</button>}
       </header>
       {!editing && <Waits waits={waitsOf({ tasks, holdUps, people, states, items, now })} onGo={goTo} />}
@@ -104,7 +110,7 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
             {all.map((p) => (
               <ProjectLane key={p} project={p} isOpen={!request && p === place.project} own={tasks.filter((t) => t.repo === p)} all={tasks} progress={progress} holdUps={[false, true].flatMap((lead) => holdUps[queueKey({ repo: p, lead })] ?? [])} people={people} workflows={workflows} items={items} now={now}
                 taskId={place.task} request={request?.tasks ?? null} onNew={projects.includes(p) ? () => setEditing({ id: null, first: emptyTask(p) }) : null}
-                onOpen={(task) => go({ project: p, ...(task && { task }) })} onClose={() => go({})} onShow={onShow} onPlace={jumpTo} onMeet={onMeet}>{(t) => view(t, false)}</ProjectLane>
+                onOpen={(task) => go({ project: p, ...(task && { task }) })} onClose={() => go({})} onShow={onShow} onPlace={jumpTo} onMeet={onMeet} chats={chats}>{(t) => view(t, false)}</ProjectLane>
             ))}
           </div>
         </>

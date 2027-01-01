@@ -833,6 +833,41 @@ test('starts a chat with someone in one click, from the menu and the profile', a
   await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
 })
 
+test('chats beside the tasks, in a pane that can be dragged, and jumps to the whole conversation', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+  await page.goto(`http://localhost:${port}/#tasks`)
+  const news = page.locator('.tasks-page').getByRole('region', { name: 'ever-news' })
+  await shot('taskchat-closed')
+  await news.getByRole('button', { name: 'Chat here with Sam W News' }).click()
+  const pane = page.getByRole('complementary', { name: 'Chat' })
+  const box = pane.getByRole('combobox', { name: 'Message' })
+  await expect(box).toBeFocused()
+  await box.fill('How far is the export?')
+  const width = async () => (await pane.boundingBox())!.width
+  const before = await width()
+  const edge = (await pane.getByRole('separator', { name: 'Width of the panel' }).boundingBox())!
+  await page.mouse.move(edge.x + edge.width / 2, 400)
+  await page.mouse.down()
+  await page.mouse.move(edge.x - 100, 400, { steps: 4 })
+  await page.mouse.up()
+  expect(await width()).toBeGreaterThan(before + 80)
+  await shot('taskchat-open')
+  await news.getByRole('button', { name: /^ever-news/ }).click()
+  await shot('taskchat-lane')
+  const tasks = page.locator('.tasks-page')
+  expect(await tasks.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+  const wide = await width()
+  await page.reload()
+  await expect(pane).toBeVisible()
+  expect(await width()).toBe(wide)
+  if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await shot('taskchat-narrow'); await page.setViewportSize({ width: 1280, height: 800 }) }
+  await pane.getByRole('button', { name: 'Open chat with Sam W News' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sam W News' })).toBeVisible()
+  await expect(pane).toHaveCount(0)
+  await page.getByRole('button', { name: 'Edit conversation' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+})
+
 test('sets up a workflow for one project, and keeps it', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   await page.getByRole('button', { name: 'Workflows' }).click()
