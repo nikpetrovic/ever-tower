@@ -4,7 +4,7 @@ import type { TaskRequest } from '../../src/shared/requests.ts'
 import type { Task } from '../../src/shared/tasks.ts'
 import type { Person, PersonState } from '../../src/shared/types.ts'
 import { waitsOf } from '../../src/shared/waits.ts'
-import { item } from '../items.ts'
+import { item, reply } from '../items.ts'
 
 const NOW = Date.parse('2027-01-01T12:00:00.000Z')
 const person = (id: string, repo: string, o: Partial<Person> = {}): Person => ({ id, repo, role: 'worker', name: id, photo: '/x.jpg', ...o })
@@ -31,6 +31,18 @@ describe('who waits for what', () => {
   it('leads to the result the user has to decide about', () => {
     const tasks = [task('study', { repo: 'ever-admin', status: 'done', request: part([], { showFirst: true }) }), task('build', { request: part(['study']) })]
     expect(find({ tasks, holdUps: hold({ kind: 'decision', text: '“build” waits for your decision about “study”.' }) })).toMatchObject([{ isForUser: true, button: 'Decide', target: { project: 'ever-admin', task: 'study' } }])
+  })
+  it('doesn’t wait for the user once they have answered', () => {
+    const items = [question('q1', 'sam'), { ...reply('sam', 'Yes', { answers: 'q1' }), at: '2027-01-01T11:30:00.000Z' }]
+    expect(find({ items })).toEqual([])
+    expect(find({ items, tasks: [task('build')], holdUps: hold({ kind: 'asking', text: 'T', questions: ['q1'], isAnswered: true }) }))
+      .toMatchObject([{ isForUser: false, text: 'Has your answer and still has to go on from there. “build” starts after that.' }])
+    const both = [...items, question('q2', 'sam', '2027-01-01T11:40:00.000Z')]
+    expect(find({ items: both, tasks: [task('build')], holdUps: hold({ kind: 'asking', text: 'T', questions: ['q1', 'q2'] }) })).toMatchObject([{ isForUser: true, text: 'Has a question for you. “build” starts after that.' }])
+  })
+  it('says when someone has paused without a question', () => {
+    expect(find({ tasks: [task('now', { status: 'working', startedAt: '2027-01-01T11:00:00.000Z', report: 'The review is running.' })], states: [{ personId: 'sam', status: 'idle', sessions: ['s'] }] }))
+      .toMatchObject([{ isForUser: false, text: 'Paused “now” without a question for you.', button: 'Go to the task', target: { project: 'ever-news', task: 'now' } }])
   })
   it('names what the user can do about a queue that stands still', () => {
     const tasks = [task('build')]

@@ -5,7 +5,7 @@ import type { HoldUp } from '../shared/holdUps.ts'
 import { needsDecision } from '../shared/requests.ts'
 import { currentStep, doneOf } from '../shared/steps.ts'
 import type { Progress } from '../shared/steps.ts'
-import { STATUS_TEXT } from '../shared/tasks.ts'
+import { statusText } from '../shared/tasks.ts'
 import type { Task, TaskStatus } from '../shared/tasks.ts'
 import type { Item, Party, Person, WorkflowState } from '../shared/types.ts'
 import { agoText, forUser, heldBack, isInside, sinceWhen, talksWithOutside, withoutAnswer } from '../shared/waiting.ts'
@@ -86,7 +86,7 @@ function Now({ own, all, progress, isKnown }: { own: Task[]; all: Task[]; progre
   const next = own.find((t) => t.status === 'waiting' && !heldBack([t], all))
   return (
     <div className="lane-now">
-      <div className="lane-task"><b>{task.title}</b><span className={`pill ${task.status}`}>{STATUS_TEXT[task.status]}{percent !== null && ` ${percent}%`}</span></div>
+      <div className="lane-task"><b>{task.title}</b><span className={`pill ${task.status}`}>{statusText(task)}{percent !== null && ` ${percent}%`}</span></div>
       <Bar percent={percent} label={`In short: “${task.title}”`} tone={task.status === 'needsYou' ? 'needsYou' : 'working'} />
       <small>{known ? `${doneOf(known.steps)} of ${known.steps.length} steps done${step ? `. Now: ${step.text}` : ''}` : 'No steps written down yet'}{next && `. Next task: ${next.title}`}</small>
     </div>
@@ -102,7 +102,7 @@ function Card({ task, all, progress, isChosen, onChoose }: { task: Task; all: Ta
       <b>{task.title}</b>
       {task.lead && <small className="for-lead">Research</small>}
       {task.request && <small>{task.request.name}</small>}
-      {(isOn || decides) && <span className={`pill ${decides ? 'needsYou' : task.status}`}>{decides ? 'Your decision' : STATUS_TEXT[task.status]}{isOn && percent !== null && ` ${percent}%`}</span>}
+      {(isOn || decides) && <span className={`pill ${decides ? 'needsYou' : task.status}`}>{decides ? 'Your decision' : statusText(task)}{isOn && percent !== null && ` ${percent}%`}</span>}
       {isOn && <Bar percent={percent} label={`On the board: “${task.title}”`} tone={task.status === 'needsYou' ? 'needsYou' : 'working'} />}
     </button>
   )

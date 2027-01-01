@@ -1,4 +1,5 @@
 import { useContext, useState } from 'react'
+import { answerTo } from '../shared/answered.ts'
 import { placeOf, toolOf } from '../shared/asks.ts'
 import type { HoldUp } from '../shared/holdUps.ts'
 import { resumeCommand } from '../shared/tools.ts'
@@ -19,16 +20,17 @@ function Question({ item, author, items }: { item: Item; author: Person; items: 
   const [answers, setAnswers] = useState(false)
   const [error, setError] = useState(false)
   const isHere = placeOf(item, states.find((s) => s.personId === author.id), toolOf(item, author))?.place !== 'console'
+  const isAnswered = answerTo(items, item) !== undefined
   const putAside = () => send('PUT', `/api/items/${encodeURIComponent(item.id)}/aside`).then(() => setError(false), () => setError(true))
   return (
     <li>
       <small>{author.name}, <time dateTime={item.at}>{when.format(new Date(item.at))}</time></small>
-      <MessageBody item={item} actions={<>
+      <MessageBody item={item} actions={!isAnswered && <>
         {isHere && !author.former && <button type="button" aria-expanded={answers} onClick={() => setAnswers(!answers)}>Answer</button>}
         <button type="button" onClick={() => void putAside()}>Not needed</button>
       </>} />
-      <AnswerPlaceHint item={item} />
-      {answers && <TaskAnswer worker={author} items={items} question={item} />}
+      {!isAnswered && <AnswerPlaceHint item={item} />}
+      {(answers || isAnswered) && <TaskAnswer worker={author} items={items} question={item} />}
       {error && <p className="error" role="alert">That did not work. Is EverTower running?</p>}
     </li>
   )
@@ -46,11 +48,12 @@ function Reason({ holdUp: { kind, text, personId, questions = [] }, items, peopl
   // The lane names the other task itself, and the list at the top says what to do about it.
   if (kind === 'before' || kind === 'decision') return null
   if (kind === 'asking' && person) {
-    const count = questionsText(questions.length)
+    const asked = questions.flatMap((id) => items.find((i) => i.id === id) ?? [])
+    const left = questions.length - asked.filter((i) => answerTo(items, i)).length
     return (
       <section className="queue-hold questions" aria-label="What holds the queue">
-        <h3>Nothing starts: {person.name} has {count} for you</h3>
-        <ul>{questions.flatMap((id) => items.find((i) => i.id === id) ?? []).map((i) => <Question key={i.id} item={i} author={person} items={items} />)}</ul>
+        <h3>{left > 0 ? `Nothing starts: ${person.name} has ${questionsText(left)} for you` : `Nothing starts yet: ${person.name} has your answer and still has to go on from there`}</h3>
+        <ul>{asked.map((i) => <Question key={i.id} item={i} author={person} items={items} />)}</ul>
       </section>
     )
   }
