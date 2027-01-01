@@ -237,7 +237,7 @@ describe('the lanes on the page', () => {
     const dialog = within(screen.getByRole('dialog', { name: 'Choose lanes' }))
     expect(dialog.getByText(/Robin L Admin, Nora L News/)).toBeTruthy()
     await userEvent.click(dialog.getByRole('button', { name: 'Show everyone' }))
-    expect(screen.getByRole('heading', { level: 1, name: 'Everything' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeTruthy()
     // The order chosen there stays.
     expect(heads().slice(0, 2).toSorted()).toEqual(['Alex W Admin', 'Sam W News'])
     expect(heads().toSorted()).toEqual(everyone.map((p) => p.name).toSorted())

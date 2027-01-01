@@ -23,7 +23,7 @@ describe('closing replies in the panel', () => {
     expect(screen.getByRole('button', { name: 'To you (1)' })).toBeTruthy()
   })
   it('are in the main section from the start, in every view, until you turn them off', async () => {
-    const both = () => render(<Tower state={towerState({ items: [item({ text: 'Between agents' }), closing('admin-worker', 'All done.')], conversations: [{ id: 'everything', name: 'Everything', members: 'all', updates: 'with' }, { id: 'team-ever-admin', name: 'Team', members: ['admin-worker', 'admin-liaison'], updates: 'with' }] })} connected reload={async () => {}} />)
+    const both = () => render(<Tower state={towerState({ items: [item({ text: 'Between agents' }), closing('admin-worker', 'All done.')], conversations: [{ id: 'everything', name: 'Home', members: 'all', updates: 'with' }, { id: 'team-ever-admin', name: 'Team', members: ['admin-worker', 'admin-liaison'], updates: 'with' }] })} connected reload={async () => {}} />)
     const main = () => within(screen.getByRole('main'))
     const click = (name: string) => userEvent.click(main().getByRole('button', { name }))
     const { unmount } = both()

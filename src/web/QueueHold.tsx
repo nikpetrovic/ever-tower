@@ -9,7 +9,6 @@ import { CopyButton } from './Consoles.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { DirectoryContext } from './people.tsx'
 import { TaskAnswer } from './TaskAnswer.tsx'
-import type { TasksPlace } from './usePage.ts'
 
 const when = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 const questionsText = (n: number) => (n === 1 ? '1 question' : `${n} questions`)
@@ -35,19 +34,17 @@ function Question({ item, author, items }: { item: Item; author: Person; items: 
   )
 }
 
-interface Props { holdUp: HoldUp; items: Item[]; people: Person[]; isOpen: boolean; onOpen: () => void; onPlace: (place: TasksPlace) => void; onMeet: () => void }
+interface Props { holdUp: HoldUp; items: Item[]; people: Person[]; onMeet: () => void }
 
 /** Why nothing starts, and what the user can do about it right here. */
-export function QueueHold({ holdUp: { kind, text, personId, questions = [], cause }, items, people, isOpen, onOpen, onPlace, onMeet }: Props) {
+export function QueueHold({ holdUp: { kind, text, personId, questions = [] }, items, people, onMeet }: Props) {
   const { states } = useContext(DirectoryContext)
   const person = people.find((p) => p.id === personId)
   const state = states.find((s) => s.personId === personId)
-  if (kind === 'before' || kind === 'decision') {
-    return cause ? <p className="queue-hold">{cause.text} <button type="button" className="quiet" onClick={() => onPlace({ project: cause.repo, ...(cause.task && { task: cause.task }) })}>Go to it</button></p> : null
-  }
+  // The lane names the other task itself, and the list at the top says what to do about it.
+  if (kind === 'before' || kind === 'decision') return null
   if (kind === 'asking' && person) {
     const count = questionsText(questions.length)
-    if (!isOpen) return <p className="queue-hold"><button type="button" className="sign you" onClick={onOpen}>{count} from {person.name} hold{questions.length === 1 ? 's' : ''} the queue</button></p>
     return (
       <section className="queue-hold questions" aria-label="What holds the queue">
         <h3>Nothing starts: {person.name} has {count} for you</h3>

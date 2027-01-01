@@ -38,7 +38,7 @@ describe('selectItems', () => {
     expect(selectItems([mine], of('none', 'admin-liaison', 'news-liaison'), every)).toEqual([mine])
     expect(selectItems([mine], of('none', 'admin-worker', 'news-liaison'), every)).toEqual([])
   })
-  it('shows outside messages only in Everything', () => {
+  it('shows outside messages only in Home', () => {
     const o = item({ from: { type: 'outside', name: 'Tower' } })
     expect(selectItems([o], all, every)).toEqual([o])
     expect(selectItems([o], of('with', 'admin-liaison', 'news-liaison'), every)).toEqual([])

@@ -12,7 +12,7 @@ beforeEach(() => localStorage.clear())
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('windows', () => {
-  it('shows one window per saved conversation except Everything, with the logo', async () => {
+  it('shows one window per saved conversation except Home, with the logo', async () => {
     show({ items: [item({ text: 'one' }), update('admin-worker', 'two')] })
     await click('Windows')
     const windows = screen.getAllByRole('region')

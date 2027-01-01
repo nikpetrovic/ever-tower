@@ -126,7 +126,7 @@ describe('a candidate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
     await userEvent.type(screen.getByLabelText('Assignment'), ' Free.')
     await userEvent.click(screen.getByRole('button', { name: 'Keep talking' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Everything' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Home' }))
     expect(screen.queryByText(/Find one/)).toBeNull()
     await openChat()
     await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))

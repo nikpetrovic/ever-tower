@@ -49,9 +49,10 @@ interface Props extends Actions {
 }
 
 /** Who waits for whom. They say what has happened, because nobody can see whether an answer is expected. */
-function Signs({ own, all, talks, now, onOpen, onShow }: Pick<Props, 'own' | 'all' | 'now' | 'onOpen' | 'onShow'> & { talks: Talk[] }) {
+function Signs({ own, all, talks, now, isOpen, onOpen, onShow, onPlace }: Pick<Props, 'own' | 'all' | 'now' | 'isOpen' | 'onOpen' | 'onShow' | 'onPlace'> & { talks: Talk[] }) {
   const nameOf = useNames()
-  const held = heldBack(own, all)
+  // The list at the top of the page has it already.
+  const held = isOpen ? heldBack(own, all) : null
   const yours = forUser(own, all)
   const unanswered = withoutAnswer(talks)
   if (yours.length === 0 && unanswered.length === 0 && !held) return null
@@ -63,7 +64,7 @@ function Signs({ own, all, talks, now, onOpen, onShow }: Pick<Props, 'own' | 'al
           <Arrow direction={direction} />{direction === 'out' ? `Asked ${nameOf(outside)}, ${agoText(item.at, now)}` : `${nameOf(outside)} wrote ${agoText(item.at, now)}, no answer yet`}
         </button></li>
       ))}
-      {held && <li><button type="button" className="sign after" onClick={() => onOpen(held.task.id)}>{held.why}</button></li>}
+      {held && <li><button type="button" className="sign after" title="Go to what it waits for" onClick={() => { const at = held.before ?? held.task; onPlace({ project: at.repo, task: at.id }) }}>{held.why}</button></li>}
     </ul>
   )
 }
@@ -171,8 +172,8 @@ export function ProjectLane({ project, isOpen, own, all, progress, holdUps, peop
         </div>
       )}
       {places.length > 0 && <p className="lane-parts">{places.map(({ task, place }) => <button key={task.id} type="button" onClick={() => onOpen(task.id)}><i>{place}</i>{task.title}</button>)}</p>}
-      <Signs {...{ own, all, talks, now, onOpen, onShow }} />
-      {holdUps.map((holdUp, i) => <QueueHold key={holdUp.personId ?? i} {...{ holdUp, items, people, isOpen, onPlace, onMeet }} onOpen={() => onOpen()} />)}
+      <Signs {...{ own, all, talks, now, isOpen, onOpen, onShow, onPlace }} />
+      {holdUps.filter(({ kind }) => isOpen || kind === 'task' || kind === 'busy').map((holdUp, i) => <QueueHold key={holdUp.personId ?? i} {...{ holdUp, items, people, onMeet }} />)}
       {isOpen && (
         <div className="lane-body">
           {!onNew && <p className="hint">EverTower knows no project with this name. Choose a task, click Edit, and pick the right one.</p>}

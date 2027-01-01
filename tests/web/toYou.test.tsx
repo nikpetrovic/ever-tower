@@ -196,7 +196,7 @@ describe('to you', () => {
     await click('Liaisons')
     await click('Windows')
     await userEvent.click(panel().getByRole('button', { name: 'Show in list' }))
-    expect(screen.getByRole('heading', { level: 1, name: 'Everything' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeTruthy()
     expect(document.querySelector('.target')!.textContent).toContain('Open one')
     expect(screen.getByRole('button', { name: /^Follow/ })).toBeTruthy()
   })

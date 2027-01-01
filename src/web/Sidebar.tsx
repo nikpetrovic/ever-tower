@@ -97,46 +97,46 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
   return (
     <aside className="sidebar">
       <Logo />
-      <nav aria-label="Conversations">
+      <nav aria-label="Menu">
         {conversations.filter((c) => c.members === 'all').map(readyMade)}
+        {onTasks && (
+          <>
+            <button type="button" className="entry" aria-current={isOnTasks || undefined} onClick={() => onTasks()}>Tasks<Badge count={tasksForYou} /></button>
+            {atWork.map(({ task, progress }) => {
+              const percent = shownPercent(task, progress)
+              const now = progress && currentStep(progress.steps)
+              return (
+                <button key={task.id} type="button" className={`entry running-task ${task.status}`} onClick={() => onTasks(task)}>
+                  <span className="running-head"><b>{task.repo}</b><span>{task.status === 'needsYou' ? 'Needs you' : percent === null ? 'Working' : `${percent}%`}</span></span>
+                  <Bar percent={percent} label={`${task.repo}: ${task.title}`} tone={task.status === 'needsYou' ? 'needsYou' : 'working'} />
+                  <small>{task.status === 'working' && now ? now.text : task.title}</small>
+                </button>
+              )
+            })}
+          </>
+        )}
         <Chats chats={conversations.filter((c) => isChat(c) && !candidates.some((p) => isWith(p)(c)))} {...{ unread, people, current, onChoose, onNew, onClosed }} />
+        <Part title="Agents">
+          {people.length === 0 && <p className="hint">Nobody yet</p>}
+          {people.map((p) => (
+            <div key={p.id} className="closable">
+              <button type="button" className="entry" onClick={() => onPerson(p.id)}>
+                <Face person={p} size={34} />
+                <span>{p.name}<small>{jobOf(p)}</small><Reincarnated person={p} />{states.some((s) => s.personId === p.id && s.lost) && <Lost />}{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
+              </button>
+              <ChatButton person={p} onChat={onChat} isSmall />
+            </div>
+          ))}
+          {signal && ['on', 'down', 'changed'].includes(signal.status) && (
+            <><button type="button" className="entry" onClick={onSignal}>
+              <SignalFace size={34} />
+              <span>{SIGNAL_NAME}<small>Your phone</small>{signal.status === 'on' && signal.timing && <small>{phoneNow(signal.timing)}</small>}{signal.status !== 'on' && <span className="status">{SIGNAL_TEXT[signal.status]}</span>}</span>
+            </button>
+            {hasPhone(signal) && <PhoneSwitch timing={signal.timing} />}</>
+          )}
+        </Part>
         {(groups.length > 0 || onGroups) && <Part title="Teams and groups">{groups.map(readyMade)}{onGroups && <button type="button" className="entry" onClick={onGroups}>Connected projects</button>}</Part>}
       </nav>
-      {onTasks && (
-        <Part title="Work">
-          <button type="button" className="entry" aria-current={isOnTasks || undefined} onClick={() => onTasks()}>Tasks<Badge count={tasksForYou} /></button>
-          {atWork.map(({ task, progress }) => {
-            const percent = shownPercent(task, progress)
-            const now = progress && currentStep(progress.steps)
-            return (
-              <button key={task.id} type="button" className={`entry running-task ${task.status}`} onClick={() => onTasks(task)}>
-                <span className="running-head"><b>{task.repo}</b><span>{task.status === 'needsYou' ? 'Needs you' : percent === null ? 'Working' : `${percent}%`}</span></span>
-                <Bar percent={percent} label={`${task.repo}: ${task.title}`} tone={task.status === 'needsYou' ? 'needsYou' : 'working'} />
-                <small>{task.status === 'working' && now ? now.text : task.title}</small>
-              </button>
-            )
-          })}
-        </Part>
-      )}
-      <Part title="Agents">
-        {people.length === 0 && <p className="hint">Nobody yet</p>}
-        {people.map((p) => (
-          <div key={p.id} className="closable">
-            <button type="button" className="entry" onClick={() => onPerson(p.id)}>
-              <Face person={p} size={34} />
-              <span>{p.name}<small>{jobOf(p)}</small><Reincarnated person={p} />{states.some((s) => s.personId === p.id && s.lost) && <Lost />}{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
-            </button>
-            <ChatButton person={p} onChat={onChat} isSmall />
-          </div>
-        ))}
-        {signal && ['on', 'down', 'changed'].includes(signal.status) && (
-          <><button type="button" className="entry" onClick={onSignal}>
-            <SignalFace size={34} />
-            <span>{SIGNAL_NAME}<small>Your phone</small>{signal.status === 'on' && signal.timing && <small>{phoneNow(signal.timing)}</small>}{signal.status !== 'on' && <span className="status">{SIGNAL_TEXT[signal.status]}</span>}</span>
-          </button>
-          {hasPhone(signal) && <PhoneSwitch timing={signal.timing} />}</>
-        )}
-      </Part>
       {(
         <Part title="Candidates">
           {candidates.map((p) => {

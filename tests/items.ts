@@ -27,7 +27,7 @@ export const towerState = (o: Partial<TowerState> = {}): TowerState => ({
   people: testConfig.people,
   states: testConfig.people.map((p) => ({ personId: p.id, status: 'idle', sessions: [] })),
   conversations: [
-    { id: 'everything', name: 'Everything', members: 'all', updates: 'with' },
+    { id: 'everything', name: 'Home', members: 'all', updates: 'with' },
     { id: 'liaisons', name: 'Liaisons', members: ['admin-liaison', 'news-liaison'], updates: 'none' },
     { id: 'updates', name: 'Worker updates', members: ['admin-worker', 'news-worker'], updates: 'only' },
   ],
