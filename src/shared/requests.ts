@@ -20,6 +20,10 @@ export interface RequestView { id: string; name: string; tasks: Task[] }
 
 /** What can go on hold. A worker who already has a task keeps it. */
 export const canRest = ({ status }: Task): boolean => status === 'draft' || status === 'waiting'
+export const onHold = (t: Task, heldBy?: string): Task => ({ ...t, status: 'onHold', ...(heldBy && { heldBy }), ...(t.status === 'draft' && { wasDraft: true }) })
+/** Back to where it was. Only the button for starting ever puts a draft into the queue. */
+export const broughtBack = (t: Task): Task => ({ ...t, status: t.wasDraft ? 'draft' : 'waiting' })
+export const backLabel = (held: Task[]): string => (!held.every((t) => t.wasDraft) ? 'Put back into the queue' : held.length === 1 ? 'Bring back as a draft' : 'Bring back as drafts')
 
 const needs = (t: Task, id: string): boolean => t.request?.after.includes(id) ?? false
 export const isNeeded = (task: Task, all: Task[]): boolean => all.some((t) => needs(t, task.id))

@@ -156,6 +156,18 @@ describe('on hold', () => {
     expect((await start()).statusCode).toBe(409)
     expect(new Set(Object.values(status()))).toEqual(new Set(['onHold']))
   })
+  it('never queues a draft that the user hasn’t started', async () => {
+    write(SPORTS)
+    await hold()
+    expect((await back()).statusCode).toBe(204)
+    expect([new Set(Object.values(status())), send.mock.calls.length]).toEqual([new Set(['draft']), 0])
+    await start()
+    const again = find('Show it')
+    store.updateTask({ ...again, status: 'draft' }, 'waiting')
+    await hold()
+    await back()
+    expect(status()).toMatchObject({ 'Show it': 'draft', 'Store it': 'waiting' })
+  })
   it('is known to the coordinator, and can be deleted', async () => {
     write(SPORTS)
     await hold()
@@ -166,20 +178,25 @@ describe('on hold', () => {
 })
 describe('a coordinator puts it on hold', () => {
   const BLOCK = 'I do that.\n\n```on hold\nrequest: Sports\n```'
-  const message = (from: Item['from'], m: number): Item => ({ ...said('x', 'Put it on hold'), id: `m${m}`, kind: 'within', via: from.type === 'you' ? 'reply' : 'message', at: at(m), from, to: { type: 'person', personId: 'cora' }, ...(from.type === 'you' && { outgoing: { state: 'read', reason: null, urgent: false, answers: null } }) } as Item)
+  /** Something her session has read. */
+  const heard = (from: Item['from'], m: number, readAt = m) => {
+    items = [...items, { ...said('x', 'Put it on hold'), id: `m${m}`, kind: 'within', via: from.type === 'you' ? 'reply' : 'message', at: at(m), from, to: { type: 'person', personId: 'cora' }, ...(from.type === 'you' && { outgoing: { state: 'sent', reason: null, urgent: false, answers: null } }) } as Item]
+    if (readAt > 0) store.addReceipt({ key: `r${m}`, sessionId: 'cs', at: at(readAt), msgId: `m${m}`, fromAddress: '', fromName: 'EverTower', text: '' })
+  }
   const YOU = { type: 'you' } as const
-  const says = (text: string, o: Partial<Item> = {}) => { const i = { ...said('cora', text), ...o }; items = [...items, i]; queue.look([i]); return i }
+  const SAM = { type: 'person', personId: 'news-worker' } as const
+  const says = (text: string, o: Partial<Item> = {}) => { const i = { ...said('cora', text), sessionId: 'cs', ...o }; items = [...items, i]; queue.look([i]); return i }
   const prepare = async () => { store.setCovers('cora', ['ever-admin', 'ever-news']); write(SPORTS); await start(); minute = 10 }
   const held = () => store.tasks().filter((t) => t.status === 'onHold').map((t) => [t.title, t.heldBy])
   it('in an answer to the user, and it stays known who did it', async () => {
     await prepare()
-    items = [message(YOU, 9)]
+    heard(YOU, 9)
     says(BLOCK)
     expect(held()).toEqual([['Show it', 'cora'], ['Store it', 'cora']])
   })
   it('only once, so that it doesn’t undo what the user does later', async () => {
     await prepare()
-    items = [message(YOU, 9)]
+    heard(YOU, 9)
     const i = says(BLOCK)
     await call('POST', `${requestUrl()}/start`, { from: 'onHold', seen: store.tasks().filter((t) => t.status === 'onHold').map(shown) })
     queue.look([i])
@@ -187,25 +204,30 @@ describe('a coordinator puts it on hold', () => {
     await call('POST', `${requestUrl()}/hold`)
     expect(held().map(([, by]) => by)).toEqual([undefined, undefined])
   })
-  it('never when another agent wrote last, or when nobody asked', async () => {
+  it.each([
+    ['nobody asked', () => {}],
+    ['another agent wrote last', () => { heard(YOU, 8); heard(SAM, 9) }],
+    ['the message of the user wasn’t read yet', () => { heard(SAM, 8); heard(YOU, 9, 0) }],
+    ['another agent’s message was read after it', () => { heard(SAM, 7, 9); heard(YOU, 8) }],
+    ['another agent wrote after the user typed', () => { store.addTyped({ sessionId: 'cs', at: at(8) }); heard(SAM, 9) }],
+  ])('never when %s', async (_, before) => {
     await prepare()
-    says(BLOCK)
-    items = [message(YOU, 8), message({ type: 'person', personId: 'news-worker' }, 9)]
-    minute++
+    before()
     says(BLOCK)
     expect(held()).toEqual([])
   })
   it('also when the user typed it in the terminal', async () => {
     await prepare()
-    says(BLOCK, { typedAt: at(9) })
+    heard(SAM, 8)
+    store.addTyped({ sessionId: 'cs', at: at(9) })
+    says(BLOCK)
     expect(held()).toHaveLength(2)
   })
   it('only in the projects it covers, and no other agent can', async () => {
     await prepare()
     store.setCovers('cora', ['ever-news'])
-    items = [message(YOU, 9)]
+    heard(YOU, 9)
     says(BLOCK)
-    items = [...items, { ...message(YOU, 9), id: 'w', to: { type: 'person', personId: 'news-worker' } }]
     minute++
     says(BLOCK, { from: { type: 'person', personId: 'news-worker' } })
     expect(held()).toEqual([])
@@ -213,7 +235,7 @@ describe('a coordinator puts it on hold', () => {
   it('can’t bring anything back', async () => {
     await prepare()
     await call('POST', `${requestUrl()}/hold`)
-    items = [message(YOU, 9)]
+    heard(YOU, 9)
     says(BLOCK.replace('on hold', 'bring back'))
     expect(held()).toHaveLength(2)
   })
