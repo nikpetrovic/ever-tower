@@ -27,6 +27,10 @@ export interface RecapRow { recordId: string; sessionId: string; at: string; tex
 export interface ClosingRow { recordId: string; sessionId: string; at: string; text: string }
 export interface NoteRow { id: string; repo: string; section: InboxNote['section']; text: string; at: string; dateOnly: boolean; edited: boolean }
 /** A colleague briefs a new coordinator. `asked` is when the colleague got the request. */
+/** Who leaves, takes over or is told, and whether that has happened. */
+export interface ReplacementPart { person: string; part: 'leaves' | 'takes over' | 'told'; /** When they got their message. */ asked: string | null; /** Has handed over. */ done: boolean; tries: number }
+/** A change of the team that the user has confirmed. */
+export interface ReplacementRow { id: string; successor: string; at: string; state: 'handover' | 'news' | 'done' | 'cancelled'; parts: ReplacementPart[] }
 export interface BriefingRow { person: string; colleague: string; at: string; asked: string | null; done: boolean; tries: number }
 /** From one agent to another, passed on by EverTower. */
 export interface LetterRow { id: string; /** Of the sender. */ session: string; from: string; to: string; at: string; text: string; /** As it was passed on, with what EverTower wrote around it. */ sent: string | null; state: 'waiting' | 'sending' | 'sent' | 'failed' | 'unknown'; tries: number }
@@ -110,7 +114,9 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS added_sessions (session TEXT PRIMARY KEY, person TEXT, tool TEXT, path TEXT);
   CREATE TABLE IF NOT EXISTS homes (person TEXT PRIMARY KEY, tool TEXT);
   CREATE TABLE IF NOT EXISTS lost (person TEXT PRIMARY KEY);
-  CREATE TABLE IF NOT EXISTS successions (person TEXT PRIMARY KEY, successor TEXT, at TEXT);
+  CREATE TABLE IF NOT EXISTS successions (person TEXT PRIMARY KEY, successor TEXT, at TEXT, replaced TEXT);
+  CREATE TABLE IF NOT EXISTS replacements (id TEXT PRIMARY KEY, successor TEXT, at TEXT, state TEXT);
+  CREATE TABLE IF NOT EXISTS replacement_parts (replacement TEXT, person TEXT, part TEXT, asked TEXT, done INTEGER DEFAULT 0, tries INTEGER DEFAULT 0, PRIMARY KEY (replacement, person));
   CREATE TABLE IF NOT EXISTS genders (person TEXT PRIMARY KEY, is_man INTEGER);
   CREATE TABLE IF NOT EXISTS used_photos (photo TEXT PRIMARY KEY, person TEXT);
   CREATE TABLE IF NOT EXISTS assignments (person TEXT PRIMARY KEY, topic TEXT, text TEXT, at TEXT);
@@ -181,7 +187,7 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due', 'carrier', 'background']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request', 'lead', 'file']], ['workflows', ['lead']]] as const) {
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due', 'carrier', 'background']], ['people', ['character']], ['successions', ['replaced']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request', 'lead', 'file']], ['workflows', ['lead']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
   }
@@ -209,7 +215,7 @@ export function openStore(file: string, config: Config) {
   // Before both tools were kept here, every session was one in pi, in the folder of its person.
   const owned = () => all<OwnedSession>("SELECT session, person, COALESCE(tool, 'pi') AS tool, COALESCE(path, (SELECT path FROM added WHERE id = person)) AS path FROM added_sessions ORDER BY rowid").map((s) => ({ ...s }))
   const homes = () => new Map(all<{ person: string; tool: Tool }>('SELECT person, tool FROM homes').map((h) => [h.person, h.tool]))
-  const fates = () => ({ lost: new Set(all<{ person: string }>('SELECT person FROM lost').map((l) => l.person)), successions: all<Succession>('SELECT person, successor, at FROM successions') })
+  const fates = () => ({ lost: new Set(all<{ person: string }>('SELECT person FROM lost').map((l) => l.person)), successions: all<Omit<Succession, 'isReplaced'> & { replaced: string | null }>('SELECT person, successor, at, replaced FROM successions ORDER BY rowid').map(({ replaced, ...s }): Succession => ({ ...s, ...(replaced && { isReplaced: true }) })) })
   /** For good, also when the person gets another one. */
   const usePhoto = (photo: string, person: string) => run('INSERT OR IGNORE INTO used_photos VALUES (?, ?)', photo, person)
   let current: Config | null = null
@@ -366,6 +372,17 @@ export function openStore(file: string, config: Config) {
     busyPairs: (since: string, most: number): { a: string; b: string }[] => all<{ a: string; b: string; n: number }>('SELECT MIN(sender, receiver) AS a, MAX(sender, receiver) AS b, COUNT(*) AS n FROM letters WHERE at >= ? GROUP BY 1, 2', since).filter((p) => p.n >= most).map(({ a, b }) => ({ a, b })),
     isMailPaused: (): boolean => get('SELECT 1 FROM mail_paused') !== undefined,
     /** Who tells a new coordinator how things stand. */
+    replacements: (): ReplacementRow[] => all<Omit<ReplacementRow, 'parts'>>("SELECT id, successor, at, state FROM replacements WHERE state IN ('handover', 'news') ORDER BY rowid").map((r) => ({
+      ...r, parts: all<Omit<ReplacementPart, 'done'> & { done: number }>('SELECT person, part, asked, done, tries FROM replacement_parts WHERE replacement = ? ORDER BY rowid', r.id).map((p) => ({ ...p, done: p.done === 1 })),
+    })),
+    addReplacement: ({ id, successor, at }: Pick<ReplacementRow, 'id' | 'successor' | 'at'>, parts: Pick<ReplacementPart, 'person' | 'part'>[]): void => store.transaction(() => {
+      run("INSERT INTO replacements VALUES (?, ?, ?, 'handover')", id, successor, at)
+      parts.forEach((p) => run('INSERT INTO replacement_parts (replacement, person, part) VALUES (?, ?, ?)', id, p.person, p.part))
+    }),
+    setReplacement: (id: string, state: ReplacementRow['state']): void => { run('UPDATE replacements SET state = ? WHERE id = ?', state, id) },
+    /** Null when it didn't arrive after all. */
+    setReplacementAsked: (id: string, person: string, asked: string | null): void => { run('UPDATE replacement_parts SET asked = ?, tries = tries + ? WHERE replacement = ? AND person = ?', asked, Number(asked !== null), id, person) },
+    setReplacementDone: (id: string, person: string): void => { run('UPDATE replacement_parts SET done = 1 WHERE replacement = ? AND person = ?', id, person) },
     briefings: (): BriefingRow[] => all<Omit<BriefingRow, 'done'> & { done: number }>('SELECT person, colleague, at, asked, done, tries FROM briefings ORDER BY rowid').map((b) => ({ ...b, done: b.done === 1 })),
     addBriefing: (person: string, colleague: string, at: string): void => { run('INSERT OR IGNORE INTO briefings (person, colleague, at) VALUES (?, ?, ?)', person, colleague, at) },
     setAsked: (person: string, colleague: string, asked: string): void => { run('UPDATE briefings SET asked = ?, tries = tries + 1 WHERE person = ? AND colleague = ?', asked, person, colleague) },
@@ -419,8 +436,8 @@ export function openStore(file: string, config: Config) {
       run(isLost ? 'INSERT OR IGNORE INTO lost VALUES (?)' : 'DELETE FROM lost WHERE person = ?', person)
       current = null
     },
-    setSuccessor: ({ person, successor, at }: Succession): void => {
-      run('INSERT INTO successions VALUES (?, ?, ?)', person, successor, at)
+    setSuccessor: ({ person, successor, at, isReplaced }: Succession): void => {
+      run('INSERT INTO successions (person, successor, at, replaced) VALUES (?, ?, ?, ?)', person, successor, at, isReplaced ? 'yes' : null)
       current = null
     },
     /** As the user or a photo said. */

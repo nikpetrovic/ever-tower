@@ -1,6 +1,7 @@
 import { createAdviser, hasProgram, thinkQuietly } from './advice.ts'
 import { createImportFolder } from './importFolder.ts'
 import { createBriefing } from './briefing.ts'
+import { createReplacements } from './replacements.ts'
 import { createCatchUp } from './catchUp.ts'
 import { createWorkflows } from './workflows.ts'
 import { execFile } from 'node:child_process'
@@ -62,6 +63,7 @@ async function main(): Promise<void> {
   const post: Post = createPost({ store, personOf: collector.personForSession, states: collector.states, links: { ...(claude && { claude }), ...(pi && { pi }), ...(copilot && { copilot }) }, pass: outbox.passOn, onChange: collector.outgoingChanged })
   const catchUp = createCatchUp({ store, items: collector.items, states: collector.states, outbox })
   const briefing = createBriefing({ store, items: collector.items, states: collector.states, send: outbox.send, canWrite: (id) => !store.isMailPaused() && post.problemOf(id) === null })
+  const replacements = createReplacements({ store, items: collector.items, states: collector.states, send: outbox.send, canWrite: (id) => !store.isMailPaused() && post.problemOf(id) === null, sessionsOf: collector.sessionsOf, onChange: () => { collector.peopleChanged(); void collector.refreshStates().catch((error) => console.error(error)) } })
   const queue = createQueue({ store, items: collector.items, states: collector.states, send: outbox.send, personOf: collector.personForSession, reportsDir: resolve(config.dataDir, 'research') })
   collector.onSteps(queue.changed)
   collector.subscribe((event) => { if (event.type === 'items') queue.look(event.items); else if (event.type === 'states') queue.look() })
@@ -75,13 +77,13 @@ async function main(): Promise<void> {
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
   const adviser = createAdviser({ think: thinkQuietly, isThere: (tool) => (tool === 'claude' || config[tool] !== undefined) && hasProgram(tool) })
   const imports = createImportFolder({ dir: config.workflowsDir ?? resolve(config.dataDir, 'workflows'), store, ai: adviser.ai })
-  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, suggester, signal, places, post, briefing, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
+  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, suggester, signal, places, post, briefing, replacements, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   catchUp.findOlder()
-  collector.subscribe((event) => { if (event.type === 'items' || event.type === 'states') { catchUp.look(); briefing.look() } })
+  collector.subscribe((event) => { if (event.type === 'items' || event.type === 'states') { catchUp.look(); briefing.look(); replacements.look() } })
   // Waiting for an answer also ends when nothing else happens.
-  setInterval(briefing.look, 30_000).unref()
+  setInterval(() => { briefing.look(); replacements.look() }, 30_000).unref()
   places.start()
   imports.start()
   // What the phone has sent in the meantime needs to know who is running.

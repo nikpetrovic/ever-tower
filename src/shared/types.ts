@@ -26,10 +26,12 @@ export interface Person {
   agent?: string | null
   /** Added on the page, so it can be removed there. */
   added?: true
-  /** Someone else does their work now, because their history was lost. Only their earlier messages are left. */
-  former?: { /** Person id */ by: string; name: string; at: string }
+  /** Someone else does their work now, because their history was lost or the user replaced them. Only their earlier messages are left. */
+  former?: { /** Person id */ by: string; name: string; at: string; /** By the user's decision. */ replaced?: true }
   /** Reincarnated: a new person who does the work of someone whose history was lost. */
   tookOver?: { /** Person id */ from: string; name: string; at: string }
+  /** Whose work the user has given them, next to their own. */
+  replaces?: { /** Person id */ from: string; name: string; at: string }[]
   /** What the user wants from them, apart from what their role says. Both texts may be empty. */
   assignment?: Assignment & { /** Last change */ at: string }
   /** Not employed yet: the user is still getting to know them. */
@@ -323,7 +325,18 @@ export interface WorkflowState extends Omit<Workflow, 'steps'> { steps: StepStat
 
 export interface QueueState { tasks: Task[]; /** Why the next task of a project has to wait. */ holdUps: Record<string, HoldUp>; /** How far the workers are, by the ID of the task. Only for tasks whose worker has written down its steps. */ progress?: Record<string, Progress> }
 
+/** A confirmed change of the team that isn't finished. */
+export interface ReplacementState {
+  id: string; leaving: string[]; successor: string; at: string
+  /** "handover": nothing has changed yet. "news": the change is made, and some still have to hear of it. */
+  stage: 'handover' | 'news'
+  /** Whose handover is missing, or who hasn't been told. */
+  waiting: string[]
+}
+
 export interface TowerState {
+  /** Missing in tests that don't need them. */
+  replacements?: ReplacementState[]
   /** Messages between agents. Missing in tests that don't need it. */
   mail?: MailState
   /** Missing in tests that don't need it. */
@@ -361,6 +374,7 @@ export interface TowerState {
 export type TowerEvent =
   | { type: 'items'; items: Item[]; removed: string[] }
   | { type: 'queue'; queue: QueueState }
+  | { type: 'replacements'; replacements: ReplacementState[] }
   | { type: 'imports'; imports: ImportState }
   | { type: 'states'; states: PersonState[] }
   | { type: 'running'; running: RunningAgent[] }

@@ -37,6 +37,7 @@ import { folderProblem, listFolders, saveFolder, toFolder } from './places.ts'
 import type { Places } from './places.ts'
 import type { Post } from './post.ts'
 import type { Briefing } from './briefing.ts'
+import type { Replacements } from './replacements.ts'
 import type { Suggester } from './suggest.ts'
 import { createdIsMan, fitsRole, isManIn, PORTRAITS } from '../shared/portraits.ts'
 import { isFixed, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
@@ -50,7 +51,7 @@ const MAX_PHOTO_BYTES = 2 * 1024 * 1024
 const KEEP_ALIVE_MS = 25_000
 const CONTENT_POLICY = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-interface Deps { config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; /** Without it, nobody briefs a new coordinator. */ briefing?: Pick<Briefing, 'begin' | 'look'>; /** Without it, no messages between agents are passed on. */ post?: Pick<Post, 'state' | 'pause' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
+interface Deps { /** Without it, nobody can be replaced. */ replacements?: Replacements; config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; /** Without it, nobody briefs a new coordinator. */ briefing?: Pick<Briefing, 'begin' | 'look'>; /** Without it, no messages between agents are passed on. */ post?: Pick<Post, 'state' | 'pause' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -195,6 +196,18 @@ function addRoles(app: FastifyInstance, { store, collector, config }: Deps, ownR
     store.deleteRole(role)
     return reply.code(204).send()
   })
+}
+
+/** Only the page calls these, after the user has confirmed what it showed. */
+function addReplacements(app: FastifyInstance, replacements: Replacements): void {
+  const ids = z.array(z.string().min(1)).max(100)
+  app.post('/api/replacements', (request, reply) => {
+    const { leaving, successor, told } = z.object({ leaving: ids, successor: z.string().min(1), told: ids }).parse(request.body)
+    const problem = replacements.begin([...new Set(leaving)], successor, [...new Set(told)])
+    return problem ? refuse(reply, 409, problem) : reply.code(204).send()
+  })
+  app.delete<{ Params: { id: string } }>('/api/replacements/:id', (request, reply) =>
+    (replacements.cancel(request.params.id) ? reply.code(204).send() : refuse(reply, 409, 'It is too late: the change has been made already.')))
 }
 
 function addPeople(app: FastifyInstance, { store, collector, outbox, employer, briefing }: Deps, photosDir: string): void {
@@ -506,12 +519,13 @@ export function buildServer(deps: Deps): FastifyInstance {
     return refuse(reply, status, status >= 500 ? 'Something went wrong in ever-tower. See its terminal for details.' : error.message)
   })
   addProtection(app, config)
-  addLiveEvents(app, [collector, ...(queue ? [queue] : []), ...(signal ? [signal] : []), ...(places ? [places] : []), ...(post ? [post] : []), ...(imports ? [imports] : [])])
+  addLiveEvents(app, [collector, ...(queue ? [queue] : []), ...(signal ? [signal] : []), ...(places ? [places] : []), ...(post ? [post] : []), ...(imports ? [imports] : []), ...(deps.replacements ? [deps.replacements] : [])])
   if (settings) addPlaces(app, settings, config.claudeDir)
   if (signal) addSignal(app, signal)
   addConversations(app, deps)
   addPeople(app, deps, photosDir)
   addYourPhoto(app, photosDir)
+  if (deps.replacements) addReplacements(app, deps.replacements)
   const ownRoles = createOwnRoles({ store, config, roles: collector.rolesWithFiles })
   addRoles(app, deps, ownRoles)
   if (imports && adviser) addImports(app, { store, ownRoles, roles: collector.rolesWithFiles, imports, adviser })
@@ -524,7 +538,7 @@ export function buildServer(deps: Deps): FastifyInstance {
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {
       people: store.people(), seed: store.seed(), usedPhotos: store.usedPhotos(), states: collector.states(), running: collector.running(), roles: collector.rolesWithFiles(), ...(config.rolesDir && { rolesDir: config.rolesDir }), projects: employer ? projectsToMeetIn(store) : [], conversations: store.conversations(), items: [...collector.items(), ...(signal?.items() ?? [])], ...(signal && { signal: signal.state() }), ...(places && { places: places.list() }), ...(post && { mail: post.state() }), warnings: collector.warnings(), ...(workflows && { workflows: workflows.list() }), ...(queue && { queue: queue.state(), groups: groupStates(store) }), ...(imports && { imports: imports.state() }),
-      yourPhoto: findYourPhoto(photosDir),
+      yourPhoto: findYourPhoto(photosDir), ...(deps.replacements && { replacements: deps.replacements.state() }),
     }
     return reply.header('cache-control', 'no-store').send(state)
   })

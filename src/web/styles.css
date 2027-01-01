@@ -939,3 +939,8 @@ p.queue-hold { display: block; }
 @media (max-width: 760px) { .tasks-page { padding: 16px 12px 30px; } .project-lane > header, .lane-second { grid-template-columns: minmax(0, 1fr); } .project-lane > header > .button { justify-self: start; } .board { grid-template-columns: minmax(0, 1fr); } .signs, .lane-parts { padding-left: 20px; } }
 @media (max-width: 760px) { .settings-page { padding: 16px 12px 30px; } .your-photo { grid-template-columns: minmax(0, 1fr); } }
 .flow-lead { display: grid; gap: 6px; margin: 12px 0 14px; }
+
+.replace h2 { margin: 18px 0 6px; font-size: 16px; }
+.replace ol { margin: 0; padding-left: 20px; }
+.replace li + li { margin-top: 6px; }
+.dialog .replace-news { max-height: none; overflow: visible; margin: 10px 0 0; padding: 10px 14px; border-left: 3px solid var(--strong-line); background: var(--panel); white-space: pre-line; }

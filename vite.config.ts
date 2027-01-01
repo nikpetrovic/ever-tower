@@ -17,6 +17,10 @@ const proxy: ProxyOptions = {
 export default defineConfig({
   root: 'src/web',
   plugins: [react()],
-  build: { outDir: '../../dist', emptyOutDir: true },
+  build: {
+    // React changes rarely, and keeps the page's own file below the size Vite warns about.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'react', test: /node_modules\/(?:react|react-dom|scheduler)\// }] } } },
+    outDir: '../../dist', emptyOutDir: true,
+  },
   server: { host: '127.0.0.1', cors: false, proxy: { '/api': proxy, '/photos': proxy } },
 })
