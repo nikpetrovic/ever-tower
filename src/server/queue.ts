@@ -21,7 +21,7 @@ import type { Store } from './store.ts'
 const LONGEST_TITLE = 120
 const LONGEST_TEXT = 10_000
 
-const STATUS_TEXT: Record<Task['status'], string> = { draft: 'draft, waits for the user to queue it', waiting: 'in the queue', working: 'in progress', needsYou: 'needs the user', done: 'done' }
+const STATUS_TEXT: Record<Task['status'], string> = { draft: 'draft, waits for the user to queue it', onHold: 'on hold, rests until the user brings it back', waiting: 'in the queue', working: 'in progress', needsYou: 'needs the user', done: 'done' }
 const DONE_SHOWN = 5
 const REPORT_SHOWN = 400
 /** Enough for a comparison of several options. */

@@ -83,6 +83,7 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
           <div><dt>In progress</dt><dd>{count('working')}</dd></div>
           <div><dt>In the queue</dt><dd>{count('waiting')}</dd></div>
           <div><dt>Drafts</dt><dd>{count('draft')}</dd></div>
+          {count('onHold') > 0 && <div><dt>On hold</dt><dd>{count('onHold')}</dd></div>}
         </dl>
         {chats?.isOpen && <button type="button" className="button page-chat" aria-pressed="true" onClick={chats.close}><Bubble size={18} />Chat</button>}
         {chats && !chats.isOpen && partner && <ChatButton person={partner} onChat={chats.here} as="page" />}
@@ -92,7 +93,7 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
       {requests.length > 0 && !editing && (
         <nav className="request-chips" aria-label="Requests">
           <button type="button" aria-pressed={!request} onClick={() => go({})}>All projects</button>
-          {requests.map((r) => <button key={r.id} type="button" aria-pressed={r === request} onClick={() => go({ request: r.id })}>{r.name} <small>{r.tasks.filter((t) => t.status === 'done').length} of {r.tasks.length} done</small></button>)}
+          {requests.map((r) => <button key={r.id} type="button" aria-pressed={r === request} onClick={() => go({ request: r.id })}>{r.name} <small>{r.tasks.some((t) => t.status === 'onHold') ? 'On hold' : `${r.tasks.filter((t) => t.status === 'done').length} of ${r.tasks.length} done`}</small></button>)}
         </nav>
       )}
       {editing ? (

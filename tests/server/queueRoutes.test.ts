@@ -42,6 +42,16 @@ it('changes the order, and takes a task out again', async () => {
   await act(b, 'draft')
   expect(status(b)).toBe('draft')
 })
+it('puts a task on hold, where it can be edited, and back at the end of the queue', async () => {
+  const [a, b] = [await add({ title: 'A' }), await add({ title: 'B' })]
+  for (const t of [a, b]) await act(t, 'queue', { seen: seen(t) })
+  expect((await act(a, 'hold')).statusCode).toBe(204)
+  expect((await act(a, 'hold')).statusCode).toBe(409)
+  expect((await call('PUT', `/api/tasks/${a.id}`, content({ title: 'A', goal: 'Less' }))).statusCode).toBe(204)
+  expect([status(a), (await act(a, 'queue', { seen: seen(a) })).statusCode]).toEqual(['onHold', 409])
+  expect((await act(a, 'queue', { seen: { ...seen(a), goal: 'Less' } })).statusCode).toBe(204)
+  expect(store.tasks().map((t) => [t.title, t.status])).toEqual([['B', 'waiting'], ['A', 'waiting']])
+})
 it('gives it to a free worker at once, who then keeps it', async () => {
   states = [{ personId: 'news-worker', status: 'idle', sessions: ['sam'] }]
   const t = await add()

@@ -57,6 +57,7 @@ export function TaskView({ task, all, progress, worker, isFirst, author, isKnown
       {task.report && (isStopped || needsDecision(task, all)) && <div className="task-report">{part(isStopped ? `What the ${task.lead ? 'lead' : 'worker'} said last` : 'Result', isStopped ? withoutNeeded(task.report) : task.report)}{isStopped && neededBlocks(task.report) !== '' && <MessageText text={neededBlocks(task.report)} />}</div>}
       {(status === 'needsYou' || status === 'working' || status === 'done') && answer}
       {status === 'waiting' && waits && <p className="role">{waits}</p>}
+      {status === 'onHold' && <p className="role">{request ? 'Rests until you bring the request back.' : 'Rests until you bring it back.'}</p>}
       {request && !onRequest && status === 'draft' && before.length > 0 && <p className="role">Starts after {before.map((b) => `“${b.title}”`).join(' and ')}</p>}
       {request?.showFirst && <p className="role">{request.decision !== null ? `You decided: ${request.decision || 'agreed'}` : 'You see the result first, before the next tasks start.'}</p>}
       {request && onRequest && <p className="role">Part of the request <button type="button" className="quiet" onClick={() => onRequest(request.id)}>{request.name}</button></p>}
@@ -71,9 +72,11 @@ export function TaskView({ task, all, progress, worker, isFirst, author, isKnown
       </details>
       <div className="flow-row">
         {status === 'draft' && isKnown && !request && button('Put into the queue', () => void act('queue'), 'primary')}
-        {(status === 'draft' || status === 'waiting') && button('Edit', onEdit)}
+        {status === 'onHold' && isKnown && !request && button('Put back into the queue', () => void act('queue'), 'primary')}
+        {(status === 'draft' || status === 'waiting' || status === 'onHold') && button('Edit', onEdit)}
         {status === 'waiting' && !isFirst && button('Do this next', () => void act('next'))}
-        {status === 'waiting' && button('Back to drafts', () => void act('draft'))}
+        {(status === 'waiting' || (status === 'onHold' && !request)) && button('Back to drafts', () => void act('draft'))}
+        {(status === 'draft' || status === 'waiting') && !request && button('Put on hold', () => void act('hold'))}
         {(status === 'working' || status === 'needsYou') && button('Mark as done', () => void act('done'))}
         {status === 'done' && task.lead && isKnown && onDraft && button('Make a task from it', onDraft, 'primary')}
         {status === 'done' && button('Copy back to drafts', () => void act('again'))}

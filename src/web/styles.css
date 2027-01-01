@@ -734,6 +734,8 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .pill.needsYou { background: #ffe3bd; color: #7a4100; }
 .pill.missing { background: #b3261e; color: #fff; }
 .pill.waiting { background: #e9edfb; color: #3f479c; }
+.pill.onHold { background: #e6e3ee; color: #51466e; }
+.on-hold { padding: 10px 14px; border-radius: 8px; background: #efecf6; }
 .pill.done { background: #dff3e4; color: #14602c; }
 
 /* How far a task is */
@@ -943,6 +945,8 @@ p.queue-hold { display: block; }
 .board-card b { font-weight: 600; }
 .board-card .bar { width: 100%; height: 6px; }
 .board-card.needsYou { border-color: #e07b00; background: #fffaf2; }
+.board > .on-hold-tasks { grid-column: 1 / -1; background: #efecf6; }
+.on-hold-tasks ul { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
 .board-card.done b { font-weight: 400; }
 .board-card:hover { border-color: var(--ink); }
 .board-card[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }

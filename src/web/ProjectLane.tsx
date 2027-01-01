@@ -26,6 +26,8 @@ const COLUMNS: { title: string; status: TaskStatus[]; about: string }[] = [
   { title: 'In progress', status: ['working', 'needsYou'], about: '' },
   { title: 'Done', status: ['done'], about: '' },
 ]
+/** Below the others, and only when there is something. */
+const ON_HOLD: (typeof COLUMNS)[number] = { title: 'On hold', status: ['onHold'], about: 'Rest until you bring them back' }
 const DONE_AT_FIRST = 5
 const MESSAGES_AT_FIRST = 6
 const time = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -154,7 +156,7 @@ export function ProjectLane({ project, isOpen, own, all, progress, holdUps, peop
   const lead = people.find((p) => isLead(p.role) && p.repo === project && !p.former && !p.candidate)
   const research = own.filter((t) => t.lead)
   const talks = talksWithOutside(project, people, items, sinceWhen(own, now))
-  const chosen = own.find((t) => t.id === taskId) ?? forUser(own, all)[0] ?? (['working', 'draft', 'waiting'] as const).flatMap((s) => own.find((t) => t.status === s) ?? [])[0]
+  const chosen = own.find((t) => t.id === taskId) ?? forUser(own, all)[0] ?? (['working', 'draft', 'waiting', 'onHold'] as const).flatMap((s) => own.find((t) => t.status === s) ?? [])[0]
   const places = (request ?? []).flatMap((t, i) => (t.repo === project ? [{ task: t, place: i + 1 }] : []))
   const isFaded = request !== null && places.length === 0
   const workflow = workflows.find((w) => w.repo === project && Boolean(w.lead) === Boolean(chosen?.lead) && (chosen?.workflow ? w.name === chosen.workflow : w.isDefault))
@@ -186,12 +188,12 @@ export function ProjectLane({ project, isOpen, own, all, progress, holdUps, peop
           {own.length === 0 && <p className="hint">No tasks yet. Write one here, or talk with a coordinator, who writes them for you.</p>}
           {own.length > 0 && (
             <div className="board">
-              {COLUMNS.map(({ title, status, about }) => {
+              {[...COLUMNS, ...(own.some((t) => t.status === 'onHold') ? [ON_HOLD] : [])].map(({ title, status, about }) => {
                 const found = own.filter((t) => status.includes(t.status))
                 const sorted = title === 'Done' ? found.toSorted((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? '')) : found
                 const shown = title === 'Done' && !showsAllDone ? sorted.slice(0, DONE_AT_FIRST) : sorted
                 return (
-                  <section key={title} aria-label={title}>
+                  <section key={title} aria-label={title} className={title === ON_HOLD.title ? 'on-hold-tasks' : undefined}>
                     <h3>{title} <span>{found.length}</span></h3>
                     {about && <small>{about}</small>}
                     <ul>{shown.map((t) => <li key={t.id}><Card task={t} all={all} progress={progress[t.id]} isChosen={t === chosen} onChoose={() => onOpen(t.id)} /></li>)}</ul>
