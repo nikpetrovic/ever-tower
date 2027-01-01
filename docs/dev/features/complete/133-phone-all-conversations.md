@@ -18,5 +18,5 @@ The phone only got the messages of the one conversation Signal is in. When the u
 ## Answers from the phone
 
 - **A reply in Signal** goes to the agent who wrote that message, in its conversation, with a quote of what was shown. It settles the question only when the phone had the whole of it.
-- **A short text without a reply** (up to 20 characters) isn't passed on when the last message on the phone came from someone outside the conversation. Otherwise a "yes" to one agent could approve something for another. EverTower says so, and how to do it.
+- **A text without a reply** isn't passed on when the last message on the phone came from another conversation, unless it begins with a name or @all, or its writer is the only agent in the conversation (see 134). Otherwise a "yes" to one agent could approve something for another. EverTower says so, and how to do it.
 - Everything else works as before, such as "Hey Max".

@@ -12,6 +12,7 @@ import type { Received, SignalCli } from './signalCli.ts'
 import { SignalError } from './signalCli.ts'
 import { elsewhereText, isForUser, quoteOfShown } from './signalElsewhere.ts'
 import { createTiming, timingShape } from './signalTiming.ts'
+import { OWN_COPY, STOPPED, UNSURE } from './store.ts'
 import type { SignalRow, Store } from './store.ts'
 
 const CODE_VALID_MS = 10 * 60_000
@@ -22,8 +23,6 @@ const TOO_LATE_MS = 60 * 60_000
 /** An answer to what the user typed in the session itself. */
 const QUICK_ANSWER_MS = 60_000
 const LONGEST_TEXT = 10_000
-/** Up to here a message may be a mere “yes”, which has to reach the right agent. */
-const SHORT_ANSWER = 20
 const FIRST_RETRY_MS = 5000
 const LONGEST_RETRY_MS = 5 * 60_000
 /** Rows with only a part of a message. */
@@ -124,7 +123,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   }
 
   // Nobody knows whether these arrived, and sending them again by itself could double them.
-  for (const r of store.signalMessagesIn('sending')) store.setSignalMessage(r.key, 'failed', 'EverTower stopped while it was being sent, so it may have arrived.', r.stamps)
+  for (const r of store.signalMessagesIn('sending')) store.setSignalMessage(r.key, 'failed', STOPPED, r.stamps)
   for (const r of store.signalMessagesIn('waiting').filter((r) => r.kind === 'phone')) store.setSignalMessage(r.key, 'received', 'Not passed on, because EverTower stopped. Send it again if it still holds.')
 
   const lose = (problem: string) => {
@@ -137,8 +136,6 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
 
   /** What the user has asked to send again goes out whatever they are doing. */
   const again = new Set<string>()
-  /** The last message of an agent that the phone got. */
-  let lastCopy: SignalRow | null = null
   let isPumping = false
   /** Sends what waits, one after the other, so that everything arrives in its order. */
   const pump = async (): Promise<void> => {
@@ -169,11 +166,10 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
         stamps.push(timestamp)
       }
       setRow(key, 'sent', null, stamps)
-      if (isCopy) lastCopy = row
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       const isPart = stamps.length > row.stamps.length ? ' Only its beginning arrived.' : ''
-      setRow(key, 'failed', error instanceof SignalError && error.unknown ? `Signal CLI didn’t say whether it arrived.${isPart}` : `Signal couldn’t deliver it.${isPart}`, stamps)
+      setRow(key, 'failed', error instanceof SignalError && error.unknown ? `${UNSURE}${isPart}` : `Signal couldn’t deliver it.${isPart}`, stamps)
       if (/untrusted/i.test(message)) lose(CHANGED)
       else if (state.undelivered !== undelivered()) show(withoutCount(state))
     }
@@ -194,7 +190,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     if (item.from.type !== 'you' || item.to?.type !== 'person' || !item.outgoing || isFromPhone(item.id) || NOTES.some((n) => item.id.startsWith(n))) return null
     if ((item.outgoing.state === 'sending' && !isAnswered) || item.outgoing.state === 'failed') return null
     // Every agent has its own copy of the user's message.
-    return { key: `copy:${item.id.slice(0, -item.to.personId.length - 1)}`, text: `You, in EverTower: ${item.text}` }
+    return { key: `copy:${item.id.slice(0, -item.to.personId.length - 1)}`, text: `${OWN_COPY}${item.text}` }
   }
   /** What is for the user in all other conversations. */
   const copyElsewhere = (among: Item[]): boolean => {
@@ -206,10 +202,10 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
       if (!person || (item.forYou !== 'open' && now() - Date.parse(item.at) > TOO_LATE_MS)) return false
       // It may have been sent while Signal was in its conversation.
       if (store.signalMessage(`copy:${item.id}`) || store.signalMessage(`${ANSWERED}${item.id}`)) return false
-      const isHere = here.some((p) => p.id === person.id)
+      const isOnlyHere = here.length === 1 && here[0]!.id === person.id
       // Who answers that soon is still being read in the session.
       if (item.typedAt !== undefined && !summaryIn(item.text) && Date.parse(item.at) - Date.parse(item.typedAt) < QUICK_ANSWER_MS) return false
-      const { text, isWhole } = elsewhereText(item, person.name, plainText, !isHere)
+      const { text, isWhole } = elsewhereText(item, person.name, plainText, !isOnlyHere)
       return add({ key: `${isWhole ? 'copy:' : ANSWERED}${item.id}`, kind: 'elsewhere', chat: item.chat ?? '', text, item: item.id, state: 'waiting' })
     }).length > 0
   }
@@ -439,11 +435,14 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     const reply = { quote: isWhole ? quoteOf(item) : quoteOfShown(about.text), answers: isWhole && item.forYou === 'open' ? item.id : null }
     void passOn(place ?? { id: '', name: person.name, members: [person.id], updates: 'none' }, text, sentAt, quoted, [person], reply).catch((error) => console.error(error))
   }
-  /** Who wrote the last message on the phone, when they don't get what is written there without a reply. */
-  const strangerLast = (here: Person[]): Person | undefined => {
-    if (lastCopy?.kind !== 'elsewhere') return undefined
-    const item = items().find((i) => i.id === lastCopy!.item)
-    return known().find((p) => item?.from.type === 'person' && p.id === item.from.personId && !here.some((h) => h.id === p.id))
+  /** Why a message that isn't a reply could be meant for someone else: the last one on the phone came from another conversation. */
+  const unclearFor = (here: Person[]): string | null => {
+    const last = store.lastSignalCopy(settings.paired ?? '')
+    if (last?.kind !== 'elsewhere') return null
+    const item = items().find((i) => i.id === last.item)
+    const writer = known().find((p) => item?.from.type === 'person' && p.id === item.from.personId)
+    if (writer && here.length === 1 && here[0]!.id === writer.id) return null
+    return `The last message was from ${writer ? `${writer.name}, in ` : ''}another conversation.`
   }
 
   /** Signal CLI may pass on what has waited before it says that it is ready. */
@@ -506,11 +505,11 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     if (files.length > 0) tell('only the text was passed on, not the files.')
     if (isOnlySignal(chat)) return
     if (reason) return refuseOld(text, reason)
-    const stranger = message.quote || greeted || text.startsWith('@') || text.length > SHORT_ANSWER ? undefined : strangerLast(here)
-    if (stranger) {
-      const why = `The last message was from ${stranger.name}, who isn’t in “${chat.name}”.`
+    // Only a reply to a message of this conversation, or a name, says clearly who is meant.
+    const why = about?.kind === 'copy' || greeted || text.startsWith('@') ? null : unclearFor(here)
+    if (why) {
       setRow(`phone:${sentAt}`, 'received', `Not passed on. ${why}`)
-      return tell(`your message ${startOf(text)} wasn’t passed on. ${why} Reply to that message to answer it, or begin with @all to write to this conversation.`)
+      return tell(`your message ${startOf(text)} wasn’t passed on. ${why} Reply to that message to answer it, or begin with a name or @all to write to “${chat.name}”.`)
     }
     void passOn(chat, text, sentAt, message.quote?.id, greeted?.to).catch((error) => console.error(error))
   }
