@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { gather } from '../shared/broadcast.ts'
 import { countForUser } from '../shared/holdUps.ts'
 import { directChat, isChat } from '../shared/chat.ts'
@@ -8,6 +8,7 @@ import { selectItems } from '../shared/select.ts'
 import type { Filters } from '../shared/select.ts'
 import type { Console, Conversation, Item, Person, RunningAgent, TowerState } from '../shared/types.ts'
 import { AgentDialog } from './AgentDialog.tsx'
+import { ReplaceDialog, ReplacementNotice } from './ReplaceDialog.tsx'
 import { CandidateDialog } from './CandidateDialog.tsx'
 import type { TypedAssignment } from './CandidateBar.tsx'
 import { ChatView } from './ChatView.tsx'
@@ -102,6 +103,17 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [typed, setTyped] = useState<Readonly<Record<string, TypedAssignment>>>({})
   /** Someone who needs a successor, or nobody in particular. */
   const [isMeeting, setMeeting] = useState<{ succeeds?: Person; group?: GroupState } | false>(false)
+  const changes = (state.replacements ?? []).map((r) => <ReplacementNotice key={r.id} replacement={r} people={everyone} onChanged={reload} />)
+  const [replacing, setReplacing] = useState<Person | null>(null)
+  const closeReplacing = useCallback(() => setReplacing(null), [])
+  // Who is in the team changes on the server, some time after the confirmation.
+  const stages = (state.replacements ?? []).map((r) => `${r.id} ${r.stage}`).join()
+  const knownStages = useRef(stages)
+  useEffect(() => {
+    if (knownStages.current === stages) return
+    knownStages.current = stages
+    void reload()
+  }, [stages, reload])
   const closeMeeting = useCallback(() => setMeeting(false), [])
   /** Without groups of people who aren't here. */
   const inUse = useMemo(() => state.conversations.filter((c) => c.members === 'all' || isChat(c) || everyone.some((p) => c.members.includes(p.id))), [state.conversations, everyone])
@@ -240,11 +252,11 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
           <ResizeEdge label="Width of the menu" side="right" width={menuWidth} min={MENU.min} max={widestMenu} standard={MENU.standard} onWidth={setMenuWidth} />
         </div>}
         {isOnTasks && <main>
-          <Notices connected={connected} warnings={warnings} />
+          <Notices connected={connected} warnings={warnings} />{changes}
           <TasksPage place={tasksPlace} onPlace={setTasksPlace} queue={state.queue!} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} items={items} onSaved={reload} onShow={showInList} onMeet={() => setMeeting({})} />
         </main>}
         {isOnSettings && <main>
-          <Notices connected={connected} warnings={warnings} />
+          <Notices connected={connected} warnings={warnings} />{changes}
           <SettingsPage photo={yourPhoto} suggests={suggests} onSuggests={(on) => setSuggestions(on ? 'on' : 'off')} mail={state.mail} signal={state.signal} onSignal={() => setShowsSignal(true)} places={state.places} onSaved={reload} />
         </main>}
         {!isOnPage && <main>
@@ -264,7 +276,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
             {unseen.length > 0 && !isNew && <button type="button" className="new-agents" onClick={() => openAgent(unseen[0]!)}>{unseen.length} new agent{unseen.length > 1 && 's'}</button>}
             {hasPanel && !isNew && <button type="button" className={openCount > 0 ? 'to-you-button waiting' : 'to-you-button'} aria-pressed={toYou === 'open'} onClick={() => setToYou(toYou === 'open' ? 'closed' : 'open')}>To you ({openCount})</button>}
           </header>
-          <Notices connected={connected} warnings={warnings} />
+          <Notices connected={connected} warnings={warnings} />{changes}
           {chat && <ChatView key={chat.id} conversation={chat} members={[...people, ...candidates].filter(isMember)} items={chatItems} feed={allItems} draft={draft} onDraft={setDraft} typed={typed[chat.id]} onTyped={(t) => setTyped((all) => ({ ...all, [chat.id]: t }))} onDecided={reload} />}
           {isNew && <Welcome running={running} places={state.places ?? []} onConnect={openAgent} />}
           {view === 'List' && !isNew && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
@@ -280,7 +292,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {showsRoles && <RoleDialog ai={state.imports?.ai ?? null} canMerge={state.imports !== undefined} places={state.places} rolesDir={state.rolesDir} roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} onClose={closeAgent} onAdded={reload} />}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
-        {profile && <Profile key={profile.id} person={profile} cantWrite={state.mail?.cant[profile.id]} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onChat={startChat} workflows={state.workflows} onWorkflows={openWorkflows} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
+        {replacing && <ReplaceDialog person={replacing} people={people} states={states} onClose={closeReplacing} onSaved={reload} />}
+        {profile && <Profile key={profile.id} person={profile} onReplace={state.replacements && (() => setReplacing(profile))} cantWrite={state.mail?.cant[profile.id]} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onChat={startChat} workflows={state.workflows} onWorkflows={openWorkflows} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
       </div>
     </ReadingContext></DirectoryContext>
   )

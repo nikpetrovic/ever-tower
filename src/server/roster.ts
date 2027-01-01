@@ -16,7 +16,7 @@ export interface Found { path: string; agent: string | null; tool: Tool; session
 export interface OwnedSession { session: string; person: string; tool: Tool; path: string }
 
 /** Someone whose work a new person has taken over. */
-export interface Succession { person: string; successor: string; at: string }
+export interface Succession { person: string; successor: string; at: string; /** By the user's decision. Otherwise the old history was lost. */ isReplaced?: boolean }
 export interface Fates { lost: ReadonlySet<string>; successions: Succession[]; /** Each with the one whose work they would take over. */ candidates?: ReadonlyMap<string, string | null> }
 
 /** The settings file and the added people together, everyone in the tool they work in now. */
@@ -32,15 +32,17 @@ export function withAdded(config: Config, rows: AddedRow[], owned: OwnedSession[
   const nameOf = (id: string) => all.find((p) => p.id === id)?.name ?? ''
   const fateOf = (id: string): Partial<Member> => {
     const next = successions.find((s) => s.person === id)
-    const last = successions.find((s) => s.successor === id)
+    const last = successions.find((s) => s.successor === id && !s.isReplaced)
+    const replaces = successions.filter((s) => s.successor === id && s.isReplaced).map((s) => ({ from: s.person, name: nameOf(s.person), at: s.at }))
     return {
-      ...(candidates?.has(id) && { candidate: true as const, ...(isAwaited(candidates.get(id)) && { succeeds: candidates.get(id)! }) }), ...(worksFrom.has(id) && { worksFrom: worksFrom.get(id)! }), ...(lost.has(id) && { lost: true }), ...(next && { former: { by: next.successor, name: nameOf(next.successor), at: next.at } }),
+      ...(replaces.length > 0 && { replaces }),
+      ...(candidates?.has(id) && { candidate: true as const, ...(isAwaited(candidates.get(id)) && { succeeds: candidates.get(id)! }) }), ...(worksFrom.has(id) && { worksFrom: worksFrom.get(id)! }), ...(lost.has(id) && { lost: true }), ...(next && { former: { by: next.successor, name: nameOf(next.successor), at: next.at, ...(next.isReplaced && { replaced: true as const }) } }),
       ...(last && { tookOver: { from: last.person, name: nameOf(last.person), at: last.at } }),
     }
   }
   /** A successor in another tool has the place of the one before in the project. */
   const isFromProject = (id: string): boolean => {
-    const before = successions.find((s) => s.successor === id)
+    const before = successions.find((s) => s.successor === id && !s.isReplaced)
     return all.some((p) => p.id === id && !p.tool) || (before !== undefined && isFromProject(before.person))
   }
   const people = all.map((m) => ({ ...m, ...fateOf(m.id) })).map(({ tool, agent, ...p }): Member => {
@@ -138,6 +140,18 @@ function takeOver(store: Store, old: Person, { id, name, isMan }: { id: string; 
     if (c.members === 'all' || !c.members.includes(old.id) || (hasChat && isChat(c) && c.members.length === 1)) continue
     // The old one stays a member, so that their messages stay there too.
     store.saveConversation({ ...c, members: [...c.members, id], name: isChat(c) ? c.name.replaceAll(old.name, () => name) : c.name })
+  }
+}
+
+/** Someone of the team gets the work of a colleague by the user's decision, and stays who they are. */
+export function replaceWith(store: Store, old: Person, { id }: Person, at: string, theirs: OwnedSession[]): void {
+  theirs.forEach(store.giveSession)
+  store.setSuccessor({ person: old.id, successor: id, at, isReplaced: true })
+  for (const c of store.conversations()) {
+    if (c.members === 'all' || !c.members.includes(old.id) || c.members.includes(id)) continue
+    // A conversation with only the old one stays as it is.
+    if (isChat(c) && !c.members.some((m) => m !== old.id && store.people().some((p) => p.id === m && !p.former))) continue
+    store.saveConversation({ ...c, members: [...c.members, id] })
   }
 }
 

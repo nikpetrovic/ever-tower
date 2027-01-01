@@ -28,7 +28,7 @@ export function AnswerPlaceHint({ item }: { item: Item }) {
   const tool = toolOf(item, author)
   const found = from.type === 'person' ? placeOf(item, states.find((s) => s.personId === from.personId), tool) : null
   if (!found) return null
-  if (author?.former) return <div className="answer-place console"><p>{author.name} can’t come back. {author.former.name} does this work now, but hasn’t read this message.</p></div>
+  if (author?.former) return <div className="answer-place console"><p>{author.name} {author.former.replaced ? 'has left the team' : 'can’t come back'}. {author.former.name} does this work now, but hasn’t read this message.</p></div>
   const { place, why, console, wakes } = found
   const name = author?.name
   const canResume = (why === 'closed' || (wakes && place !== 'here')) && sessionId !== undefined && /^[0-9a-f-]+$/.test(sessionId)

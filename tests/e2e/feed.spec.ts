@@ -672,6 +672,43 @@ test('moves someone from Claude Code to pi and back, as the same person', async 
   await expect(page.locator('main').getByText('Back in Claude.').first()).toBeVisible()
 })
 
+test('replaces an agent only after the user has confirmed it, and tells the others', async ({ page }) => {
+  const shot = (name: string) => process.env.SHOTS && page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) })
+  const heardBy = (name: string, session: string) => readFileSync(join(root, '.claude/projects', repo(name).replace(/[^a-zA-Z0-9]/g, '-'), `${session}.jsonl`), 'utf8')
+  append('ever-admin', 'aw', fx.agentName('Admin work', 'aw'), fx.userTurn('start', { sessionId: 'aw', cwd: repo('ever-admin') }))
+  append('ever-news', 'nw', fx.userTurn('start', { sessionId: 'nw', cwd: repo('ever-news') }))
+  append('ever-news', 'nl', fx.userTurn('start', { sessionId: 'nl', cwd: repo('ever-news') }))
+  setAgents(nora(), alex())
+  await page.goto(`http://localhost:${port}`)
+  const entry = (name: string) => page.locator('.sidebar .entry', { hasText: name })
+  await expect(entry('Alex W Admin').locator('.face')).not.toHaveAttribute('title', 'Offline', { timeout: 15_000 })
+  await entry('Nora L News').click()
+  await page.getByRole('button', { name: 'Replace', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Replace agents' })
+  await pick(dialog.getByLabel('Who takes over?'), /^Alex W Admin/)
+  await expect(dialog).toContainText('TEAM CHANGE, CONFIRMED BY ME IN EVERTOWER: Alex W Admin (worker) takes over the work of Nora L News.')
+  // All of it can be read.
+  expect(await dialog.locator('.replace-news').evaluate((e) => e.scrollHeight <= e.clientHeight + 1)).toBe(true)
+  await shot('replace-1-confirm')
+  await dialog.getByRole('button', { name: 'Confirm and tell everyone' }).click()
+
+  await expect(page.getByText('as soon as Nora L News has written a handover')).toBeVisible()
+  await expect.poll(() => heardBy('ever-news', 'nl'), { timeout: 6000 }).toContain('Please hand over to Alex W Admin')
+  expect(heardBy('ever-admin', 'aw')).not.toContain('TEAM CHANGE')
+  await shot('replace-2-handover')
+  const now = { sessionId: 'nl', cwd: repo('ever-news'), at: new Date(Date.now() + 1000).toISOString() }
+  append('ever-news', 'nl', fx.sent('Admin work', 'The contract is agreed.', { ...now, id: 'h1' }), fx.sentOk('h1', 'h1-msg', now))
+
+  await expect(entry('Nora L News')).toHaveCount(0, { timeout: 8000 })
+  await expect.poll(() => heardBy('ever-admin', 'aw'), { timeout: 6000 }).toContain('Nora L News has written you a handover')
+  await expect(page.getByText(/Sam W News.*will be told when they are running/)).toBeVisible()
+  await shot('replace-3-done')
+  setAgents(nora(), alex(), sam())
+  await expect.poll(() => heardBy('ever-news', 'nw'), { timeout: 15_000 }).toContain('From now on, write to Alex W Admin about it')
+  await entry('Alex W Admin').click()
+  await expect(page.getByRole('complementary', { name: 'Profile of Alex W Admin' })).toContainText('Also does the work of Nora L News')
+})
+
 test('someone whose history is gone gets a successor, who is clearly someone else', async ({ page }) => {
   const cwd = repo('ever-news')
   const history = (id: string) => join(root, '.claude/projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`)

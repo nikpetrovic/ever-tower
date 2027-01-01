@@ -30,6 +30,8 @@ interface Props {
   onSomeoneElse: (console: Console) => void
   /** Missing when nobody can be started from here. */
   onSuccessor?: (() => void) | undefined
+  /** Opens the window in which the user confirms it. */
+  onReplace?: (() => void) | undefined
   /** Of all projects. */
   workflows?: WorkflowState[] | undefined
   onWorkflows?: () => void
@@ -96,7 +98,7 @@ const HelpersPart = ({ workflow, onOpen }: { workflow: WorkflowState | undefined
   )
 }
 
-export function Profile({ person, roles, state, items, onClose, onSaved, onChat, onOnlyFrom, onSomeoneElse, onSuccessor, workflows = [], onWorkflows, cantWrite }: Props) {
+export function Profile({ person, roles, state, items, onClose, onSaved, onChat, onOnlyFrom, onSomeoneElse, onSuccessor, onReplace, workflows = [], onWorkflows, cantWrite }: Props) {
   const [editing, setEditing] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -116,7 +118,8 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onChat,
         <p className="role">{jobOf(person)} <Reincarnated person={person} />{state.roleProblem && <RoleOff />}</p>
         {!person.former && <ChatButton person={person} onChat={onChat} />}
         {person.tookOver && <p className="role hint">Took over from {person.tookOver.name} on {formatDay(person.tookOver.at)}, and doesn’t know what {person.tookOver.name} did or said.</p>}
-        {person.former && <p className="role hint">Couldn’t come back. {person.former.name} took over on {formatDay(person.former.at)}. Earlier messages stay here.</p>}
+        {person.former && <p className="role hint">{person.former.replaced ? 'You have replaced this agent.' : 'Couldn’t come back.'} {person.former.name} took over on {formatDay(person.former.at)}. Earlier messages stay here.</p>}
+        {person.replaces && <p className="role hint">Also does the work of {person.replaces.map((r) => `${r.name} (since ${formatDay(r.at)})`).join(' and ')}.</p>}
         {state.canMeetSuccessor && onSuccessor && <button type="button" className="button" onClick={onSuccessor}>Meet a successor</button>}
         {state.lost && <ObstacleBox obstacle={state.lost} />}
         {state.roleProblem && <><p className="error">{person.name} gets no messages until the role is active.</p><ObstacleBox obstacle={state.roleProblem} /></>}
@@ -151,6 +154,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onChat,
         <div className="profile-actions">
           <button type="button" className="button" onClick={() => onOnlyFrom(person.id)}>Show only messages from {person.name}</button>
           {!person.former && <button type="button" className="quiet" aria-expanded={editing} onClick={() => setEditing(!editing)}>Edit profile</button>}
+          {onReplace && !person.former && !person.candidate && <button type="button" className="quiet" onClick={onReplace}>Replace</button>}
           {person.added && !person.former && <button type="button" className="quiet" onClick={() => void remove()}>Remove from EverTower</button>}
         </div>
         {error && <p className="error" role="alert">{error}</p>}

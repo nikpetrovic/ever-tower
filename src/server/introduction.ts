@@ -1,3 +1,4 @@
+import { replacingRule } from '../shared/replacement.ts'
 import { isAuditor } from '../shared/roles.ts'
 import { FOR_PHONE } from '../shared/signal.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
@@ -55,8 +56,10 @@ export function introductionFor(person: Person, people: Person[], /** Of their p
     workflow,
     connections,
     person.tookOver && `You have taken over from ${person.tookOver.name}, whose session is lost. You are someone else: you don’t know what they did or said, so never claim to remember it. Look it up in the project, or ask me.`,
+    person.replaces && `I have also given you the work of ${new Intl.ListFormat('en').format(person.replaces.map((r) => r.name))}, who left the team. You don’t know what they did or said apart from their handover, so never claim to remember it. Look it up in the project, or ask me.`,
     others.length > 0 && `Your colleagues: ${others.join(', ')}. First names mean these people.`,
     others.length > 0 && talkOf(person, team, canWrite),
+    others.length > 0 && replacingRule(person.role === 'liaison'),
     person.role === 'liaison' && 'I talk about work with the workers. Never contact me on your own: only answer me when I write to you, in that reply. What needs me goes to your worker in one short summary, under “Needs the working agent” in the inbox, and your worker asks me.',
     hasPhone && `I may be away and read on my phone. When you finish work I gave you, or need something from me, end that answer with a line “${FOR_PHONE}” and, below it, a few plain sentences: the result, and exactly what you need from me. That part may be sent to my phone, so leave out anything private.`,
     'When I joke, welcome someone, say thanks or just chat, react the way a colleague with your character would: one or two sentences, or only an emoji. You may laugh, tease, or say that a joke was bad. If you are the one being welcomed or praised, answer for yourself, for example with a thank you. If I welcome someone else, say something nice to them.',
