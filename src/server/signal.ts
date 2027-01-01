@@ -12,7 +12,7 @@ import type { Received, SignalCli } from './signalCli.ts'
 import { SignalError } from './signalCli.ts'
 import { elsewhereText, isForUser, quoteOfShown } from './signalElsewhere.ts'
 import { createTiming, timingShape } from './signalTiming.ts'
-import { OWN_COPY, STOPPED, UNSURE } from './store.ts'
+import { OWN_COPY } from './store.ts'
 import type { SignalRow, Store } from './store.ts'
 
 const CODE_VALID_MS = 10 * 60_000
@@ -123,7 +123,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   }
 
   // Nobody knows whether these arrived, and sending them again by itself could double them.
-  for (const r of store.signalMessagesIn('sending')) store.setSignalMessage(r.key, 'failed', STOPPED, r.stamps)
+  for (const r of store.signalMessagesIn('sending')) store.setSignalMessage(r.key, 'failed', 'EverTower stopped while it was being sent, so it may have arrived.', r.stamps)
   for (const r of store.signalMessagesIn('waiting').filter((r) => r.kind === 'phone')) store.setSignalMessage(r.key, 'received', 'Not passed on, because EverTower stopped. Send it again if it still holds.')
 
   const lose = (problem: string) => {
@@ -157,6 +157,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     // The user is back, and sees it on the page.
     if (isCopy && !timing.isOpen() && !again.has(key)) return setRow(key, 'dropped', 'You were using EverTower again before it was sent.')
     again.delete(key)
+    store.trySignalMessage(key)
     setRow(key, 'sending', null, row.stamps)
     // Parts of an earlier try may be on the phone too, and can be replied to.
     const stamps = [...row.stamps]
@@ -168,8 +169,9 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
       setRow(key, 'sent', null, stamps)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      if (error instanceof SignalError && !error.unknown && stamps.length === row.stamps.length) store.undoSignalTry(key, row.tried ?? null)
       const isPart = stamps.length > row.stamps.length ? ' Only its beginning arrived.' : ''
-      setRow(key, 'failed', error instanceof SignalError && error.unknown ? `${UNSURE}${isPart}` : `Signal couldn’t deliver it.${isPart}`, stamps)
+      setRow(key, 'failed', error instanceof SignalError && error.unknown ? `Signal CLI didn’t say whether it arrived.${isPart}` : `Signal couldn’t deliver it.${isPart}`, stamps)
       if (/untrusted/i.test(message)) lose(CHANGED)
       else if (state.undelivered !== undelivered()) show(withoutCount(state))
     }
