@@ -216,17 +216,26 @@ const isPersonal = (o: Pick<OutgoingRow, 'id' | 'audience' | 'answers' | 'also'>
 
 /** Where the user last wrote to a session before a time: in a conversation, or in the session itself. */
 type LastWritten = (sessionId: string, at: string) => { chat?: string | undefined; typedAt?: string }
-/** An agent's words belong to the conversation where the user last wrote to that session. */
+/** An agent's words belong to the conversation where the user last wrote to that session.
+ *  Of someone who introduces the work to a candidate, only the answer does: what they say after it is about their own work. */
 function chatsOf(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>): LastWritten {
   const { typed } = facts
-  const all = [...[...replies].filter(([, o]) => !o.removes).map(([r, o]) => [r, o.chat] as const), ...passedIn(facts)]
-  const written = Map.groupBy(all.map(([r, chat]) => ({ sessionId: r.sessionId, at: time(r.at), chat })).toSorted((a, b) => a.at - b.at), (w) => w.sessionId)
+  const introducing = new Set(facts.outgoing.filter((o) => o.id.startsWith(INTRODUCE)).map((o) => `${o.chat} ${o.to}`))
+  const receiverOf = new Map(facts.meetingLetters.map((l) => [`letter:${l.id}`, l.to]))
+  const all = [
+    ...[...replies].filter(([, o]) => !o.removes).map(([r, o]) => ({ r, chat: o.chat, to: o.to })),
+    ...[...passedIn(facts)].map(([r, chat]) => ({ r, chat, to: receiverOf.get(r.fromAddress)! })),
+  ]
+  const closed = introducing.size > 0 ? Map.groupBy(facts.closings, (c) => c.sessionId) : new Map<string, Facts['closings']>()
+  const hasAnswered = (sessionId: string, from: number, until: number) => (closed.get(sessionId) ?? []).some((c) => time(c.at) > from && time(c.at) < until)
+  const written = Map.groupBy(all.map(({ r, chat, to }) => ({ sessionId: r.sessionId, at: time(r.at), chat, isGuest: introducing.has(`${chat} ${to}`) })).toSorted((a, b) => a.at - b.at), (w) => w.sessionId)
   const typedIn = Map.groupBy(typed.toSorted((a, b) => time(a.at) - time(b.at)), (t) => t.sessionId)
   return (sessionId, at) => {
     const last = written.get(sessionId)?.findLast((w) => w.at <= time(at))
     // What the user typed in the console since then belongs to no conversation.
     const typedAt = typedIn.get(sessionId)?.findLast((t) => time(t.at) > (last?.at ?? -Infinity) && time(t.at) <= time(at))?.at
-    return typedAt !== undefined ? { typedAt } : { chat: last?.chat }
+    if (typedAt !== undefined) return { typedAt }
+    return { chat: last?.isGuest && hasAnswered(sessionId, last.at, time(at)) ? undefined : last?.chat }
   }
 }
 

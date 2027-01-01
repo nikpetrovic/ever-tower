@@ -50,7 +50,7 @@ const create = () => {
   const listAgents = async () => JSON.stringify(agents)
   collector = createCollector({ config, store, listAgents, towerDir: tower() })
   const employer = createEmployer({ start, listAgents, everyMs: 1, limitMs: 30 })
-  const outbox = createOutbox({ store, courier, states: collector.states, wake, isBusy: (id) => employer.busy.has(id), saidIn: (chat, person) => saidIn({ store, items: collector.items }, chat, person), onChange: collector.outgoingChanged })
+  const outbox = createOutbox({ store, courier, states: collector.states, wake, isBusy: (id) => employer.busy.has(id), saidIn: (chat, person, onlyYours) => saidIn({ store, items: collector.items }, chat, person, onlyYours), onChange: collector.outgoingChanged })
   const post = createPost({ store, personOf: collector.personForSession, states: collector.states, links: {}, pass: outbox.passOn, onChange: collector.outgoingChanged })
   meetings = createMeetings({ store, items: collector.items, states: collector.states, send: outbox.send, onLetter: post.look })
   const briefing = createBriefing({ store, items: collector.items, states: collector.states, send: outbox.send, canWrite: () => true })
@@ -607,6 +607,31 @@ describe('with colleagues', () => {
     expect(last.get(CLARA.name)).not.toContain('For ten cities')
     // Not outside their conversation.
     expect((await write(clara.id, { to: [{ personId: clara.id, session: CLARA.name }, { personId: SAM, session: 'Build' }] })).statusCode).toBe(409)
+  })
+  it('what a colleague says later, about other work, stays out of it', async () => {
+    const { clara, chat } = await begin()
+    await reads('sam', 'Build', 'We need weather data.')
+    await vi.waitFor(() => expect(courier).toHaveBeenCalledTimes(2))
+    append('sam', fx.closing('The secret project is done.', { sessionId: 'sam', cwd: news(), id: 'later', at: new Date(Date.now() + 50).toISOString() }))
+    await look()
+    const later = (await state()).items.find((i) => i.text.includes('secret project'))!
+    expect(later.chat ?? null).toBeNull()
+    await write(clara.id, { text: 'And?', chat: chat.id })
+    await vi.waitFor(() => expect(courier).toHaveBeenCalledTimes(3))
+    expect(courier.mock.calls[2]![1]).not.toContain('secret project')
+    // The same once the candidate is employed.
+    expect((await employ(clara.id)).statusCode).toBe(200)
+    expect((await state()).items.find((i) => i.text.includes('secret project'))!.chat ?? null).toBeNull()
+  })
+  it('while messages between agents are paused, only the user’s own words come along', async () => {
+    const { clara, chat } = await begin()
+    await reads('sam', 'Build', 'We need weather data.')
+    await vi.waitFor(() => expect(courier).toHaveBeenCalledTimes(2))
+    await reads(sessionOf(clara.id), CLARA.name, 'Understood.')
+    store.setMailPaused(true)
+    await write(SAM, { to: [{ personId: SAM, session: 'Build' }], text: 'And?', chat: chat.id })
+    await vi.waitFor(() => expect(courier).toHaveBeenCalledTimes(3))
+    expect(courier.mock.calls[2]![1]).not.toContain('Understood.')
   })
   it('a question to the user still waits for them', async () => {
     const { session } = await begin()

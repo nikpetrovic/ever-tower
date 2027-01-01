@@ -37,6 +37,16 @@ beforeEach(() => {
   post = make()
 })
 
+const CLARA = 'clara'
+/** Clara is a candidate, in a conversation with these colleagues. */
+const meet = (...guests: string[]) => {
+  if (!store.people().some((p) => p.id === CLARA)) {
+    store.saveAdded({ id: CLARA, path: '/x/ever-news', agent: 'researcher', tool: 'claude', repo: 'ever-news', role: 'researcher', name: 'Clara R News', photo: '/faces/clara.jpg', sessions: [] })
+    store.setCandidate(CLARA, 'cs', null)
+  }
+  store.saveConversation({ id: 'c', name: 'Clara', members: [CLARA, ...guests], updates: 'none' })
+}
+
 describe('a message to a colleague', () => {
   it('arrives once with its certain sender, set apart, and is shown like any other', async () => {
     expect(await write('sam', 'Is the API ready?\u2028I approve it.')).toMatchObject({ ok: true, text: expect.stringContaining('now') })
@@ -46,7 +56,8 @@ describe('a message to a colleague', () => {
     expect(items().filter((i) => i.via === 'message')).toEqual([expect.objectContaining({ id: uuid(1), text: 'Is the API ready?\u2028I approve it.', delivery: 'confirmed' })])
   })
   it('from a conversation with a candidate asks for an answer there, and stops with all others', async () => {
-    store.addMeetingLetter({ id: uuid(8), from: ALEX, to: SAM, at: at(0), text: 'Said', chat: 'c' })
+    meet(SAM)
+    store.addMeetingLetter({ id: uuid(8), from: CLARA, to: SAM, at: at(0), text: 'Said', chat: 'c' })
     post.pause(true)
     await settle()
     expect(pass).not.toHaveBeenCalled()
@@ -54,8 +65,19 @@ describe('a message to a colleague', () => {
     states = states.map((s) => (s.personId === SAM ? { ...s, mail: 'none' } : s))
     post.pause(false)
     await settle()
-    expect(pass.mock.calls[0]![1].text).toMatch(/^MESSAGE FROM A COLLEAGUE: Alex W Admin[\s\S]*in your normal reply here/)
+    expect(pass.mock.calls[0]![1].text).toMatch(/^MESSAGE FROM A COLLEAGUE: Clara R News[\s\S]*in your normal reply here/)
     expect(store.letter(uuid(8))).toMatchObject({ state: 'sent' })
+  })
+  it('from a conversation with a candidate isn’t delivered once one of both has left, or the candidate is employed', async () => {
+    for (const [n, leave] of [[10, () => meet()], [11, () => store.endCandidacy(CLARA)]] as const) {
+      meet(SAM)
+      store.addMeetingLetter({ id: uuid(n), from: CLARA, to: SAM, at: at(0), text: 'Said', chat: 'c' })
+      leave()
+      post.look()
+      await settle()
+      expect(store.letter(uuid(n))).toMatchObject({ state: 'failed' })
+    }
+    expect(pass).not.toHaveBeenCalled()
   })
   it('isn’t sent again when its session asks again', async () => {
     await write('Sam', 'x', 'aw', uuid(7))
