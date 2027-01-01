@@ -333,6 +333,9 @@ small.lane-row-text { display: -webkit-box; -webkit-box-orient: vertical; -webki
 .receivers li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; max-width: 100%; padding: 2px 10px; border-radius: 14px; background: var(--chosen); font-size: 14px; font-weight: 600; }
 .everyone { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--chosen); font-size: 14px; }
 .everyone p { margin: 0; }
+.session-choice { display: grid; justify-items: start; gap: 5px; width: 100%; margin: 2px 0 4px; font-weight: 400; }
+p.session-choice { display: block; }
+.session-choice p { margin: 0; }
 .receivers .error { width: 100%; margin: 0; font-weight: 400; }
 .receivers .dropdown { display: inline-flex; max-width: 100%; vertical-align: middle; }
 .receivers .dropdown-field { padding: 1px 8px; border-radius: 4px; font-weight: 400; }

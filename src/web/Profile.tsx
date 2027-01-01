@@ -130,7 +130,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onChat,
         {state.sessions.length > 0 && (
           <>
             <h2>{state.sessions.length > 1 ? 'Open sessions' : 'Open session'}</h2>
-            {state.consoles ? <Consoles consoles={state.consoles} onSomeoneElse={onSomeoneElse} /> : <ul>{state.sessions.map((s, i) => <li key={i}>{s}</li>)}</ul>}
+            {state.consoles ? <Consoles consoles={state.consoles} state={state} onSomeoneElse={onSomeoneElse} /> : <ul>{state.sessions.map((s, i) => <li key={i}>{s}</li>)}</ul>}
           </>
         )}
         {state.restart && (

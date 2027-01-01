@@ -19,7 +19,7 @@ export interface Draft {
 }
 export const EMPTY_DRAFT: Draft = { text: '', answers: null, urgent: false, sessions: {}, lastTry: null }
 
-export interface DraftReceiver { person: Person; sessions: string[]; session: string | null; /** The chosen session, when it is no longer open. */ closed: string | null; /** Nobody is awake: sending opens this session again. */ asleep?: Asleep; /** Why nothing can be sent to them. */ blocked?: string }
+export interface DraftReceiver { person: Person; sessions: string[]; session: string | null; /** The chosen session, when it is no longer open. */ closed: string | null; /** Nobody is awake: sending opens this session again. */ asleep?: Asleep; /** Why nothing can be sent to them. */ blocked?: string; /** The session is the one the user has chosen for all messages. */ isSettled?: true; /** The session the user had chosen for all messages is closed. */ lost?: string; /** The user hasn't chosen the session. */ isDefault?: true }
 
 /** What the server needs to know about a receiver. */
 export const addressOf = ({ person, session, asleep }: DraftReceiver): { personId: string; session: string; wake?: string } =>
@@ -85,13 +85,15 @@ export function receiverFor(person: Person, draft: Draft, states: PersonState[])
   const sessions = [...new Set(state?.sessions ?? [])]
   if (state?.roleProblem) return { person, sessions, session: null, closed: null, blocked: state.roleProblem.reason }
   if (sessions.length === 0 && state?.asleep) return { person, sessions, session: state.asleep.name, closed: null, asleep: state.asleep }
+  const forAll = state?.chosen
   const chosen = draft.sessions[person.id]
   if (chosen !== undefined) {
     // Never another session than the chosen one.
     const isOpen = sessions.includes(chosen)
-    return { person, sessions, session: isOpen ? chosen : null, closed: isOpen ? null : chosen }
+    return { person, sessions, session: isOpen ? chosen : null, closed: isOpen ? null : chosen, ...(isOpen && forAll?.isOpen && forAll.name === chosen && { isSettled: true }) }
   }
-  return { person, sessions, session: sessions.length === 1 ? sessions[0]! : null, closed: null }
+  if (forAll?.isOpen) return { person, sessions, session: forAll.name, closed: null, isSettled: true }
+  return { person, sessions, session: sessions.length === 1 ? sessions[0]! : null, closed: null, ...(forAll && { lost: forAll.name }) }
 }
 
 /** Set for a message to everyone. An urgent one needs a tag: without it the user ticks the agents one by one. */
@@ -112,7 +114,7 @@ function broadcastReceiver(person: Person, draft: Draft, states: PersonState[]):
   const receiver = receiverFor(person, draft, states)
   if (receiver.session || receiver.closed || receiver.blocked) return receiver
   const working = states.find((s) => s.personId === person.id)?.consoles?.find((c) => c.status === 'working')?.name
-  return { ...receiver, session: working ?? receiver.sessions[0] ?? null }
+  return { ...receiver, session: working ?? receiver.sessions[0] ?? null, isDefault: true }
 }
 
 /** In a chat every member gets the message, without a tag. */

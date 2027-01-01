@@ -33,6 +33,7 @@ import { SettingsPage } from './SettingsPage.tsx'
 import { Sidebar } from './Sidebar.tsx'
 import { ToYouPanel } from './ToYouPanel.tsx'
 import { useNewAgents } from './useNewAgents.ts'
+import { useChosenSessions } from './useChosenSessions.ts'
 import { useStored } from './useStored.ts'
 import { leads } from '../shared/workflows.ts'
 import { useTower } from './useTower.ts'
@@ -87,7 +88,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const [target, setTarget] = useState<string | null>(null)
   const [profileId, setProfileId] = useState<string | null>(null)
 
-  const { people: everyone, states, yourPhoto, warnings, running, roles } = state
+  const { states, chooseSession } = useChosenSessions(state.states)
+  const { people: everyone, yourPhoto, warnings, running, roles } = state
   const people = useMemo(() => everyone.filter((p) => !p.former && !p.candidate), [everyone])
   const candidates = useMemo(() => everyone.filter((p) => p.candidate), [everyone])
   const allItems = useMemo(() => attachReactions(state.items), [state.items])
@@ -145,7 +147,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   }
   const [suggestions, setSuggestions] = useStored('suggestions', 'on')
   const suggests = suggestions === 'on'
-  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
+  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, chooseSession, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
   const reading = useReadMessages()
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
   const filters = useMemo(() => ({ kinds, onlyFrom }), [kinds, onlyFrom])
