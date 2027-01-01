@@ -9,6 +9,7 @@ import { HOLD } from './outbox.ts'
 import type { NewMessage, Receiver } from './outbox.ts'
 import type { Received, SignalCli } from './signalCli.ts'
 import { SignalError } from './signalCli.ts'
+import { createTiming, timingShape } from './signalTiming.ts'
 import type { SignalRow, Store } from './store.ts'
 
 const CODE_VALID_MS = 10 * 60_000
@@ -28,7 +29,7 @@ const CHOOSE = 'Write “Hey” and a name here, or choose Signal in a new conve
 const list = new Intl.ListFormat('en')
 const NOTES = [HOLD, 'removal-', 'resume-']
 
-const settingsShape = z.object({ account: z.string().nullable(), /** The account ID of the user's phone. */ phone: z.string().nullable(), /** Since when Signal has been in a conversation. Only what is newer goes to the phone. */ joined: z.record(z.string(), z.string()), /** When the phone asked for that, by its own clock. What it wrote earlier was for another conversation. */ asked: z.record(z.string(), z.string()).default({}), /** The phone has a new safety number. It stays so after a restart, until a code is sent. */ changed: z.boolean().default(false), /** The conversation Signal was put in last, and the one before. */ last: z.string().nullable().default(null), before: z.string().nullable().default(null) })
+const settingsShape = z.object({ timing: timingShape.optional(), account: z.string().nullable(), /** The account ID of the user's phone. */ phone: z.string().nullable(), /** Since when Signal has been in a conversation. Only what is newer goes to the phone. */ joined: z.record(z.string(), z.string()), /** When the phone asked for that, by its own clock. What it wrote earlier was for another conversation. */ asked: z.record(z.string(), z.string()).default({}), /** The phone has a new safety number. It stays so after a restart, until a code is sent. */ changed: z.boolean().default(false), /** The conversation Signal was put in last, and the one before. */ last: z.string().nullable().default(null), before: z.string().nullable().default(null) })
 type Settings = z.infer<typeof settingsShape>
 const NOTHING_SET: Settings = { account: null, phone: null, joined: {}, asked: {}, changed: false, last: null, before: null }
 
@@ -54,7 +55,6 @@ const plainText = (text: string): string => text.split(/(```[\s\S]*?```|`[^`\n]*
 export function createSignal({ cli, store, items, states, send, now = Date.now, newCode = () => String(randomInt(1_000_000)).padStart(6, '0') }: Deps) {
   const stored = store.signalSettings()
   let settings: Settings = stored === null ? NOTHING_SET : settingsShape.parse(JSON.parse(stored))
-  let state: SignalState = { status: 'off', undelivered: 0 }
   let pairing: { code: string; until: number; tries: number; timer: NodeJS.Timeout; /** Whose new safety number was accepted. */ accepted: Set<string> } | null = null
   let retry: NodeJS.Timeout | undefined
   let retryAfter = FIRST_RETRY_MS
@@ -73,9 +73,17 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     store.setSignalSettings(JSON.stringify(settings))
   }
   const show = (next: Omit<SignalState, 'undelivered'>) => {
-    state = { ...next, ...(settings.account && { account: settings.account }), undelivered: undelivered() }
+    state = { ...next, ...(settings.account && { account: settings.account }), undelivered: undelivered(), timing: timing.state() }
     emit({ type: 'signal', signal: state })
   }
+  const timing = createTiming({
+    stored: settings.timing, now, save: (next) => change({ timing: next }),
+    onChange: (hasOpened) => {
+      show(withoutCount(state))
+      if (hasOpened) copyNew(items())
+    },
+  })
+  let state: SignalState = { status: 'off', undelivered: 0, timing: timing.state() }
   const open = (): Conversation | undefined => store.conversations().find((c) => hasSignal(c) && !c.closed)
 
   /** Whether something may still go to the phone: only from the conversation Signal is in, since it joined, and only while the message exists. */
@@ -123,6 +131,8 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   }
   const CHANGED = 'The safety number of your phone has changed, as after a new phone or a new installation of Signal. Nothing is sent until you connect it again.'
 
+  /** What the user has asked to send again goes out whatever they are doing. */
+  const again = new Set<string>()
   let isPumping = false
   /** Sends what waits, one after the other, so that everything arrives in its order. */
   const pump = async (): Promise<void> => {
@@ -140,6 +150,9 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     const { phone } = settings
     // The user may have closed the conversation or removed the message while it waited.
     if (!mayLeave(row, row.kind === 'copy' ? items() : [])) return setRow(key, row.kind === 'page' ? 'failed' : 'dropped', 'Signal left this conversation before it was sent.')
+    // The user is back, and sees it on the page.
+    if (row.kind === 'copy' && !timing.isOpen() && !again.has(key)) return setRow(key, 'dropped', 'You were using EverTower again before it was sent.')
+    again.delete(key)
     setRow(key, 'sending', null, row.stamps)
     // Parts of an earlier try may be on the phone too, and can be replied to.
     const stamps = [...row.stamps]
@@ -179,19 +192,19 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
   const copyNew = (among: Item[]) => {
     const chat = open()
     const since = chat && settings.joined[chat.id]
-    if (!chat || !since || !settings.phone || isOnlySignal(chat)) return
+    if (!chat || !since || !settings.phone || isOnlySignal(chat) || !timing.isOpen()) return
     const people = store.people()
     const nameOf = (id: string) => people.find((p) => p.id === id)?.name ?? 'Someone'
     const writers = new Set(among.flatMap((i) => (i.chat === chat.id && i.from.type === 'person' ? [i.from.personId] : [])))
     // Whoever answers has got the message, even when the courier hasn't come back yet. So the phone has it before the answer.
     const isAnswered = (i: Item) => i.outgoing?.state === 'sending' && i.to?.type === 'person' && writers.has(i.to.personId)
     const pending = writers.size > 0 ? items().filter((i) => i.chat === chat.id && isAnswered(i)) : []
-    const copies = [...among, ...pending].filter((i) => i.chat === chat.id && i.at > since).toSorted((a, b) => a.at.localeCompare(b.at)).flatMap((item) => {
+    const copies = [...among, ...pending].filter((i) => i.chat === chat.id && i.at > since && timing.lets(i)).toSorted((a, b) => a.at.localeCompare(b.at)).flatMap((item) => {
       const copy = copyOf(item, nameOf, isAnswered(item))
       return copy ? [{ ...copy, item: item.id }] : []
     })
     const added = copies.filter(({ key, text, item }) => add({ key, kind: 'copy', chat: chat.id, text, item, state: 'waiting' }))
-    const announced = among.filter((i) => i.at > since && announce(i, chat, nameOf))
+    const announced = among.filter((i) => i.at > since && timing.lets(i) && announce(i, chat, nameOf))
     if (added.length + announced.length > 0) void pump()
   }
   /** An answer in the session itself stays there. The phone gets the part that the agent wrote for it, or hears that there is an answer. */
@@ -412,6 +425,7 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     if (!message || message.groupInfo || message.storyContext || message.viewOnce) return
     if (pairing) return checkCode(from, message.message ?? '')
     if (from !== settings.phone || state.status !== 'on') return
+    timing.wrote()
     if (editMessage) return tell('an edited message isn’t passed on. Send the new version as a new message.')
     const files = message.attachments ?? []
     const text = message.message?.trim() ?? ''
@@ -524,12 +538,14 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     },
     /** Goes on with the phone that was connected before. */
     start(): void {
+      timing.start()
       if (settings.changed && settings.phone) show({ status: 'changed', problem: CHANGED })
       else if (settings.account && settings.phone) void resume(settings.account)
       else void check()
     },
     async stop(): Promise<void> {
       isEnded = true
+      timing.stop()
       clearTimeout(retry)
       clearTimeout(pairing?.timer)
       await cli.stop()
@@ -589,10 +605,16 @@ export function createSignal({ cli, store, items, states, send, now = Date.now, 
     /** Sends everything again that didn't get through. */
     again(): void {
       if (state.status !== 'on') throw new SignalRefused('Signal isn’t connected at the moment.')
-      for (const r of failed()) setRow(r.key, 'waiting', null, r.stamps)
+      for (const r of failed()) {
+        again.add(r.key)
+        setRow(r.key, 'waiting', null, r.stamps)
+      }
       show(withoutCount(state))
       void pump()
     },
+    /** The user has done something on the page. */
+    used: timing.used,
+    setTiming: timing.set,
     /** Has to be told what is new or different, to pass it on. */
     itemsChanged: copyNew,
     /** The conversation Signal is in, if any. */

@@ -1604,6 +1604,13 @@ test('connects the phone, and passes messages between it and the agents', async 
   await expect.poll(lastOnPhone).toContain('connected')
   await dialog.getByRole('button', { name: 'Close' }).click()
 
+  // The phone stays quiet while the page is used, until the user wants it otherwise.
+  const menu = page.locator('.sidebar')
+  await expect(menu).toContainText('Quiet while you’re here')
+  await shot('signal-2-timing')
+  await menu.getByRole('button', { name: 'Always' }).click()
+  await expect(menu).toContainText('Gets your messages now')
+
   await page.getByRole('button', { name: '+ New conversation' }).click()
   await page.getByRole('dialog').getByRole('button', { name: /^Signal/ }).click()
   await page.getByRole('dialog').getByRole('button', { name: /Nora L News/ }).click()
@@ -1661,6 +1668,15 @@ test('connects the phone, and passes messages between it and the agents', async 
   fromPhone('Done')
   await expect(page.locator('.chat').getByText('Done')).toBeVisible(LIVE)
   await shot('signal-5-alone')
+
+  // Writing from the phone turns it on, and the next use of the page off again.
+  await menu.getByRole('button', { name: 'Automatic' }).click()
+  await expect(menu).toContainText('Quiet while you’re here')
+  fromPhone('Still there?')
+  await expect(menu).toContainText('Gets your messages now', LIVE)
+  await page.waitForTimeout(1100)
+  await page.locator('.chat').click()
+  await expect(menu).toContainText('Quiet while you’re here')
 })
 
 test('starts empty on a new computer, and connects an agent that is already running there', async ({ page }) => {

@@ -266,6 +266,9 @@ export interface PersonState {
 }
 
 /** "changed" when the phone has a new safety number, so nobody knows whose it is until it is connected again. */
+/** When messages go to the user's phone: always, never, or after so many minutes without using the page. */
+export interface PhoneTiming { when: 'auto' | 'always' | 'never'; minutes: number; /** Whether they go there now. */ isOpen: boolean }
+
 export interface SignalState {
   status: 'off' | 'starting' | 'pairing' | 'on' | 'down' | 'changed'
   /** The number that Signal CLI has, to which the user writes. */
@@ -280,6 +283,7 @@ export interface SignalState {
   missing?: 'program' | 'number'
   /** Messages that didn't reach the phone. */
   undelivered: number
+  timing?: PhoneTiming
 }
 
 /** Where EverTower looks for the agents of a tool, and what it finds. */

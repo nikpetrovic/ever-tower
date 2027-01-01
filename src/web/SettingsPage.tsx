@@ -5,6 +5,7 @@ import type { Place, SignalState } from '../shared/types.ts'
 import { MailSwitch } from './MailSwitch.tsx'
 import { PlaceList } from './Places.tsx'
 import { MISSING_TEXT, SIGNAL_TEXT } from './signal.tsx'
+import { hasPhone, PhoneSwitch } from './PhoneTiming.tsx'
 import { Switch } from './Switch.tsx'
 import { YourPhoto } from './YourPhoto.tsx'
 
@@ -36,6 +37,12 @@ export function SettingsPage({ photo, suggests, onSuggests, mail, signal, onSign
             <div><b>{SIGNAL_TEXT[signal.status]}</b><p className="hint">{signal.missing ? `${MISSING_TEXT[signal.missing]}. ` : ''}Write with your agents from your phone.</p></div>
             <button type="button" className="button" onClick={onSignal}>{signal.status === 'off' ? 'Connect Signal' : 'Manage Signal'}</button>
           </div>
+          {hasPhone(signal) && (
+            <div className="switch-row">
+              <div><b>When messages go to your phone</b><p className="hint">Automatic: when you haven’t clicked, typed or scrolled on this page for the chosen time. They stop as soon as you do. Never: only after you write from your phone.</p></div>
+              <div className="phone-when"><PhoneSwitch timing={signal.timing} withMinutes /></div>
+            </div>
+          )}
         </Section>
       )}
       {places && (

@@ -12,7 +12,7 @@ import type { Conversation, PersonState, TowerState } from '../../src/shared/typ
 import { testConfig } from '../config.ts'
 
 let app: ReturnType<typeof buildServer>, on: SignalEvents, courier: ReturnType<typeof vi.fn>
-const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => app.inject({ method, url, payload, headers: { host: 'localhost:4317' } })
+const call = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, payload?: object) => app.inject({ method, url, payload, headers: { host: 'localhost:4317' } })
 const state = async () => (await call('GET', '/api/state')).json<TowerState>()
 const say = (message: string, timestamp = Date.now()) => on.onMessage({ envelope: { sourceUuid: 'phone', dataMessage: { timestamp, message } } })
 const create = async (name: string, members: string[]) => call('POST', '/api/conversations', { name, members, updates: 'none' })
@@ -33,8 +33,16 @@ beforeEach(() => {
 afterEach(() => app.close())
 
 describe('Signal in the server', () => {
+  it('takes when messages go to the phone, and hears that the page is used', async () => {
+    expect((await call('PUT', '/api/signal/timing', { when: 'always', minutes: 30 })).statusCode).toBe(204)
+    expect((await state()).signal!.timing).toEqual({ when: 'always', minutes: 30, isOpen: true })
+    for (const wrong of [{ when: 'sometimes', minutes: 10 }, { when: 'auto', minutes: 0 }, { when: 'auto', minutes: 61 }]) expect((await call('PUT', '/api/signal/timing', wrong)).statusCode).toBe(400)
+    expect((await call('PUT', '/api/signal/timing', { when: 'auto', minutes: 30 })).statusCode).toBe(204)
+    expect((await call('POST', '/api/signal/used')).statusCode).toBe(204)
+    expect((await state()).signal!.timing!.isOpen).toBe(false)
+  })
   it('is connected, joins one conversation at a time, and is disconnected', async () => {
-    expect((await state()).signal).toEqual({ status: 'off', undelivered: 0 })
+    expect((await state()).signal).toEqual({ status: 'off', undelivered: 0, timing: { when: 'auto', minutes: 10, isOpen: false } })
     expect((await call('POST', '/api/signal/check')).statusCode).toBe(204)
     expect((await create('Early', ['signal'])).json()).toEqual({ message: 'Connect Signal first.' })
     expect((await state()).conversations.some((c) => c.name === 'Early')).toBe(false)

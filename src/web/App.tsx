@@ -44,6 +44,7 @@ import { MENU, useMenuWidth, widestMenu } from './menuWidth.ts'
 import { ResizeEdge } from './ResizeEdge.tsx'
 import { TasksPage } from './TasksPage.tsx'
 import { usePage } from './usePage.ts'
+import { useUsing } from './useUsing.ts'
 import { useUnread } from './useUnread.ts'
 import { Welcome } from './Welcome.tsx'
 import { WindowsView } from './WindowsView.tsx'
@@ -149,6 +150,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const suggests = suggestions === 'on'
   const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, chooseSession, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
   const reading = useReadMessages()
+  useUsing(state.signal)
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
   const filters = useMemo(() => ({ kinds, onlyFrom }), [kinds, onlyFrom])
   const filterKey = `${[...kinds].join()} ${onlyFrom}`

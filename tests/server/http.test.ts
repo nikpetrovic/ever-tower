@@ -239,7 +239,8 @@ describe('main', () => {
     expect(started.output()).toMatch(/already in use/)
   })
   const startMain = (file: string) => {
-    const p = spawn(process.execPath, [resolve('src/server/main.ts'), file])
+    // Without the programs of this computer: it must not start the real Signal CLI.
+    const p = spawn(process.execPath, [resolve('src/server/main.ts'), file], { env: { ...process.env, PATH: '/usr/bin:/bin' } })
     let output = ''
     p.stdout.on('data', (d) => { output += d }); p.stderr.on('data', (d) => { output += d })
     return { p, output: () => output, exit: new Promise<number | null>((done) => p.on('exit', done)) }
