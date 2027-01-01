@@ -9,9 +9,10 @@ import { waitsOf } from '../shared/waits.ts'
 import type { WaitTarget } from '../shared/waits.ts'
 import { leads } from '../shared/workflows.ts'
 import { Bubble, ChatButton } from './ChatButton.tsx'
+import { Decision } from './Decision.tsx'
 import { DirectoryContext } from './people.tsx'
 import { ProjectLane } from './ProjectLane.tsx'
-import { Decision, RequestPane } from './RequestPane.tsx'
+import { RequestPane } from './RequestPane.tsx'
 import { TaskAnswer } from './TaskAnswer.tsx'
 import { contentOf, emptyTask, TaskEditor } from './TaskEditor.tsx'
 import type { Content } from './TaskEditor.tsx'
@@ -62,7 +63,7 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
           isFirst={isInRequest || task === tasks.find((t) => queueKey(t) === queueKey(task) && t.status === 'waiting')} isKnown={projects.includes(task.repo)}
           answer={worker && <TaskAnswer worker={worker} items={items} since={task.startedAt} until={task.endedAt} state={task.status === 'done' ? 'done' : task.status === 'needsYou' ? 'asks' : isPaused(task) ? 'paused' : 'works'} />}
           onEdit={() => setEditing({ id: task.id, first: contentOf(task) })} onDraft={() => setEditing({ id: null, first: fromReport(task) })} {...(!isInRequest && { onRequest: (id: string) => go({ request: id }) })} />
-        {!isInRequest && needsDecision(task, tasks) && <Decision task={task} />}
+        {needsDecision(task, tasks) && <Decision key={`decision ${task.id}`} task={task} all={tasks} items={items} worker={worker} />}
       </>
     )
   }

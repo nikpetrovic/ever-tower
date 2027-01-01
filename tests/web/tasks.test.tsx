@@ -82,28 +82,70 @@ it('says why a request can’t start', () => {
   expect(screen.getByRole('status').textContent).toContain('“x”, which isn’t in this request')
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start all' }).disabled).toBe(true)
 })
-it('asks for a decision about the result, and sends it', async () => {
-  show([{ ...find, status: 'done', report: 'Take A.', endedAt: '2026-12-31T10:00:00.000Z' }, { ...build, status: 'waiting' }], {}, {}, { request: 'r' })
+const ended = '2026-12-31T10:00:00.000Z'
+const result: Item = { ...item({ from: 'ever-admin' }), id: 'res', kind: 'closing', via: 'closing', sessionId: 's1', to: { type: 'you' }, forYou: null, text: 'Take A.', at: ended }
+const adminRuns: PersonState[] = [{ personId: 'ever-admin', status: 'idle', sessions: ['admin'] }]
+const showResult = (items: Item[] = [result], states = adminRuns) => show([{ ...find, status: 'done', report: 'Take A.', startedAt: '2026-12-31T09:00:00.000Z', endedAt: ended }, { ...build, status: 'waiting' }], {}, {}, { request: 'r' }, { items, states })
+const decisionBox = () => screen.getByLabelText<HTMLTextAreaElement>('Your question or decision')
+it('starts the next task only with the button that says so, and hands the decision over', async () => {
+  showResult()
   expect(screen.getByText('Take A.')).toBeTruthy()
   expect(within(screen.getByRole('region', { name: 'Tasks of the request' })).getByText('“build” waits for your decision about “find”.')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Agree and continue' })).toBeTruthy()
-  await userEvent.type(screen.getByLabelText('Your decision'), 'B')
-  await click('Send and continue')
+  expect(screen.getByText(/“build” begins/)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /agree/i })).toBeNull()
+  await userEvent.type(decisionBox(), 'B')
+  await click('Start the next task with this decision')
   expect([calls.mock.calls[0]![0], JSON.parse(calls.mock.calls[0]![1]!.body!)]).toEqual(['/api/tasks/find/decision', { text: 'B', seen: 'Take A.' }])
 })
-it('sends a decision with Enter, and starts a new line with Shift+Enter', async () => {
-  show([{ ...find, status: 'done', report: 'Take A.', endedAt: '2026-12-31T10:00:00.000Z' }, { ...build, status: 'waiting' }], {}, {}, { request: 'r' })
-  const box = screen.getByLabelText<HTMLTextAreaElement>('Your decision')
-  await userEvent.type(box, 'B{Shift>}{Enter}{/Shift}please')
-  expect([box.value, calls.mock.calls.length]).toEqual(['B\nplease', 0])
-  await userEvent.type(box, '{Enter}')
-  expect(JSON.parse(calls.mock.calls[0]![1]!.body!).text).toBe('B\nplease')
+it('starts the next task without a word when the user has nothing to add', async () => {
+  showResult()
+  await click('Start the next task')
+  expect(JSON.parse(calls.mock.calls[0]![1]!.body!).text).toBe('')
 })
-it('never agrees to a result with Enter alone', async () => {
-  show([{ ...find, status: 'done', report: 'Take A.', endedAt: '2026-12-31T10:00:00.000Z' }, { ...build, status: 'waiting' }], {}, {}, { request: 'r' })
-  await userEvent.type(screen.getByLabelText('Your decision'), '{Enter}')
+it('asks the worker about the result, and starts nothing', async () => {
+  showResult()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Ask ever-admin' }).disabled).toBe(true)
+  await userEvent.type(decisionBox(), 'Why not B?')
+  await click('Ask ever-admin')
+  expect(calls).toHaveBeenCalledTimes(1)
+  expect(calls.mock.calls[0]![0]).toBe('/api/messages')
+  expect(JSON.parse(calls.mock.calls[0]![1]!.body!)).toMatchObject({ to: [{ personId: 'ever-admin', session: 'admin' }], text: 'Why not B?', answers: 'res', audience: null })
+  expect(await screen.findByText(/^Sent to ever-admin\. Nothing has started\./)).toBeTruthy()
+  expect(decisionBox().value).toBe('')
+})
+it('only asks with Enter, and never starts a task with it', async () => {
+  showResult()
+  await userEvent.type(decisionBox(), '{Enter}')
   expect(calls).not.toHaveBeenCalled()
-  expect(screen.getByLabelText<HTMLTextAreaElement>('Your decision').value).toBe('')
+  await userEvent.type(decisionBox(), 'B{Shift>}{Enter}{/Shift}please')
+  expect([decisionBox().value, calls.mock.calls.length]).toEqual(['B\nplease', 0])
+  await userEvent.type(decisionBox(), '{Enter}')
+  expect(calls.mock.calls.map((c) => c[0])).toEqual(['/api/messages'])
+})
+it('shows the questions about a result with their answers, and goes on from the last one', async () => {
+  const asked: Item = { ...reply('ever-admin', 'Why not B?', { answers: 'res' }), id: 'm1', at: '2026-12-31T10:01:00.000Z' }
+  const said: Item = { ...result, id: 'res2', text: 'B costs more.', at: '2026-12-31T10:02:00.000Z' }
+  showResult([result, asked, said])
+  const talk = within(screen.getByRole('region', { name: 'Your questions about the result' }))
+  expect(talk.getAllByRole('listitem').map((l) => l.textContent)).toEqual([expect.stringMatching(/^You.*Why not B\?/), expect.stringMatching(/^ever-admin.*B costs more\./)])
+  await userEvent.type(decisionBox(), 'How much?{Enter}')
+  expect(JSON.parse(calls.mock.calls[0]![1]!.body!).answers).toBe('res2')
+})
+it('says why the worker can’t be asked, and still lets the user decide', async () => {
+  showResult([result], [])
+  expect(screen.getByText('ever-admin isn’t running.')).toBeTruthy()
+  await userEvent.type(decisionBox(), 'B{Enter}')
+  expect(calls).not.toHaveBeenCalled()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Ask ever-admin' }).disabled).toBe(true)
+  await click('Start the next task with this decision')
+  expect(calls.mock.calls[0]![0]).toBe('/api/tasks/find/decision')
+})
+it('keeps the text when the question couldn’t be sent', async () => {
+  calls.mockResolvedValueOnce(new Response(JSON.stringify({ message: 'No connection.' }), { status: 500 }))
+  showResult()
+  await userEvent.type(decisionBox(), 'Why?{Enter}')
+  expect((await screen.findByRole('alert')).textContent).toBe('No connection.')
+  expect(decisionBox().value).toBe('Why?')
 })
 it('leads from a task of a project to its request, and deletes the request', async () => {
   show([find, build])

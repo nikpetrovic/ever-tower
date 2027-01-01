@@ -7,39 +7,9 @@ import { statusText } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import { send } from './api.ts'
 import { Bar, shownPercent } from './TaskProgress.tsx'
-import { SendBox } from './SendBox.tsx'
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const shown = ({ id, repo, title, goal, notIncluded, doneWhen, lead }: Task) => ({ id, repo, title, goal, notIncluded, doneWhen, lead: Boolean(lead) })
-
-/** What the user says about a result before the next tasks start. */
-export function Decision({ task }: { task: Task }) {
-  const [text, setText] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const decide = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      await send('POST', `/api/tasks/${encodeURIComponent(task.id)}/decision`, { text, seen: task.report })
-    } catch (e) {
-      setError(messageOf(e))
-      setBusy(false)
-    }
-  }
-  const onEnter = () => {
-    // Agreeing without a word takes a click, so that a stray Enter never does it.
-    if (!busy && text.trim()) void decide()
-  }
-  return (
-    <div className="decision">
-      <label htmlFor={`decision-${task.id}`}>Your decision</label>
-      <SendBox id={`decision-${task.id}`} rows={3} text={text} placeholder="For example: take the first one. Shift+Enter starts a new line. Leave it empty if you agree with the result." onText={setText} onEnter={onEnter} />
-      <button type="button" className="primary" disabled={busy} onClick={() => void decide()}>{text.trim() ? 'Send and continue' : 'Agree and continue'}</button>
-      {error && <p className="error" role="alert">{error}</p>}
-    </div>
-  )
-}
 
 /** The tasks in boxes, in their order. They differ in size, so there is no percentage for all of them together. */
 function Track({ tasks, all, progress }: { tasks: Task[]; all: Task[]; progress: Record<string, Progress> }) {
@@ -98,7 +68,7 @@ export function RequestPane({ request, all, progress, projects, withWorker, onGo
       {error && <p className="error" role="alert">{error}</p>}
       <Track {...{ tasks, all, progress }} />
       <ol className="request-tasks" aria-label="What each task is about">
-        {tasks.map((t) => <li key={t.id}>{children(t)}{needsDecision(t, all) && <Decision task={t} />}</li>)}
+        {tasks.map((t) => <li key={t.id}>{children(t)}</li>)}
       </ol>
       {!tasks.some((t) => t.status === 'working' || t.status === 'needsYou') && <button type="button" className="quiet" disabled={busy} onClick={() => void run(async () => { await send('DELETE', url); onGone() })}>Delete this request</button>}
     </>

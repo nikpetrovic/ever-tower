@@ -63,6 +63,23 @@ it('waits for the decision, hands it over with the result, and goes on in the ot
   expect(send.mock.calls[2]![0]).toMatchObject({ to: [{ personId: 'news-worker' }], text: expect.stringContaining('> GET /sports') })
   expect(send.mock.calls[2]![0].text).not.toContain('Take B.')
 })
+it('hands questions about the result and their answers over too', async () => {
+  write(SPORTS)
+  await start()
+  finish('admin-worker', 'Take A.')
+  const done = items.at(-1)!
+  const asked = { ...said('you', 'Why not B?'), id: 'm1', kind: 'within', from: { type: 'you' }, to: { type: 'person', personId: 'admin-worker' }, outgoing: { state: 'read', reason: null, urgent: false, answers: done.id } } as Item
+  minute++
+  items = [...items, asked, { ...said('admin-worker', 'You are right, B is cheaper.'), id: 'a1', at: at(minute) }]
+  minute++
+  queue.look()
+  expect(status()).toMatchObject({ 'Find an API': 'done', 'Store it': 'waiting' })
+  await decide('')
+  const text = send.mock.calls[1]![0].text
+  expect(text).toContain('> Take A.')
+  expect(text).toMatch(/I asked its worker about it afterwards[^]*> Me: Why not B\?[^]*> The worker: You are right, B is cheaper\./)
+  expect(find('Find an API').request!.decidedAt).toBeTruthy()
+})
 it('keeps those after it waiting while a task needs the user', async () => {
   write([block('ever-admin', 'Store it'), block('ever-news', 'Show it', 'after: Store it\n')].join('\n'))
   await start()

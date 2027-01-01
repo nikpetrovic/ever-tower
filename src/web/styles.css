@@ -997,6 +997,7 @@ p.queue-hold { display: block; }
 .paused { margin-top: 8px; color: var(--soft); }
 .paused button { margin-left: 6px; }
 .written { margin-top: 14px; }
+.decision .written, .decision .written h5 { margin: 0; }
 .written ul { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
 .written li { padding: 8px 12px; border-left: 3px solid #c5d8f1; background: #f4f8fd; overflow-wrap: anywhere; }
 
