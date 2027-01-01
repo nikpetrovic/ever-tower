@@ -12,4 +12,6 @@
 
 Messages that were never sent aren't handed over.
 
-**Limit:** when something else makes the worker write in the same conversation after the question, that is listed as an answer too. The user sees it before deciding.
+**Added by 146** (EVRTWR-146-FIX, after a second review): a reply to something typed in the terminal, to a colleague, or from another session doesn't count as an answer.
+
+**Limit:** when the worker writes to the user by itself in the same conversation after the question, that is listed as an answer too. The user sees it before deciding.

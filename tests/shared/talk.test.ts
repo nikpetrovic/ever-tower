@@ -18,6 +18,11 @@ it('leaves out what was written about something else, or in another conversation
   const items = [done, wrote('q', 6, { answers: 'done' }), wrote('else', 7), wrote('old', 8, { answers: 'before' }), { ...said('private', 9), chat: 'c2' }, said('a', 10)]
   expect(ids(task(), items)).toEqual(['q', 'a'])
 })
+it('leaves out replies to the terminal, to colleagues and from another session', () => {
+  const inSession = (i: Item, sessionId = 's1'): Item => ({ ...i, sessionId })
+  const items = [inSession(done), wrote('q', 6, { answers: 'done' }), { ...inSession(said('typed', 7)), typedAt: at(6) }, { ...inSession(said('colleague', 8)), to: null }, inSession(said('elsewhere', 9), 's2'), inSession(said('a', 10))]
+  expect(ids(task(), items)).toEqual(['q', 'a'])
+})
 it('is empty while nobody asked, or the task isn’t done', () => {
   expect(ids(task(), [done, said('a', 8)])).toEqual([])
   expect(ids(task({ endedAt: null, status: 'working' }), [done, wrote('q', 8, { answers: 'done' })])).toEqual([])
