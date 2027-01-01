@@ -1,5 +1,6 @@
 import { findSecrets } from './mask.ts'
 import { asksOf, sentencesOf } from './asks.ts'
+import { startOfTable } from './richText.ts'
 import type { Item } from './types.ts'
 
 /** Texts up to this length are always shown whole. */
@@ -111,7 +112,8 @@ export function partsOf(item: Item): Parts | null {
   if (from <= 0) return null
   const wanted = first.length <= SHORT_LENGTH ? Math.max(first.length, START_LENGTH) : START_LENGTH
   const lastSpace = text.slice(0, wanted + 1).search(/\s\S*$/)
-  const cut = safeEnd(text.replaceAll('```', '   '), from <= wanted ? from : lastSpace > 0 ? lastSpace : wanted)
+  const safe = safeEnd(text.replaceAll('```', '   '), from <= wanted ? from : lastSpace > 0 ? lastSpace : wanted)
+  const cut = startOfTable(text, safe) ?? safe
   const isInBlock = text.slice(0, cut).split('```').length % 2 === 0
   const start = text.slice(0, isInBlock ? text.lastIndexOf('```', cut) : cut).replace(LOOSE_MARKS, '')
   if (!start.trim()) return null

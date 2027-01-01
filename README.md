@@ -25,6 +25,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Open questions:** the "To you" panel stays at a question until you have answered it, and says how many messages are below. Then it goes to the next question, or to the end when there is none.
 - **Not needed:** puts an open question aside without an answer. It moves to "Done", where **Still needed** brings it back. The agent isn't told.
 - **Labels:** icons and colours show what a message is: for you, question, done, replaced by a newer version, information, note or update.
+- **Formatting:** Markdown is shown formatted: headings, lists, tables, quotes, code and links. Pictures are never loaded, only linked.
 - **Answering:** click "Answer" on a note, or type `@` in the panel to choose one or more agents. Enter sends, and Shift+Enter starts a new line. You see whether each agent has read it. An offline Claude agent wakes up when you tag or answer them: their last session continues in the background, and you see which one before you send. Agents in pi have to be started by you.
 - **Everyone:** a message without a tag goes to every running agent, and only those it affects reply. With `@all`, everyone has to reply, and you see whose reply is still missing. It wakes nobody: agents that aren't running don't get it.
 - **Urgent:** asks the agents you tick to stop. You see the exact text and every running agent first, and nothing is sent before you confirm.

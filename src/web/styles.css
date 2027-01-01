@@ -122,6 +122,23 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .line.bullet, .line.number { padding-left: 1.3em; text-indent: -1.3em; }
 .line.bullet::before { content: "•"; display: inline-block; width: 1.3em; text-indent: 0; }
 .line.heading { font-weight: 600; }
+.line.level-1 { font-size: 1.3em; line-height: 1.35; }
+.line.level-2 { font-size: 1.16em; line-height: 1.4; }
+.line.level-3 { font-size: 1.06em; }
+.line.quoted { padding-left: 11px; border-left: 3px solid #1b2f4233; color: var(--soft); }
+.line.quoted.bullet, .line.quoted.number { padding-left: calc(11px + 1.3em); }
+.line.rule { min-height: 0; margin: 9px 0; border-top: 1px solid #1b2f4233; }
+.text a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.text a code { color: inherit; }
+.text .target { margin-left: .3em; color: var(--soft); }
+/* Its content never makes the message around it wider. */
+.table { contain: inline-size; margin: 6px 0; overflow-x: auto; border: 1px solid #1b2f4226; border-radius: 6px; background: #ffffff8c; }
+.table table { min-width: 100%; border-collapse: collapse; font-size: .95em; line-height: 1.4; }
+.table th, .table td { max-width: 30em; padding: 6px 10px; border-bottom: 1px solid #1b2f421f; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.table th { background: #1b2f420d; font-weight: 600; }
+.table td.long { min-width: 8em; }
+.table tbody tr:last-child td { border-bottom: 0; }
+.document { margin: 6px 0; padding: 8px 12px; border: 1px solid #1b2f4226; border-radius: 6px; background: #ffffff8c; }
 .text .tagged { display: inline; color: var(--link); font-weight: 700; }
 .text button.tagged:hover { text-decoration: underline; text-underline-offset: 3px; }
 .text code { padding: 1px 4px; border-radius: 4px; background: #1b2f4214; font-family: var(--console-font); font-size: .9em; }
