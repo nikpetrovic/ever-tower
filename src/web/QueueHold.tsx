@@ -42,7 +42,7 @@ interface Props { holdUp: HoldUp; items: Item[]; people: Person[]; onMeet: () =>
 export const QueueHold = ({ holdUp, ...rest }: Props) => [holdUp, ...(holdUp.more ?? [])].map((h) => <Reason key={h.kind} holdUp={h} {...rest} />)
 
 function Reason({ holdUp: { kind, text, personId, questions = [] }, items, people, onMeet }: Props) {
-  const { states } = useContext(DirectoryContext)
+  const { states, showSessions } = useContext(DirectoryContext)
   const person = people.find((p) => p.id === personId)
   const state = states.find((s) => s.personId === personId)
   // The lane names the other task itself, and the list at the top says what to do about it.
@@ -62,7 +62,7 @@ function Reason({ holdUp: { kind, text, personId, questions = [] }, items, peopl
     <div className="queue-hold">
       <span className="sign after">Waiting: {text}</span>
       {asleep && /^[0-9a-f-]+$/.test(asleep.sessionId) && <p>To start {person?.name ?? 'the worker'}, run this in a terminal, in the folder of {person?.repo ?? 'the project'}:<br /><code>{resumeCommand(person?.tool ?? 'claude', asleep.sessionId)}</code> <CopyButton text={resumeCommand(person?.tool ?? 'claude', asleep.sessionId)} /></p>}
-      {kind === 'sessions' && state?.consoles && <p>Open now: {new Intl.ListFormat('en').format(state.consoles.map((c) => c.name))}.</p>}
+      {kind === 'sessions' && person && <button type="button" className="button" onClick={() => showSessions?.(person.id)}>Choose which one stays</button>}
       {kind === 'none' && <button type="button" className="quiet" onClick={onMeet}>New candidate</button>}
     </div>
   )

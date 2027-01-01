@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { createCollector } from './collector.ts'
 import { loadSettings, SETTINGS_FILE } from './config.ts'
+import { createCloser } from './closer.ts'
 import { createEmployer } from './employ.ts'
 import { createCourier, runClaude } from './courier.ts'
 import { buildServer } from './http.ts'
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
   const waker = createWaker({ run: runInFolder(), listAgents })
   const wake = async (sessionId: string) => waker({ sessionId, cwd: collector.folderOf(sessionId) ?? '', onlyListed: store.isOfCandidate(sessionId), addDirs: collector.foldersOf(sessionId) })
   const employer = createEmployer({ start: startInFolder(), listAgents })
+  const closer = createCloser({ claudeDir: config.claudeDir, listAgents, stop: employer.stop })
   const workflows = createWorkflows({ store, helperFor: collector.helperFor, reportsDir: resolve(config.dataDir, 'audits') })
   const outbox = createOutbox({ store, personOf: collector.personForSession, workflows, reportsDir: resolve(config.dataDir, 'audits'), courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged, cantWrite: (id) => post.problemOf(id) !== null, hasPhone: () => signal.hasPhone() })
   const post: Post = createPost({ store, personOf: collector.personForSession, states: collector.states, links: { ...(claudeMail && { claude: { answer: claudeMail.reply } }), ...(pi && { pi }), ...(copilot && { copilot }) }, pass: outbox.passOn, onChange: collector.outgoingChanged })
@@ -73,7 +75,7 @@ async function main(): Promise<void> {
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
   const adviser = createAdviser({ think: thinkQuietly, isThere: (tool) => (tool === 'claude' || config[tool] !== undefined) && hasProgram(tool) })
   const imports = createImportFolder({ dir: config.workflowsDir ?? resolve(config.dataDir, 'workflows'), store, ai: adviser.ai })
-  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, suggester, signal, places, post, briefing, replacements, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
+  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, closer, suggester, signal, places, post, briefing, replacements, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   catchUp.findOlder()

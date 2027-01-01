@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react'
 import type { ReactNode } from 'react'
+import { ManySessions } from './Duplicates.tsx'
 import { STATUS_TEXT as ACTIVITY_TEXT } from '../shared/profile.ts'
 import type { HoldUp } from '../shared/holdUps.ts'
 import { needsDecision } from '../shared/requests.ts'
@@ -117,7 +118,7 @@ function Participants({ project, people, workflow, chats }: { chats: TaskChats |
       <h3>Participants</h3>
       {there.length === 0 && <p className="hint">Nobody works here yet.</p>}
       <ul className="participants">
-        {there.map((p) => <li key={p.id}><PersonButton person={p} size={36} /><span><b>{p.name}</b><small>{p.role}{p.covers && `, for ${p.covers.length === 1 ? 'this project' : `${p.covers.length} projects`}`}. {ACTIVITY_TEXT[activityOf(p.id, states).status]}</small>{chats && <ChatLinks person={p} chats={chats} />}</span></li>)}
+        {there.map((p) => <li key={p.id}><PersonButton person={p} size={36} /><span><b>{p.name}</b><ManySessions person={p} /><small>{p.role}{p.covers && `, for ${p.covers.length === 1 ? 'this project' : `${p.covers.length} projects`}`}. {ACTIVITY_TEXT[activityOf(p.id, states).status]}</small>{chats && <ChatLinks person={p} chats={chats} />}</span></li>)}
       </ul>
       {helpers.length > 0 && <p className="role">The {workflow?.lead ? 'research lead' : 'worker'} starts these helpers itself: {new Intl.ListFormat('en').format(helpers)}.</p>}
     </section>
