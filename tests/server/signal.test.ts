@@ -256,8 +256,6 @@ describe('with agents', () => {
     items = [
       closing('news-liaison', '**Done.** password: "hunter2000"', { id: 'a', chat: 'c1', at: later() }),
       closing('news-worker', long, { id: 'b', chat: 'c1', at: later() }),
-      closing('news-worker', 'Elsewhere', { chat: 'c9', at: later() }),
-      closing('news-worker', 'Everywhere', { at: later() }),
       closing('news-worker', 'Old', { chat: 'c1', at: '2026-01-01T00:00:00.000Z' }),
     ]
     signal.itemsChanged(items)
@@ -265,7 +263,7 @@ describe('with agents', () => {
     await flush()
     expect(texts()[0]).toBe(`${nameOf('news-liaison')}: Done. password: "[hidden]"`)
     expect(texts().at(-1)).toMatch(/end$/)
-    expect(texts().join()).not.toMatch(/Elsewhere|Everywhere|Old/)
+    expect(texts().join()).not.toMatch(/Old/)
     const count = sent.length
     await signal.stop()
     signal = create()
@@ -354,8 +352,8 @@ describe('with agents', () => {
   it('moves to another conversation, and the agents keep the old one', async () => {
     await join({ ...chat, id: 'c3', name: 'Other', members: ['signal', 'news-worker'] })
     expect(store.conversations().find((c) => c.id === 'c1')).toEqual({ ...chat, members: ['news-liaison', 'news-worker'] })
-    await arrives(closing('news-worker', 'Old chat', { chat: 'c1', at: later() }))
-    expect(sent).toEqual([])
+    await arrives(closing('news-liaison', 'Old chat', { chat: 'c1', at: later() }))
+    expect(texts()).toEqual([`${nameOf('news-liaison')}: Old chat\n\n(Reply to this message to answer ${nameOf('news-liaison')}.)`])
   })
   it('never gives the agents what was written before Signal joined them', async () => {
     const written = ++now
@@ -477,12 +475,12 @@ describe('with agents', () => {
       const typedAt = later()
       return closing('news-worker', 'All done, the secret plan is ready', { id, typedAt, at: later(minutes * 60_000), ...o })
     }
-    it('is announced on the phone once, without its text', async () => {
+    it('goes to the phone once', async () => {
       const answer = typed('a')
       await arrives(answer)
       signal.itemsChanged([answer])
       await flush()
-      expect(texts()).toEqual([`EverTower: ${nameOf('news-worker')} has answered you in the session. Read it in the Claude app or in EverTower.`])
+      expect(texts()).toEqual([`${nameOf('news-worker')}: All done, the secret plan is ready`])
       await signal.stop()
       signal = create()
       signal.start()
@@ -497,23 +495,17 @@ describe('with agents', () => {
     it('can be replied to, but that doesn’t answer a question in the session', async () => {
       await arrives(typed('a', { forYou: 'open', text: 'Shall I delete it?\n\nFOR MY PHONE:\nI have a question.' }))
       await from('Which one?', { quote: { id: stamp } })
-      expect(send.mock.lastCall![0]).toMatchObject({ to: [{ personId: 'news-worker' }], text: 'Which one?', answers: null, chat: 'c1' })
+      expect(send.mock.lastCall![0]).toMatchObject({ to: [{ personId: 'news-worker' }], text: '> I have a question.\n\nWhich one?', answers: null })
     })
-    it('names the Claude app only for Claude Code', async () => {
-      await arrives(typed('a', { tool: 'pi' }))
-      expect(texts()[0]).toMatch(/in the session\. Read it in EverTower\.$/)
-    })
-    it('is not announced when it came quickly, is old, or is from someone else', async () => {
+    it('stays here when it came quickly or is old', async () => {
       await arrives(typed('quick', {}, 0.5))
-      await arrives({ ...typed('other'), from: { type: 'person', personId: 'admin-worker' } })
-      await arrives(closing('news-worker', 'To another agent', { at: later() }))
       const old = typed('old')
       now += 61 * 60_000
       await arrives(old)
       await arrives(typed('before', { at: '2026-01-01T00:00:00.000Z' }))
       expect(sent).toEqual([])
     })
-    it('is not announced without a phone', async () => {
+    it('stays here without a phone', async () => {
       await signal.disconnect()
       await arrives(typed('a'))
       expect(sent).toEqual([])
@@ -726,6 +718,99 @@ describe('with agents', () => {
     await from('Hello?')
     expect(send).not.toHaveBeenCalled()
     expect(texts()[0]).toContain('isn’t in a conversation')
+  })
+})
+
+describe('from other conversations', () => {
+  const ask = (text: string, o: Partial<Item> = {}) => closing('admin-worker', text, { id: 'q', forYou: 'open', at: later(), ...o })
+  const answerTo = (message: string) => from(message, { quote: { id: stamp } })
+  const admin = 'Alex W Admin'
+  const HOW = `\n\n(Reply to this message to answer ${admin}.)`
+  beforeEach(async () => { states = [...states, open('admin-worker')]; await pair(); await join(chat) })
+
+  it('the phone gets a question whole, and says how to answer it', async () => {
+    const long = `Here is the plan. ${'It has many details. '.repeat(20)}\n\npassword: "hunter2000"\n\nShall I merge it?`
+    await arrives(ask(long, { chat: 'c9' }))
+    expect(texts()).toEqual([`${admin}: ${long.replace('hunter2000', '[hidden]')}${HOW}`])
+    signal.itemsChanged(items)
+    await flush()
+    expect(sent).toHaveLength(1)
+  })
+  it('the phone gets the summary when there is one, and otherwise only what finished work is about', async () => {
+    await arrives(ask('Private.\n\nFOR MY PHONE:\nThe login works.', { forYou: null }))
+    await arrives(closing('admin-worker', `The login works now. ${'Private detail. '.repeat(30)}`, { at: later() }))
+    await arrives(closing('admin-worker', 'All merged.', { at: later() }))
+    expect(texts()).toEqual([`${admin}: The login works.${HOW}`, `${admin}: The login works now.\n\n(There is more in EverTower. Reply to this message to answer ${admin}.)`, `${admin}: All merged.${HOW}`])
+  })
+  it('messages between agents, settled questions, reactions and candidates stay here', async () => {
+    const quiet = [
+      { ...ask('To an agent'), id: '1', to: { type: 'person' as const, personId: 'news-worker' } }, { ...ask('To nobody'), id: '2', to: null },
+      { ...ask('Settled'), id: '3', forYou: 'done' as const }, { ...ask('Newer'), id: '4', forYou: 'replaced' as const }, { ...ask('Aside'), id: '5', aside: true as const },
+      { ...ask('👍'), id: '6', forYou: null, reactsTo: 'x' }, { ...ask('Update'), id: '7', kind: 'update' as const, to: null }, { ...ask('Who?'), id: '8', from: { type: 'person' as const, personId: 'stranger' } },
+    ]
+    await arrives(...quiet)
+    expect(sent).toEqual([])
+  })
+  it('a reply goes to the agent who asked, in its conversation, as the answer to the question', async () => {
+    store.saveConversation({ id: 'c9', name: 'Login', members: ['admin-worker'], updates: 'none' })
+    await arrives(ask('Shall I merge it?', { chat: 'c9' }))
+    await answerTo('Yes')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send.mock.lastCall![0]).toMatchObject({ to: [{ personId: 'admin-worker', session: 'admin-worker-console' }], text: '> Shall I merge it?\n\nYes', answers: 'q', chat: 'c9' })
+  })
+  it('a reply to a part of a message says what was seen, and settles no question', async () => {
+    await arrives(ask('Shall I delete it all?\n\nFOR MY PHONE:\nI have a question about the login.'))
+    await answerTo('Yes')
+    expect(send.mock.lastCall![0]).toMatchObject({ text: '> I have a question about the login.\n\nYes', answers: null })
+    expect(send.mock.lastCall![0]).not.toHaveProperty('chat')
+  })
+  it('works when Signal is in no conversation', async () => {
+    store.saveConversation({ ...chat, closed: true })
+    await arrives(ask('Which colour?'))
+    await answerTo('Blue')
+    expect(send.mock.lastCall![0]).toMatchObject({ to: [{ personId: 'admin-worker' }], text: '> Which colour?\n\nBlue' })
+  })
+  it('a short answer without a reply never goes to the wrong agents', async () => {
+    await arrives(ask('Shall I merge it?'))
+    await from('Yes')
+    expect(send).not.toHaveBeenCalled()
+    expect(texts().at(-1)).toContain(`The last message was from ${admin}`)
+    await from('@all Yes')
+    await from('Please go on with the widgets, they look good.')
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+  it('a short answer is fine when the last message came from this conversation', async () => {
+    await arrives(ask('Shall I merge it?'))
+    await arrives(closing('news-worker', 'Ready?', { chat: 'c1', at: later() }))
+    await from('Yes')
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+  it('says so when the agent can’t be reached, or the answer is late', async () => {
+    await arrives(ask('Shall I merge it?'))
+    const question = stamp
+    states = []
+    await answerTo('Yes')
+    expect(texts().at(-1)).toContain(`${admin} didn’t get it: not running`)
+    states = [open('admin-worker')]
+    const at = ++now
+    now += 61 * 60_000
+    on.onMessage({ envelope: { sourceUuid: PHONE, dataMessage: { timestamp: at, message: 'Yes', quote: { id: question } } } })
+    await flush()
+    expect(send).not.toHaveBeenCalled()
+    expect(texts().at(-1)).toContain('more than an hour late')
+  })
+  it('the next phone gets nothing from the time before it', async () => {
+    const works = cli.call.getMockImplementation()!
+    cli.call.mockRejectedValue(new SignalError('Failed to send message'))
+    await arrives(ask('Secret plan?'))
+    expect(signal.state().undelivered).toBe(1)
+    cli.call.mockImplementation(works)
+    later()
+    await pair()
+    expect(signal.state().undelivered).toBe(0)
+    signal.itemsChanged(items)
+    await flush()
+    expect(texts().join()).not.toContain('Secret plan')
   })
 })
 

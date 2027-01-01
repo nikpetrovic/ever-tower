@@ -63,9 +63,9 @@ export interface Facts {
   recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]; closings: ClosingRow[]; /** When the user wrote in a console. */ typed: TouchRow[]; outgoing: OutgoingRow[]
 }
 
-/** What went between EverTower and the phone. "phone" was written there, "page" in a conversation with only Signal, "copy" goes with a message of a conversation, "notice" is from EverTower itself. */
+/** What went between EverTower and the phone. "phone" was written there, "page" in a conversation with only Signal, "copy" goes with a message of a conversation, "elsewhere" with one for the user from another conversation, "notice" is from EverTower itself. */
 export interface SignalRow {
-  key: string; kind: 'phone' | 'page' | 'copy' | 'notice'; chat: string; at: string; text: string
+  key: string; kind: 'phone' | 'page' | 'copy' | 'elsewhere' | 'notice'; chat: string; at: string; text: string
   state: 'waiting' | 'sending' | 'sent' | 'failed' | 'received' | 'passed' | 'dropped'; reason: string | null
   /** When its parts were sent. A reply on the phone names one of them. */
   stamps: number[]

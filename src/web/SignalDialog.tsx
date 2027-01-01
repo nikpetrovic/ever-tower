@@ -49,7 +49,7 @@ export function SignalDialog({ signal, onClose }: Props) {
       ) : (
         <p role="status">{SIGNAL_TEXT[status]}{status === 'on' && `, through the number ${account}`}.{problem && ` ${problem}`}</p>
       )}
-      {status === 'on' && <p>Choose Signal in “New conversation”, alone or together with agents. Only what is said in that conversation goes to your phone.</p>}
+      {status === 'on' && <p>Choose Signal in “New conversation”, alone or together with agents. All of that conversation goes to your phone. From the others, you get what is for you: questions and finished work. Reply to such a message in Signal to answer its agent.</p>}
       {missing && (
         <>
           <p>{missing === 'program' ? 'Signal CLI isn’t installed on this computer.' : 'Signal CLI has no phone number yet.'} You only need it to write with your agents from your phone. Everything else in EverTower works without it.</p>
@@ -58,7 +58,7 @@ export function SignalDialog({ signal, onClose }: Props) {
       )}
       {(status === 'off' || status === 'changed') && !accounts && !missing && (
         <ul className="steps">
-          <li>Messages of the one conversation you choose Signal for go through Signal to your phone, end-to-end encrypted. Everything else stays on this computer.</li>
+          <li>Messages for you, and all of the one conversation you choose Signal for, go through Signal to your phone, end-to-end encrypted. Everything else stays on this computer.</li>
           <li>What you write on the phone counts as written by you. Agents in pi and GitHub Copilot may take it as your approval.</li>
           <li>You need Signal CLI with a number of its own. The installation guide says how.</li>
         </ul>
