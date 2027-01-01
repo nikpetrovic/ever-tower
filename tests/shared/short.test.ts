@@ -31,6 +31,11 @@ describe('your own long messages', () => {
 
 describe('partsOf', () => {
   const parts = (text: string) => partsOf(closing('news-worker', text))
+  it('never cuts through a table', () => {
+    const row = `| one | ${'word '.repeat(12)}|\n`
+    const table = `| a | b |\n|---|---|\n${row.repeat(6)}`
+    expect(parts(`The server is ready. I checked it.\n\n${table}\nThat is all.`)).toMatchObject({ start: 'The server is ready. I checked it.…', end: 'That is all.', hasMore: true })
+  })
   it('puts the questions below how the message starts', () => {
     expect(parts(`**The map is built.** ${long}\n\n- Keep the border? I would.\n\nShould I merge it?`)).toEqual({
       start: expect.stringMatching(/^\*\*The map is built\.\*\* word .*word…$/), end: 'Keep the border?\n\nShould I merge it?', hasMore: true })

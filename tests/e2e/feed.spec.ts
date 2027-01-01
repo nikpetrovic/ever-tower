@@ -1873,3 +1873,26 @@ test('colours code, diffs and commands, and copies them', async ({ page, context
   await message.scrollIntoViewIfNeeded()
   if (process.env.SHOTS) await message.screenshot({ path: join(process.env.SHOTS, 'code.png') })
 })
+
+test('shows a Markdown document with its tables, which never make the panel wider', async ({ page }) => {
+  setAgents(nora(), robin(), alex())
+  const text = [
+    '# Free sports APIs', '', 'All *three* are free. See [the terms](https://terms.example/a).', '',
+    '| # | API | Leagues | Live scores | Credit |', '|---|---|---|--:|---|',
+    ...['one', 'two'].map((n, i) => `| ${i + 1} | **${n}** | ${'A long list of leagues, '.repeat(5)} | Yes, but nobody says how late they are | It needs a notice in the app |`),
+    '', '> Checked today', '', 'That is all.',
+  ].join('\n')
+  append('ever-admin', 'aw', fx.closing(text, { sessionId: 'aw', cwd: repo('ever-admin'), at: new Date().toISOString(), id: 'md' }))
+  await page.goto(`http://127.0.0.1:${port}/`)
+  const panel = page.getByRole('complementary', { name: 'To you' })
+  await panel.getByRole('button', { name: 'Show more' }).click()
+  const table = panel.getByRole('table')
+  await expect(table.getByRole('columnheader')).toHaveText(['#', 'API', 'Leagues', 'Live scores', 'Credit'])
+  await expect(table.getByRole('row')).toHaveCount(3)
+  const [frame, whole] = [panel.getByRole('region', { name: 'Table' }), await panel.boundingBox()]
+  const box = (await frame.boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(whole!.x + whole!.width)
+  expect(await frame.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
+  await expect(panel.getByRole('link', { name: 'the terms' })).toHaveAttribute('href', 'https://terms.example/a')
+  await expect(panel.getByText('|', { exact: false })).toHaveCount(0)
+})
