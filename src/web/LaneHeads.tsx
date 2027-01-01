@@ -3,6 +3,7 @@ import { jobOf } from '../shared/profile.ts'
 import type { ComponentProps, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import type { Person, Status } from '../shared/types.ts'
 import { StatusTag } from './Consoles.tsx'
+import { ManySessions } from './Duplicates.tsx'
 import { RoleOff } from './Obstacle.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
 import { activityOf, describing, DirectoryContext, PersonButton, useActivity } from './people.tsx'
@@ -44,7 +45,7 @@ export function LaneHead({ person, onRemove, onStep, box }: LaneHeadProps) {
   const { status, sessions } = useActivity(person.id)
   const { states } = useContext(DirectoryContext)
   const about = describing(person, sessions).join(', ') || jobOf(person)
-  return <Head faces={<PersonButton person={person} size={42} />} name={person.name} status={status} whose={person.id} about={about} onRemove={onRemove} note={states.some((s) => s.personId === person.id && s.roleProblem) && <RoleOff />} box={{ ...box, 'data-lane': person.id }}>
+  return <Head faces={<PersonButton person={person} size={42} />} name={person.name} status={status} whose={person.id} about={about} onRemove={onRemove} note={<>{states.some((s) => s.personId === person.id && s.roleProblem) && <RoleOff />}<ManySessions person={person} /></>} box={{ ...box, 'data-lane': person.id }}>
     {onStep && <button type="button" className="move-lane" aria-label={`Move ${person.name}`} title="Drag to move the lane, or use the arrow keys" onKeyDown={onKeyDown}><svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true">{[2, 8].flatMap((x) => [3, 8, 13].map((y) => <circle key={`${x} ${y}`} cx={x} cy={y} r="1.4" />))}</svg></button>}
   </Head>
 }

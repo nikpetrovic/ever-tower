@@ -1,3 +1,4 @@
+import type { OpenSession } from '../shared/duplicates.ts'
 import type { CheckedFile, Merged, RoleContent, RoleDetails } from '../shared/imports.ts'
 import type { FolderKind } from '../shared/tools.ts'
 import type { OtherTool } from '../shared/tools.ts'
@@ -25,6 +26,9 @@ const json = (method: string, body: object): RequestInit => ({ method, headers: 
 export async function send(method: 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, body?: object): Promise<void> {
   await check(await fetch(url, body ? json(method, body) : { method }))
 }
+
+export const loadSessions = async (personId: string): Promise<OpenSession[]> =>
+  ((await (await check(await fetch(`/api/people/${encodeURIComponent(personId)}/sessions`))).json()) as { sessions: OpenSession[] }).sessions
 
 export const createConversation = async (conversation: Omit<Conversation, 'id'>): Promise<Conversation> =>
   (await check(await fetch('/api/conversations', json('POST', conversation)))).json() as Promise<Conversation>

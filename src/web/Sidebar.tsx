@@ -16,6 +16,7 @@ import { ChatButton } from './ChatButton.tsx'
 import { Logo } from './Logo.tsx'
 import { mailNote } from './MailSwitch.tsx'
 import { StatusTag } from './Consoles.tsx'
+import { ManySessions } from './Duplicates.tsx'
 import { Lost, RoleOff } from './Obstacle.tsx'
 import { RoleChanged } from './RoleChange.tsx'
 import { hasPhone, phoneNow, PhoneSwitch } from './PhoneTiming.tsx'
@@ -126,6 +127,7 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
                 <span>{p.name}<small>{jobOf(p)}</small><Reincarnated person={p} />{states.some((s) => s.personId === p.id && s.lost) && <Lost />}{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
               </button>
               <ChatButton person={p} onChat={onChat} isSmall />
+              <ManySessions person={p} />
             </div>
           ))}
           {signal && ['on', 'down', 'changed'].includes(signal.status) && (

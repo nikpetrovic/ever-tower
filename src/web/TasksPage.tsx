@@ -45,7 +45,7 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
   const doers = people.filter((p) => leads(p.role) && !p.former && !p.candidate)
   // Another place than the one where the user began to write.
   const go = (next: TasksPlace) => { setEditing(null); onPlace(next) }
-  const { states } = useContext(DirectoryContext)
+  const { states, showSessions } = useContext(DirectoryContext)
   /** Counts the jumps, so that a second one to the same place scrolls again. */
   const [jump, setJump] = useState(0)
   useEffect(() => {
@@ -53,7 +53,7 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
     // Only after a jump, not whenever the user opens something.
   }, [jump])
   const jumpTo = (next: TasksPlace) => { go(next); setJump((n) => n + 1) }
-  const goTo = (target: WaitTarget) => ('item' in target ? onShow(target.item) : jumpTo(target))
+  const goTo = (target: WaitTarget) => ('item' in target ? onShow(target.item) : 'sessionsOf' in target ? showSessions?.(target.sessionsOf) : jumpTo(target))
   const view = (task: Task, isInRequest: boolean) => {
     const worker = doers.find((p) => p.repo === task.repo && isLead(p.role) === Boolean(task.lead))
     return (

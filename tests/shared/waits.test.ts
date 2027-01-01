@@ -49,13 +49,13 @@ describe('who waits for what', () => {
     expect(find({ tasks, holdUps: hold({ kind: 'asking', text: 'sam is waiting for an answer from you.', questions: ['q1', 'q2'] }), items: [question('q1', 'sam'), question('q2', 'sam')] }))
       .toMatchObject([{ isForUser: true, text: 'Has 2 questions for you. “build” starts after that.', button: 'Answer', target: { project: 'ever-news' } }])
     expect(find({ tasks, holdUps: hold({ kind: 'sessions', text: 'sam has several open sessions. Close all but one.' }) }))
-      .toMatchObject([{ isForUser: true, text: 'sam has several open sessions. Close all but one. “build” starts after that.', button: 'See what to do' }])
+      .toMatchObject([{ isForUser: true, text: 'sam has several open sessions. Close all but one. “build” starts after that.', button: 'Choose which one stays', target: { sessionsOf: 'sam' } }])
     expect(find({ tasks, people: [alex], holdUps: { 'ever-news': { kind: 'none', text: 'ever-news has no worker yet.' } } })).toMatchObject([{ person: null, project: 'ever-news', isForUser: true }])
   })
   it('names every reason of a queue at once', () => {
     const more: HoldUp[] = [{ kind: 'asking', text: 'sam is waiting for an answer from you.', questions: ['q1'] }]
     expect(find({ tasks: [task('build')], holdUps: hold({ kind: 'sessions', text: 'sam has several open sessions. Close all but one.', more }) }))
-      .toMatchObject([{ text: 'sam has several open sessions. Close all but one. Has a question for you. “build” starts after that.', button: 'See what to do' }])
+      .toMatchObject([{ text: 'sam has several open sessions. Close all but one. Has a question for you. “build” starts after that.', button: 'Choose which one stays', target: { sessionsOf: 'sam' } }])
   })
   it('says what is missing, in a queue, in a task, and without any task', () => {
     const text = 'Built.\n\n```needed\nwhat: The server key\nsteps:\n1. Open the file\n```'

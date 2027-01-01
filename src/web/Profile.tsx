@@ -1,7 +1,7 @@
 import { Dropdown } from './Dropdown.tsx'
 import { roleOption, tintOf } from './PersonWindow.tsx'
 import { RoleIcon } from './RoleIcon.tsx'
-import { Fragment, useEffect, useState } from 'react'
+import { useContext, Fragment, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { jobOf, profileOf } from '../shared/profile.ts'
 import { isLead } from '../shared/lead.ts'
@@ -13,9 +13,10 @@ import { Refusal, send, sendPhoto } from './api.ts'
 import { AssignmentPart } from './Assignment.tsx'
 import { ChatButton } from './ChatButton.tsx'
 import { Consoles } from './Consoles.tsx'
+import { ClosedSessions } from './Duplicates.tsx'
 import { MessageText } from './MessageText.tsx'
 import { Command, ObstacleBox, RoleOff } from './Obstacle.tsx'
-import { Face, formatDay, Reincarnated } from './people.tsx'
+import { DirectoryContext, Face, formatDay, Reincarnated } from './people.tsx'
 import { RoleChange } from './RoleChange.tsx'
 import { ResizablePanel } from './ResizablePanel.tsx'
 
@@ -99,6 +100,7 @@ const HelpersPart = ({ workflow, onOpen }: { workflow: WorkflowState | undefined
 }
 
 export function Profile({ person, roles, state, items, onClose, onSaved, onChat, onOnlyFrom, onSomeoneElse, onSuccessor, onReplace, workflows = [], onWorkflows, cantWrite }: Props) {
+  const { showSessions } = useContext(DirectoryContext)
   const [editing, setEditing] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -133,9 +135,11 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onChat,
         {state.sessions.length > 0 && (
           <>
             <h2>{state.sessions.length > 1 ? 'Open sessions' : 'Open session'}</h2>
+            {state.sessions.length > 1 && showSessions && <button type="button" className="button" onClick={() => showSessions(person.id)}>Choose which one stays</button>}
             {state.consoles ? <Consoles consoles={state.consoles} state={state} onSomeoneElse={onSomeoneElse} /> : <ul>{state.sessions.map((s, i) => <li key={i}>{s}</li>)}</ul>}
           </>
         )}
+        <ClosedSessions person={person} />
         {state.restart && (
           <>
             <h2>How to start {person.name} again</h2>

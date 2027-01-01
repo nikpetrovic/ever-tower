@@ -1006,6 +1006,42 @@ test('shows the questions that hold a queue, and goes on once they are put aside
   db.close()
 })
 
+test('shows two sessions of the same agent, and closes one after a confirmation', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+  // A real process, which looks like Claude Code to the computer.
+  const extra = spawn('/bin/sleep', ['60'], { argv0: 'claude' })
+  const ended = new Promise<string | null>((done) => { extra.once('exit', (_, signal) => done(signal)) })
+  const greeting = { ...agentNamed('ever-admin', 'aw2', 'good morning greeting', 'idle'), pid: extra.pid! }
+  const said = (session: string, text: string, minutesAgo: number) => append('ever-admin', session, fx.closing(text, { sessionId: session, cwd: repo('ever-admin'), at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), id: randomUUID(), stop: 'end_turn' }))
+  said('aw2', 'The pull request is merged.', 50)
+  said('aw', 'The export is built, and its tests pass.', 2)
+  setAgents(nora(), robin(), alex(), greeting)
+  try {
+    await page.goto(`http://localhost:${port}`)
+    await page.getByRole('complementary').first().getByRole('button', { name: '2 open sessions' }).click({ timeout: 15_000 })
+    const dialog = page.getByRole('dialog', { name: 'Open sessions of Alex W Admin' })
+    const [kept, other] = ['Admin work', 'good morning greeting'].map((name) => dialog.getByRole('listitem', { name }))
+    await expect(kept!).toContainText('The export is built')
+    await expect(other!).toContainText('Has nothing to do')
+    await shot('sessions-choose')
+    await kept!.getByRole('button', { name: 'Keep this one' }).click()
+    await expect(dialog).toContainText('“good morning greeting” will be closed')
+    await shot('sessions-confirm')
+    expect(extra.exitCode ?? extra.signalCode).toBeNull()
+    await dialog.getByRole('button', { name: 'Close “good morning greeting”' }).click()
+    expect(await ended).toBe('SIGTERM')
+    setAgents(nora(), robin(), alex())
+    await expect(dialog).toContainText('Its conversation is saved', { timeout: 15_000 })
+    await dialog.getByRole('button', { name: 'Open again' }).click()
+    await expect(dialog).toContainText('claude --resume aw2')
+    await shot('sessions-closed')
+    await dialog.getByRole('button', { name: 'Close this window' }).click()
+    await expect(page.getByRole('button', { name: '2 open sessions' })).toHaveCount(0, { timeout: 15_000 })
+  } finally {
+    extra.kill('SIGKILL')
+  }
+})
+
 test('an answered question makes room for the answer, and the task goes on', async ({ page }) => {
   const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
   setAgents(nora(), robin(), { ...alex(), status: 'idle' })

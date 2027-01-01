@@ -11,7 +11,7 @@ import { agoText, sinceWhen, talksWithOutside, withoutAnswer } from './waiting.t
 import { leads } from './workflows.ts'
 
 /** What the progress depends on: a place on the Tasks page, or a message. */
-export type WaitTarget = { project: string; task?: string } | { item: string }
+export type WaitTarget = { project: string; task?: string } | { item: string } | { /** Someone with several open sessions. */ sessionsOf: string }
 export interface Wait { /** Null when a project has nobody for its queue. */ person: Person | null; project: string; /** Nothing goes on without the user. */ isForUser: boolean; text: string; button: string; target: WaitTarget; /** Something only the user can provide. */ isMissing?: true }
 
 interface Sources { tasks: Task[]; holdUps: Record<string, HoldUp>; people: Person[]; states: PersonState[]; items: Item[]; now: number }
@@ -38,6 +38,7 @@ function ofQueue(next: Task, { kind, text, cause, ...holdUp }: HoldUp, tasks: Ta
     return { isForUser: kind === 'decision' || cause !== undefined, text: text + rest, button: kind === 'decision' ? 'Decide' : at.task ? 'Go to the task' : 'Go to the project', target: { project: at.repo, ...(at.task && { task: at.task }) } }
   }
   const reasons = [{ kind, text, ...holdUp }, ...(holdUp.more ?? [])].map((h) => {
+    if (h.kind === 'sessions') return { text: h.text, button: 'Choose which one stays' }
     if (h.kind !== 'asking') return { text: h.text, button: 'See what to do' }
     if (h.isAnswered) return { text: 'Has your answer and still has to go on from there.', button: 'Go to the project' }
     const asked = (h.questions ?? []).flatMap((id) => items.find((i) => i.id === id) ?? [])
@@ -45,7 +46,7 @@ function ofQueue(next: Task, { kind, text, cause, ...holdUp }: HoldUp, tasks: Ta
     return ofMessages(open, 'Answer', (h.questions?.length ?? 0) - asked.length + open.length)
   })
   const isMissing = reasons.some((r) => 'isMissing' in r)
-  return { isForUser: isForUser({ kind, text, ...holdUp }), text: `${reasons.map((r) => r.text).join(' ')} “${next.title}” starts after that.`, button: reasons[0]!.button, target: { project: next.repo }, ...(isMissing && { isMissing: true as const }) }
+  return { isForUser: isForUser({ kind, text, ...holdUp }), text: `${reasons.map((r) => r.text).join(' ')} “${next.title}” starts after that.`, button: reasons[0]!.button, target: kind === 'sessions' && holdUp.personId ? { sessionsOf: holdUp.personId } : { project: next.repo }, ...(isMissing && { isMissing: true as const }) }
 }
 
 /** Every agent who can't go on, and what it depends on. First those who wait for the user. */

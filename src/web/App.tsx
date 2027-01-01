@@ -9,6 +9,7 @@ import type { Filters } from '../shared/select.ts'
 import type { Console, Conversation, Item, Person, RunningAgent, TowerState } from '../shared/types.ts'
 import { AgentDialog } from './AgentDialog.tsx'
 import { ReplaceDialog, ReplacementNotice } from './ReplaceDialog.tsx'
+import { DuplicatesDialog } from './Duplicates.tsx'
 import { CandidateDialog } from './CandidateDialog.tsx'
 import type { TypedAssignment } from './CandidateBar.tsx'
 import { ChatView } from './ChatView.tsx'
@@ -168,7 +169,9 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   }
   const [suggestions, setSuggestions] = useStored('suggestions', 'on')
   const suggests = suggestions === 'on'
-  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, chooseSession, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
+  const [sessionsOf, setSessionsOf] = useState<string | null>(null)
+  const closeSessions = useCallback(() => setSessionsOf(null), [])
+  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, chooseSession, showSessions: setSessionsOf, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
   const reading = useReadMessages()
   useUsing(state.signal)
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
@@ -316,6 +319,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} onClose={closeAgent} onAdded={reload} />}
         {isOnTasks && partner && openChat && <TaskChatPane person={partner} people={people} chats={taskChats}>{chatView}</TaskChatPane>}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
+        {everyone.filter((p) => p.id === sessionsOf).map((p) => <DuplicatesDialog key={p.id} person={p} onClose={closeSessions} />)}
         {replacing && <ReplaceDialog person={replacing} people={people} states={states} onClose={closeReplacing} onSaved={reload} />}
         {profile && <Profile key={profile.id} person={profile} onReplace={state.replacements && (() => setReplacing(profile))} cantWrite={state.mail?.cant[profile.id]} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onChat={startChat} workflows={state.workflows} onWorkflows={openWorkflows} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
       </div>
