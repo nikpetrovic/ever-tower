@@ -8,6 +8,7 @@ import type { Collector } from './collector.ts'
 import { realPath } from './projectFolders.ts'
 import { employCandidate, saveCandidate } from './roster.ts'
 import type { Found, OwnedSession } from './roster.ts'
+import { setGuests } from './meeting.ts'
 import type { Store } from './store.ts'
 
 const only = (reason: string): Obstacle => ({ reason, ways: [] })
@@ -16,6 +17,7 @@ const CHANGED = only('The file of this role has changed. Look at what it allows,
 /** Nothing of a candidate stays, apart from their session, which is nobody's then. */
 export function forget(store: Store, id: string): void {
   store.transaction(() => {
+    setGuests(store, { id }, [])
     store.conversations().filter((c) => isChat(c) && c.members.length === 1 && c.members[0] === id).forEach((c) => store.deleteConversation(c.id))
     store.forgetCandidate(id)
   })

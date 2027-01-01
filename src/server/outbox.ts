@@ -6,6 +6,7 @@ import { connectionsText } from './groups.ts'
 import { tasksFor } from './queue.ts'
 import type { PersonOf } from './queue.ts'
 import type { Workflows } from './workflows.ts'
+import { alsoSaid } from '../shared/meeting.ts'
 import { holdText, removalText, resumeText, sentText, startOf } from '../shared/broadcast.ts'
 import { hasSignal, isFromPhone } from '../shared/signal.ts'
 import type { Conversation, Outgoing } from '../shared/types.ts'
@@ -27,6 +28,8 @@ export const HOLD = 'hold-'
 export const holdId = ({ id }: Pick<OutgoingRow, 'id'>, editingAt: string): string => `${HOLD}${editingAt}-${id}`
 
 interface Deps { store: Store
+  /** What was said in a conversation with a candidate that someone there hasn't seen. */
+  saidIn?: (chat: string, person: string) => { text: string; items: string[] } | null
   /** Whose session it is. */
   personOf?: PersonOf; workflows?: Pick<Workflows, 'textFor' | 'dueFor'>; /** For the reports of auditors, with a folder for each project. */ reportsDir?: string; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; copilot?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; /** Whether something keeps an agent from writing to the others. */ cantWrite?: (personId: string) => boolean; /** Whether the user has connected their phone. */ hasPhone?: () => boolean; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
@@ -53,7 +56,7 @@ function resultOf(outcome: SendOutcome): Pick<OutgoingRow, 'state' | 'reason' | 
 }
 
 /** Sends the user's messages, one helper per receiver. */
-export function createOutbox({ store, personOf, workflows, reportsDir, courier, pi, copilot, states, wake, isBusy = () => false, cantWrite = () => false, hasPhone = () => false, onChange }: Deps) {
+export function createOutbox({ store, saidIn = () => null, personOf, workflows, reportsDir, courier, pi, copilot, states, wake, isBusy = () => false, cantWrite = () => false, hasPhone = () => false, onChange }: Deps) {
   store.forgetSending()
 
   const checkReceiver = ({ personId, session, wake: sleeper }: Receiver) => {
@@ -119,10 +122,11 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
     if (woken.ok && woken.name !== row.session) store.setOutgoingSession(row.id, woken.name)
     return woken
   }
-  const deliver = async (row: OutgoingRow, to: Omit<Receiver, 'personId'>) => {
+  const deliver = async (row: OutgoingRow, to: Omit<Receiver, 'personId'>, /** What it says besides, by its items. */ said: string[] = []) => {
     const woken: Woken = to.wake ? await open(row, to.wake) : { ok: true, name: to.session }
     const outcome = !woken.ok ? { ...woken, unknown: false } : await pass(row, woken.name).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: true }))
     store.setOutgoing(row.id, resultOf(outcome))
+    if (outcome.ok || outcome.unknown) store.setPassed(said, row.to)
     if (outcome.ok && row.intro) store.setIntroduction(to.wake ?? sessionKey(row.to, to.session), row.intro, row.at)
     onChange()
   }
@@ -276,8 +280,9 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
       // A page that doesn't know yet may still ask for the session that a copy has replaced.
       const retired = store.retired()
       const to = message.to.map(({ wake: sleeper, ...r }) => (sleeper && !retired.has(sleeper) ? { ...r, wake: sleeper } : r))
-      if ((audience || to.length > 1) && store.people().some((p) => p.candidate && to.some((r) => r.personId === p.id))) throw new MessageRefused('A candidate only gets messages in their own conversation.')
       const chat = chatFor(message)
+      const isTogether = (id: string) => !audience && chat !== undefined && chat.members.includes(id)
+      if ((audience || to.length > 1) && store.people().some((p) => p.candidate && to.some((r) => r.personId === p.id) && !isTogether(p.id))) throw new MessageRefused('A candidate only gets messages in their own conversation.')
       const at = new Date().toISOString()
       const later = waitingRows(message, chat, at)
       const isShared = chat !== undefined && to.length + later.length > 1
@@ -289,8 +294,8 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
         const known = before && knownText(before)
         return known && startOf(known)
       }
-      const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at), due: dueFor(receiver, urgent), start: replaces(receiver) })).map(({ receiver, intro, due, start }) => ({
-        receiver, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat: chat.id }), ...(((chat && hasSignal(chat)) || isFromPhone(id)) && { phone: true }), ...(isShared && { also: othersIn([...to, ...later.map((r) => ({ personId: r.to, session: '' }))], receiver.personId) }), ...(start && { replaces: start }), ...(due && { due }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
+      const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at), due: dueFor(receiver, urgent), said: chat && !urgent ? saidIn(chat.id, receiver.personId) : null, start: replaces(receiver) })).map(({ receiver, intro, due: tasks, said, start }) => ({ receiver, intro, start, said, due: [said && alsoSaid(said.text), tasks].filter(Boolean).join('\n\n') })).map(({ receiver, intro, due, said, start }) => ({
+        receiver, said: said?.items, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat: chat.id }), ...(((chat && hasSignal(chat)) || isFromPhone(id)) && { phone: true }), ...(isShared && { also: othersIn([...to, ...later.map((r) => ({ personId: r.to, session: '' }))], receiver.personId) }), ...(start && { replaces: start }), ...(due && { due }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
       }))
       const isNew = planned.filter(({ row }) => !store.hasOutgoing(row.id))
       isNew.forEach(({ receiver }) => checkReceiver(receiver))
@@ -302,7 +307,7 @@ export function createOutbox({ store, personOf, workflows, reportsDir, courier, 
         return isNew.filter(({ row }) => store.addOutgoing(row))
       })
       if (saved.length > 0) onChange()
-      return Promise.all([deliverNotes(notes), ...saved.map(({ receiver, row }) => inTurn(old.find((o) => o.to === row.to)?.id, () => deliver(row, receiver)))]).then(() => undefined)
+      return Promise.all([deliverNotes(notes), ...saved.map(({ receiver, row, said }) => inTurn(old.find((o) => o.to === row.to)?.id, () => deliver(row, receiver, said)))]).then(() => undefined)
     },
   }
 }

@@ -34,6 +34,39 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
+describe('with colleagues', () => {
+  const meeting = { ...chat, members: ['c', 'news-worker'] }
+  it('are chosen in the window, and nobody is chosen at first', async () => {
+    show(towerState({}))
+    await userEvent.click(screen.getByRole('button', { name: '+ New candidate' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'New candidate' }))
+    const all = within(dialog.getByRole('group', { name: 'Who introduces the work?' })).getAllByRole<HTMLInputElement>('checkbox')
+    expect(all).toHaveLength(testConfig.people.length)
+    expect(all.some((c) => c.checked)).toBe(false)
+    await userEvent.click(dialog.getByRole('checkbox', { name: /^Sam W News/ }))
+    await waitFor(() => expect(dialog.getByLabelText('Role').textContent).toBe('researcher'))
+    await userEvent.click(dialog.getByRole('button', { name: 'Start the conversation' }))
+    expect(bodies('POST')[0]![1]).toMatchObject({ guests: ['news-worker'] })
+  })
+  it('can be invited later', async () => {
+    show(withClara({ conversations: [...base.conversations, meeting] }))
+    await openChat()
+    await userEvent.click(screen.getByRole('button', { name: 'Colleagues here (1)…' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Colleagues in this conversation' }))
+    expect(dialog.getByRole<HTMLInputElement>('checkbox', { name: /^Sam W News/ }).checked).toBe(true)
+    await userEvent.click(dialog.getByRole('checkbox', { name: /^Nora L News/ }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(bodies('PUT')).toEqual([['/api/candidates/c/guests', { people: ['news-worker', 'news-liaison'] }]])
+  })
+  it('don’t count as the candidate when the assignment is written', async () => {
+    const sams = { ...said('Topic: Wrong\nAssignment: Not from Clara'), id: 'sam', chat: 'chat-c', at: at(3), from: { type: 'person', personId: 'news-worker' } } as Item
+    show(withClara({ conversations: [...base.conversations, meeting], items: [{ ...said('Topic: Right\nAssignment: From Clara'), chat: 'chat-c' }, sams] }))
+    await openChat()
+    await userEvent.click(screen.getByRole('button', { name: 'Employ…' }))
+    expect(screen.getByLabelText<HTMLInputElement>('Topic').value).toBe('Right')
+  })
+})
+
 describe('meeting someone', () => {
   const open = async () => { show(towerState({})); await userEvent.click(screen.getByRole('button', { name: '+ New candidate' })); return within(screen.getByRole('dialog', { name: 'New candidate' })) }
   it('asks for project, role, photo and name, and starts them', async () => {

@@ -30,11 +30,11 @@ function Chat({ conversation, members, items, feed, draft, onDraft, typed, onTyp
   const { note, waitsForYou, failure } = useNotes({ feed, draft, onDraft, chatSize: isPhone ? 1 : members.length })
   return (
     <div className="chat">
-      <MessageList items={messages} label={`Chat: ${conversation.name}`} empty={isPhone ? 'What you write here goes to your phone, and what you write there appears here.' : candidate ? `Tell ${candidate.name} what you need. They will ask about the goal and the limits before you employ them.` : `${listNames(members)} will get what you write here. What they said before is in “Home”.`}
+      <MessageList items={messages} label={`Chat: ${conversation.name}`} empty={isPhone ? 'What you write here goes to your phone, and what you write there appears here.' : candidate && members.length > 1 ? `${listNames(members.filter((p) => p !== candidate))} will introduce the work to ${candidate.name}. You can write at any time.` : candidate ? `Tell ${candidate.name} what you need. They will ask about the goal and the limits before you employ them.` : `${listNames(members)} will get what you write here. What they said before is in “Home”.`}
         render={note} waitsFor={waitsForYou} endAfterSending placeKey={`chatPlace:${conversation.id}`} answering={draft.answers?.itemId} />
       <AtWork people={members} />
       {failure}
-      {candidate && <CandidateBar person={candidate} chat={conversation.id} items={items} typed={typed} onTyped={onTyped} onChanged={onDecided} />}
+      {candidate && <CandidateBar person={candidate} guests={members.filter((p) => p !== candidate).map((p) => p.id)} chat={conversation.id} items={items} typed={typed} onTyped={onTyped} onChanged={onDecided} />}
       {hasSignal(conversation) && !isPhone && <PhoneNote />}
       {isPhone ? <PhoneComposer chat={conversation.id} draft={draft} onDraft={onDraft} /> : <Composer feed={feed} draft={draft} onDraft={onDraft} chat={{ id: conversation.id, members }} />}
     </div>

@@ -38,6 +38,7 @@ import { overlapsClaude, writeRole } from './roleFolders.ts'
 import { folderProblem, listFolders, saveFolder, toFolder } from './places.ts'
 import type { Places } from './places.ts'
 import type { Post } from './post.ts'
+import type { Meetings } from './meeting.ts'
 import type { Briefing } from './briefing.ts'
 import type { Replacements } from './replacements.ts'
 import type { Suggester } from './suggest.ts'
@@ -53,7 +54,7 @@ const MAX_PHOTO_BYTES = 2 * 1024 * 1024
 const KEEP_ALIVE_MS = 25_000
 const CONTENT_POLICY = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-interface Deps { /** Without it, no sessions can be closed. */ closer?: Closer; /** Without it, nobody can be replaced. */ replacements?: Replacements; config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; /** Without it, nobody briefs a new coordinator. */ briefing?: Pick<Briefing, 'begin' | 'look'>; /** Without it, no messages between agents are passed on. */ post?: Pick<Post, 'state' | 'pause' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
+interface Deps { /** Without it, nobody introduces the work to candidates. */ meetings?: Pick<Meetings, 'look'>; /** Without it, no sessions can be closed. */ closer?: Closer; /** Without it, nobody can be replaced. */ replacements?: Replacements; config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; /** Without it, nobody briefs a new coordinator. */ briefing?: Pick<Briefing, 'begin' | 'look'>; /** Without it, no messages between agents are passed on. */ post?: Pick<Post, 'state' | 'pause' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -212,7 +213,7 @@ function addReplacements(app: FastifyInstance, replacements: Replacements): void
     (replacements.cancel(request.params.id) ? reply.code(204).send() : refuse(reply, 409, 'It is too late: the change has been made already.')))
 }
 
-function addPeople(app: FastifyInstance, { store, collector, outbox, employer, briefing }: Deps, photosDir: string): void {
+function addPeople(app: FastifyInstance, { store, collector, outbox, employer, briefing, meetings }: Deps, photosDir: string): void {
   const isPerson = isPersonIn(store)
   const knownRole = z.string().refine((role) => store.roles().some((r) => r.name === role), 'Unknown role')
   const someone = z.object({
@@ -259,7 +260,7 @@ function addPeople(app: FastifyInstance, { store, collector, outbox, employer, b
 
   if (employer) {
     addCandidates(app, {
-      store, collector, outbox, employer, briefing, schemas: { person: someone.pick({ name: true, role: true, photo: true }), assignment },
+      store, collector, outbox, employer, briefing, meetings, schemas: { person: someone.pick({ name: true, role: true, photo: true }), assignment },
       problemWith: ({ name, role, photo }) => (isKnownName(name) ? `There is or was already someone called ${name}`
         : store.photoOwner(photo) !== null ? PHOTO_TAKEN : isFitting(photo, role) ? null : NEEDS_MAN),
     })

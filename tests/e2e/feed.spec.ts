@@ -1622,6 +1622,37 @@ test('gets to know a candidate, and employs them with what was agreed', async ({
   await expect(page.getByText('Open-Meteo fits.')).toBeVisible(LIVE)
 })
 
+test('has a colleague introduce the work to a candidate', async ({ page }) => {
+  writeFileSync(join(root, '.claude/agents/researcher.md'), '---\nname: researcher\ntools: Read, Grep, WebSearch\n---\nFind it out.\n')
+  setAgents(nora(), robin(), sam())
+  const clara = () => (JSON.parse(readFileSync(join(root, 'bin/agents.json'), 'utf8')) as { agents: { sessionId: string; name: string; transcript: string }[] }).agents.find((a) => a.name === 'Clara R News')!
+  const heard = (path: () => string) => expect.poll(() => { try { return readFileSync(path(), 'utf8') } catch { return '' } }, LIVE)
+  const samsFile = join(root, '.claude/projects', repo('ever-news').replace(/[^a-zA-Z0-9]/g, '-'), 'nw.jsonl')
+  const answer = (text: string) => appendFileSync(samsFile, `${fx.closing(text, { sessionId: 'nw', cwd: repo('ever-news'), id: text.slice(0, 20), at: new Date().toISOString() })}\n`)
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: '+ New candidate' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New candidate' })
+  await pick(dialog.getByLabel('Project'), 'ever-news')
+  await dialog.locator('label', { has: page.getByRole('radio', { name: 'Clara' }) }).click()
+  await dialog.getByRole('checkbox', { name: /^Sam W News/ }).check()
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'guests-choose.png') })
+  await dialog.getByRole('button', { name: 'Start the conversation' }).click()
+
+  await heard(() => samsFile).toContain('Please introduce the work')
+  answer('We need weather data for the city pages.')
+  const chat = page.getByRole('log', { name: 'Chat: Clara R News' })
+  await expect(chat.getByText('We need weather data for the city pages.')).toBeVisible(LIVE)
+  await heard(() => clara().transcript).toContain('We need weather data for the city pages.')
+  const { sessionId, transcript } = clara()
+  appendFileSync(transcript, `${fx.closing('Understood. @Sam for which cities?', { sessionId, cwd: repo('ever-news'), id: 'q', at: new Date().toISOString() })}\n`)
+  await heard(() => samsFile).toContain('for which cities?')
+  answer('The ten biggest ones.')
+  await expect(chat.getByText('The ten biggest ones.')).toBeVisible(LIVE)
+  await expect(page.getByText('MESSAGE FROM A COLLEAGUE')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Colleagues here (1)…' })).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'guests-chat.png') })
+})
+
 test('shows the newest messages, and earlier ones without moving the list', async ({ page }) => {
   inbox('# Inbox\n\n## Needs the user\n\n- [done] 2026-01-01 First question\n')
   const start = Date.now() - 300 * 60_000

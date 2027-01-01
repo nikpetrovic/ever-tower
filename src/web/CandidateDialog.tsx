@@ -8,6 +8,7 @@ import type { MeetingPlace, NewRole, Obstacle, Person, Place, RoleFile, RunningA
 import { loadMeetingPlace, loadNewRoles, meetCandidate, Refusal } from './api.ts'
 import type { Where } from './api.ts'
 import { SessionChoice, toolObstacle, toolOptions, usualTool } from './CandidateTool.tsx'
+import { GuestChoice } from './GuestChoice.tsx'
 import { FolderChoice } from './FolderChoice.tsx'
 import { Dropdown } from './Dropdown.tsx'
 import { AboutRole, PersonWindow, RoleText, Portrait, roleOption } from './PersonWindow.tsx'
@@ -36,6 +37,7 @@ export function CandidateDialog({ projects: listed, places, running = [], people
   const [place, setPlace] = useState<{ key: string; place: MeetingPlace } | null>(null)
   const [seen, setSeen] = useState<Record<string, RoleFile>>({})
   const [covers, setCovers] = useState<string[]>([])
+  const [guests, setGuests] = useState<string[]>([])
   const [saidIsMan, setSaidIsMan] = useState<boolean | null>(null)
   const [known, setKnown] = useState<{ key: string; place: string; roles: NewRole[] } | null>(null)
   const [chosenRole, setRole] = useState<string | null>(null)
@@ -108,7 +110,7 @@ export function CandidateDialog({ projects: listed, places, running = [], people
     setStarting(true)
     setError(null)
     try {
-      const person = await meetCandidate({ id, project, ...(folder && { folder }), ...(terminal && { tool: terminal, sessionId: sessionId!, ...(file && { print: file.print }) }), role: role.name, name: name.trim(), photo, ...(isCoordinator && !succeeds && { covers }), ...(group && { group: group.id }), ...(succeeds && { succeeds: succeeds.id, ...(saidIsMan !== null && { isMan: saidIsMan }) }) })
+      const person = await meetCandidate({ id, project, ...(folder && { folder }), ...(terminal && { tool: terminal, sessionId: sessionId!, ...(file && { print: file.print }) }), role: role.name, name: name.trim(), photo, ...(guests.length > 0 && { guests }), ...(isCoordinator && !succeeds && { covers }), ...(group && { group: group.id }), ...(succeeds && { succeeds: succeeds.id, ...(saidIsMan !== null && { isMan: saidIsMan }) }) })
       onClose()
       await onMet(person)
     } catch (e) {
@@ -187,6 +189,7 @@ export function CandidateDialog({ projects: listed, places, running = [], people
       {terminal && command && !isChoosing && <SessionChoice tool={terminal} command={command} sessions={sessions} chosen={sessionId} onChoose={setSession} />}
       {inPi && file && !role?.obstacle && <RoleText file={file} once />}
       {inPi && isChanged && current && <p className="error" role="status">The role file has changed while this window was open. <button type="button" className="quiet" onClick={() => setSeen({ ...seen, [role.name]: current })}>Show the new version</button></p>}
+      <GuestChoice chosen={guests} onChange={setGuests} />
       {error && <div role="alert"><ObstacleBox obstacle={error} /></div>}
     </PersonWindow>
   )

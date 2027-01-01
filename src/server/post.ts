@@ -1,4 +1,5 @@
 import { isStillMarked, letterText } from '../shared/letter.ts'
+import { meetingText } from '../shared/meeting.ts'
 import type { MailState } from '../shared/letter.ts'
 import { withoutSecrets } from '../shared/mask.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
@@ -93,10 +94,12 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
 
   /** Where someone gets it. In pi only with the add-on that limits them to reading, because pi asks nobody. */
   const sessionFor = (personId: string): string | null => {
+    const isCandidate = store.people().some((p) => p.id === personId && p.candidate)
     const state = states().find((s) => s.personId === personId)
     const name = reachableSession(state)
     const console = state?.consoles?.find((c) => c.name === name)
-    return console?.tool === 'pi' && !(console.sessionId && connected.get('pi')?.has(console.sessionId)) ? null : name
+    // A candidate is limited to reading anyway.
+    return console?.tool === 'pi' && !isCandidate && !(console.sessionId && connected.get('pi')?.has(console.sessionId)) ? null : name
   }
   /** Without the note about the sender, a colleague's message could be taken for the user's. */
   const isSafe = (outcome: SendOutcome, session: string, text: string): boolean => !outcome.ok || outcome.exact
@@ -106,12 +109,12 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
     const people = store.people()
     const [from, to] = [people.find((p) => p.id === letter.from), people.find((p) => p.id === letter.to)]
     const session = sessionFor(letter.to)
-    if (!from || !to || !isColleague(to) || !mayTalk(to)) {
+    if (!from || !to || (letter.chat ? to.former : !isColleague(to) || !mayTalk(to))) {
       store.setLetter(letter.id, 'failed')
       return true
     }
     if (session === null) return false
-    const text = letterText(from, letter.text)
+    const text = letter.chat ? meetingText(from, to, letter.text) : letterText(from, letter.text)
     store.beginLetter(letter.id, text)
     const outcome = await pass({ personId: to.id, session }, { id: letter.id, text }).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: false }))
     if (!isSafe(outcome, session, text)) {

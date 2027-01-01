@@ -33,7 +33,9 @@ export interface ReplacementPart { person: string; part: 'leaves' | 'takes over'
 export interface ReplacementRow { id: string; successor: string; at: string; state: 'handover' | 'news' | 'done' | 'cancelled'; parts: ReplacementPart[] }
 export interface BriefingRow { person: string; colleague: string; at: string; asked: string | null; done: boolean; tries: number }
 /** From one agent to another, passed on by EverTower. */
-export interface LetterRow { id: string; /** Of the sender. */ session: string; from: string; to: string; at: string; text: string; /** As it was passed on, with what EverTower wrote around it. */ sent: string | null; state: 'waiting' | 'sending' | 'sent' | 'failed' | 'unknown'; tries: number }
+export interface LetterRow { id: string; /** Of the sender. */ session: string; from: string; to: string; at: string; text: string; /** As it was passed on, with what EverTower wrote around it. */ sent: string | null; state: 'waiting' | 'sending' | 'sent' | 'failed' | 'unknown'; tries: number; /** Only in a conversation with a candidate. */ chat?: string | null }
+/** A colleague in the conversation with a candidate: still to be asked, asked, has answered, or the candidate knows the answer. */
+export interface GuestRow { person: string; state: 'new' | 'asked' | 'answered' | 'done'; at: string; tries: number }
 export interface TouchRow { sessionId: string; at: string }
 /** A message the user wrote. "read" is never stored: it follows from the receipts. */
 export interface OutgoingRow extends Outgoing { id: string; at: string; /** Person id */ to: string; text: string; msgId: string | null
@@ -65,6 +67,8 @@ export interface OutgoingRow extends Outgoing { id: string; at: string; /** Pers
 export interface Facts {
   sessions: SessionRow[]; subagents: Set<string>; sends: SendRow[]; receipts: ReceiptRow[]
   recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]; closings: ClosingRow[]; /** When the user wrote in a console. */ typed: TouchRow[]; outgoing: OutgoingRow[]
+  /** What EverTower passed on in a conversation with a candidate. */
+  meetingLetters: Pick<LetterRow, 'id' | 'chat'>[]
 }
 
 /** What went between EverTower and the phone. "phone" was written there, "page" in a conversation with only Signal, "copy" goes with a message of a conversation, "elsewhere" with one for the user from another conversation, "notice" is from EverTower itself. */
@@ -143,6 +147,8 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS imports (file TEXT PRIMARY KEY, hash TEXT, text TEXT, workflow TEXT);
   CREATE TABLE IF NOT EXISTS covers (person TEXT PRIMARY KEY, projects TEXT);
   CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, repo TEXT, title TEXT, goal TEXT, not_included TEXT, done_when TEXT, status TEXT, position INTEGER, at TEXT, author TEXT, workflow TEXT, started_at TEXT, ended_at TEXT, report TEXT, deleted INTEGER DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS guests (candidate TEXT, person TEXT, state TEXT, at TEXT, tries INTEGER, PRIMARY KEY (candidate, person));
+  CREATE TABLE IF NOT EXISTS passed (item TEXT, person TEXT, PRIMARY KEY (item, person));
   CREATE TABLE IF NOT EXISTS rests (item TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, repo TEXT, name TEXT, is_default INTEGER, steps TEXT, at TEXT);
 `
@@ -169,7 +175,7 @@ function preparePrivateFile(file: string): void {
   chmodSync(file, 0o600)
 }
 
-const SELECT_LETTER = 'SELECT id, session, sender AS "from", receiver AS "to", at, text, sent, state, tries FROM letters'
+const SELECT_LETTER = 'SELECT id, session, sender AS "from", receiver AS "to", at, text, sent, state, tries, chat FROM letters'
 
 export type Store = ReturnType<typeof openStore>
 
@@ -190,7 +196,7 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due', 'carrier', 'background']], ['people', ['character']], ['successions', ['replaced']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request', 'lead', 'file', 'held_by', 'was_draft']], ['workflows', ['lead']]] as const) {
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due', 'carrier', 'background']], ['people', ['character']], ['successions', ['replaced']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request', 'lead', 'file', 'held_by', 'was_draft']], ['workflows', ['lead']], ['letters', ['chat']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
   }
@@ -257,6 +263,7 @@ export function openStore(file: string, config: Config) {
         closings: all<ClosingRow>('SELECT id AS recordId, session AS sessionId, at, text FROM closings ORDER BY at'),
         typed: all<TouchRow>('SELECT session AS sessionId, at FROM typed'),
         outgoing: all<StoredOutgoing>(`${SELECT_OUTGOING} ORDER BY at, rowid`).map(outgoingFrom),
+        meetingLetters: store.meetingLetters(),
       }
     },
 
@@ -366,6 +373,20 @@ export function openStore(file: string, config: Config) {
         run('INSERT INTO sends VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)', id, session, at, to, text, id)
       })
     },
+    /** Said in the conversation with a candidate, and shown there already. So it is no message of its own. */
+    addMeetingLetter: ({ id, from, to, at, text, chat }: Pick<LetterRow, 'id' | 'from' | 'to' | 'at' | 'text'> & { chat: string }): void => {
+      run("INSERT INTO letters (id, session, sender, receiver, at, text, state, chat) VALUES (?, '', ?, ?, ?, ?, 'waiting', ?)", id, from, to, at, text, chat)
+    },
+    meetingLetters: (): LetterRow[] => all<LetterRow>(`${SELECT_LETTER} WHERE chat IS NOT NULL ORDER BY rowid`),
+    guests: (candidate: string): GuestRow[] => all<GuestRow>('SELECT person, state, at, tries FROM guests WHERE candidate = ? ORDER BY rowid', candidate),
+    setGuests(candidate: string, people: string[]): void {
+      for (const { person } of store.guests(candidate)) if (!people.includes(person)) run('DELETE FROM guests WHERE candidate = ? AND person = ?', candidate, person)
+      for (const person of people) run("INSERT OR IGNORE INTO guests VALUES (?, ?, 'new', '', 0)", candidate, person)
+    },
+    setGuest: (candidate: string, person: string, state: GuestRow['state'], at: string, tries: number): void => { run('UPDATE guests SET state = ?, at = ?, tries = ? WHERE candidate = ? AND person = ?', state, at, tries, candidate, person) },
+    /** What someone has got of a conversation with a candidate, besides what was written to them. */
+    passedTo: (person: string): Set<string> => new Set(all<{ item: string }>('SELECT item FROM passed WHERE person = ?', person).map((r) => r.item)),
+    setPassed: (items: string[], person: string): void => items.forEach((item) => { run('INSERT OR IGNORE INTO passed VALUES (?, ?)', item, person) }),
     letter: (id: string): LetterRow | undefined => get<LetterRow>(`${SELECT_LETTER} WHERE id = ?`, id),
     waitingLetters: (): LetterRow[] => all<LetterRow>(`${SELECT_LETTER} WHERE state = 'waiting' ORDER BY rowid`),
     /** What may have arrived, but isn't in a session file yet. */

@@ -16,6 +16,8 @@ import { freshCommand, quote } from './roleCheck.ts'
 import type { Briefing } from './briefing.ts'
 import type { Collector } from './collector.ts'
 import type { Employer } from './employ.ts'
+import { isGuest, setGuests } from './meeting.ts'
+import type { Meetings } from './meeting.ts'
 import type { Outbox } from './outbox.ts'
 import type { NewStart } from './rolesInUse.ts'
 import { employCandidate, problemOfLead, saveCandidate } from './roster.ts'
@@ -32,13 +34,14 @@ interface Deps {
   /** Why nobody can get this name or photo. */
   problemWith: (person: { name: string; role: string; photo: string }) => string | null
   briefing?: Pick<Briefing, 'begin' | 'look'> | undefined
+  meetings?: Pick<Meetings, 'look'> | undefined
 }
 
 const refuse = (reply: FastifyReply, status: number, obstacle: Obstacle | string) =>
   reply.code(status).send(typeof obstacle === 'string' ? { message: obstacle } : { message: obstacle.reason, ...(obstacle.ways.length > 0 && { obstacle }) })
 
 /** People the user talks with before they are employed. */
-export function addCandidates(app: FastifyInstance, { store, collector, outbox, employer, schemas, problemWith, briefing }: Deps): void {
+export function addCandidates(app: FastifyInstance, { store, collector, outbox, employer, schemas, problemWith, briefing, meetings }: Deps): void {
   const starting = new Map<string, Promise<Person | Obstacle>>()
   /** Names and photos that are being given away. */
   const reserved = new Map<string, { name: string; photo: string; succeeds?: string | undefined }>()
@@ -142,7 +145,11 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     if (typeof place === 'string') return refuse(reply, 400, place)
     return reply.header('cache-control', 'no-store').send({ project: place.project, path: realPath(place.path), command: `${coordinator ? `mkdir -p ${quote(realPath(dir))} && ` : ''}${freshCommand('pi', realPath(place.path))}` } satisfies MeetingPlace)
   })
+  const guestList = z.array(z.string()).max(30).transform((ids) => [...new Set(ids)])
+  const areGuests = (ids: string[]) => ids.every((id) => store.people().some((p) => p.id === id && isGuest(p)))
   app.post('/api/candidates', async (request, reply) => {
+    const { guests } = z.object({ /** Colleagues who introduce the work. */ guests: guestList.default([]) }).parse(request.body)
+    if (!areGuests(guests)) return refuse(reply, 400, 'Only colleagues can introduce the work')
     const { id, succeeds, isMan: said, covers: chosen, group: groupId, tool, sessionId, print, ...where } = z.object({ id: z.uuid(), ...wherever, tool: z.enum(['claude', 'pi', 'copilot']).default('claude'), /** Only in pi and Copilot, where the user has opened the session. */ sessionId: z.string().optional(), /** The version of the role that the page showed. */ print: z.string().optional(), succeeds: z.string().optional(), /** Only needed when no photo tells. */ isMan: z.boolean().optional(), /** Only for a coordinator. */ covers: z.array(z.string()).max(30).default([]), /** Only for a shared liaison: its connected projects. */ group: z.string().optional() }).parse(request.body)
     const known = find(id)
     if (known) return reply.code(201).send(known)
@@ -187,7 +194,24 @@ export function addCandidates(app: FastifyInstance, { store, collector, outbox, 
     const work = starting.get(id) ?? start().finally(() => { starting.delete(id); reserved.delete(id) })
     starting.set(id, work)
     const result = await work
-    return 'reason' in result ? refuse(reply, 409, result) : reply.code(201).send(result)
+    if ('reason' in result) return refuse(reply, 409, result)
+    if (guests.length > 0) {
+      store.transaction(() => setGuests(store, result, guests))
+      collector.peopleChanged()
+      meetings?.look()
+    }
+    return reply.code(201).send(result)
+  })
+  app.put<{ Params: { id: string } }>('/api/candidates/:id/guests', (request, reply) => {
+    const { people } = z.object({ people: guestList }).parse(request.body)
+    const person = find(request.params.id)
+    if (!person) return refuse(reply, 404, 'This candidate no longer exists')
+    if (busy.has(person.id)) return refuse(reply, 409, 'This candidate is just being employed or ended')
+    if (!areGuests(people)) return refuse(reply, 400, 'Only colleagues can introduce the work')
+    store.transaction(() => setGuests(store, person, people))
+    collector.peopleChanged()
+    meetings?.look()
+    return reply.code(204).send()
   })
 
   const once = async (id: string, reply: FastifyReply, work: (person: Person, sessionId: string) => Promise<unknown>) => {
