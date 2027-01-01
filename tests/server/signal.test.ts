@@ -480,7 +480,7 @@ describe('with agents', () => {
       await arrives(answer)
       signal.itemsChanged([answer])
       await flush()
-      expect(texts()).toEqual([`${nameOf('news-worker')}: All done, the secret plan is ready`])
+      expect(texts()).toEqual([`${nameOf('news-worker')}: All done, the secret plan is ready\n\n(Reply to this message to answer ${nameOf('news-worker')}.)`])
       await signal.stop()
       signal = create()
       signal.start()
@@ -490,7 +490,7 @@ describe('with agents', () => {
     })
     it('comes with the summary that the agent wrote for the phone, and nothing else', async () => {
       await arrives(typed('a', { text: 'Private details.\n\nFOR MY PHONE:\n**Done.** password: "hunter2000"' }, 0.1))
-      expect(texts()).toEqual([`${nameOf('news-worker')}: Done. password: "[hidden]"`])
+      expect(texts()).toEqual([`${nameOf('news-worker')}: Done. password: "[hidden]"\n\n(Reply to this message to answer ${nameOf('news-worker')}.)`])
     })
     it('can be replied to, but that doesn’t answer a question in the session', async () => {
       await arrives(typed('a', { forYou: 'open', text: 'Shall I delete it?\n\nFOR MY PHONE:\nI have a question.' }))
@@ -770,14 +770,53 @@ describe('from other conversations', () => {
     await answerTo('Blue')
     expect(send.mock.lastCall![0]).toMatchObject({ to: [{ personId: 'admin-worker' }], text: '> Which colour?\n\nBlue' })
   })
-  it('a short answer without a reply never goes to the wrong agents', async () => {
+  it('a message that isn’t a reply never goes to the wrong agents, however long it is', async () => {
     await arrives(ask('Shall I merge it?'))
     await from('Yes')
+    await from('Yes, go ahead and merge it')
+    await from('Yes', { quote: { id: 1 } })
     expect(send).not.toHaveBeenCalled()
     expect(texts().at(-1)).toContain(`The last message was from ${admin}`)
     await from('@all Yes')
-    await from('Please go on with the widgets, they look good.')
+    await from(`Hey ${nameOf('news-worker').split(' ')[0]}, please go on`)
     expect(send).toHaveBeenCalledTimes(2)
+  })
+  it('remembers after a restart who wrote last', async () => {
+    await arrives(ask('Shall I merge it?'))
+    await signal.stop()
+    signal = create()
+    signal.start()
+    await flush()
+    await from('Yes')
+    expect(send).not.toHaveBeenCalled()
+    expect(texts().at(-1)).toContain(`The last message was from ${admin}`)
+  })
+  it('counts a message that may have arrived', async () => {
+    const works = cli.call.getMockImplementation()!
+    cli.call.mockRejectedValue(new SignalError('No answer', true))
+    await arrives(ask('Shall I merge it?'))
+    cli.call.mockImplementation(works)
+    await from('Yes')
+    expect(send).not.toHaveBeenCalled()
+  })
+  it('holds the message back when the one who asked can’t be found any more', async () => {
+    await arrives(ask('Shall I merge it?'))
+    items = []
+    await from('Yes')
+    expect(send).not.toHaveBeenCalled()
+    expect(texts().at(-1)).toContain('another conversation')
+  })
+  it('asks for a reply when the one who asked is one of several here, but not when nobody else is', async () => {
+    const worker = nameOf('news-worker')
+    await arrives(closing('news-worker', 'Shall I merge it?', { id: 'q2', forYou: 'open', chat: 'c9', at: later() }))
+    expect(texts()).toEqual([`${worker}: Shall I merge it?\n\n(Reply to this message to answer ${worker}.)`])
+    await from('Yes')
+    expect(send).not.toHaveBeenCalled()
+    await join({ ...chat, id: 'c3', members: ['signal', 'news-worker'] })
+    await arrives(closing('news-worker', 'And now?', { id: 'q3', forYou: 'open', chat: 'c9', at: later() }))
+    expect(texts()).toEqual([`${worker}: And now?`])
+    await from('Yes')
+    expect(send).toHaveBeenCalledTimes(1)
   })
   it('a short answer is fine when the last message came from this conversation', async () => {
     await arrives(ask('Shall I merge it?'))
