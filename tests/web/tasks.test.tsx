@@ -133,6 +133,22 @@ it('shows the questions about a result with their answers, and goes on from the 
   await click('Start the next task')
   expect(JSON.parse(calls.mock.calls.at(-1)![1]!.body!).talk).toEqual(['m1', 'res2'])
 })
+it('shows that the worker is on the question, until the answer is there', () => {
+  const asked: Item = { ...reply('ever-admin', 'Why not B?', { answers: 'res', state: 'read' }), id: 'm1', at: '2026-12-31T10:01:00.000Z' }
+  const works: PersonState[] = [{ ...adminRuns[0]!, status: 'working' }]
+  showResult([result, asked], works)
+  expect(screen.getByText('ever-admin is working on your question.')).toBeTruthy()
+  cleanup()
+  showResult([result, asked, { ...result, id: 'res2', text: 'B costs more.', at: '2026-12-31T10:02:00.000Z' }], works)
+  expect(screen.queryByText(/is working on/)).toBeNull()
+  cleanup()
+  showResult([result], works)
+  expect(screen.queryByText(/is working on/)).toBeNull()
+})
+it('shows that the worker is on an answer in a task', () => {
+  show([task('a', { startedAt: ago(9), status: 'working' })], {}, {}, { project: 'ever-news' }, { states: [{ ...running[0]!, status: 'working' }], items: [asks(), answered({ state: 'read' })] })
+  expect(screen.getByText('ever-news is working on your answer.')).toBeTruthy()
+})
 it('says why the worker can’t be asked, and still lets the user decide', async () => {
   showResult([result], [])
   expect(screen.getByText('ever-admin isn’t running.')).toBeTruthy()

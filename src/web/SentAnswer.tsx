@@ -4,6 +4,7 @@ import type { Draft } from './draft.ts'
 import { EditMessage } from './EditMessage.tsx'
 import { MessageText } from './MessageText.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
+import { Pending } from './Pending.tsx'
 import { RemoveMessage } from './RemoveMessage.tsx'
 
 const when = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -20,6 +21,7 @@ export function SentAnswer({ answer, asked, author, session, items, draft, onDra
       <small><b>You {asked.forYou === null ? 'wrote' : 'answered'}</b> on <WrittenAt at={answer.at} /></small>
       <MessageText text={answer.text} />
       <OutgoingState item={answer} outgoing={answer.outgoing!} />
+      <Pending message={answer} person={author} what="answer" />
       <div className="body-actions">
         <EditMessage item={answer} feed={items} draft={draft} onDraft={onDraft} chatSize={1} />
         <RemoveMessage item={answer} label="Take back" />

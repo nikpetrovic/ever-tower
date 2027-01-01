@@ -998,6 +998,11 @@ p.queue-hold { display: block; }
 .paused button { margin-left: 6px; }
 .written { margin-top: 14px; }
 .decision .written, .decision .written h5 { margin: 0; }
+.pending { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; min-height: 40px; margin-top: 8px; padding: 6px 12px; border-radius: 8px; background: #fff; }
+.pending .face, .pending .dots { flex: none; align-self: center; }
+.pending.moves { background: #e6f6ea; }
+.pending.moves > [role=status] { font-weight: 600; }
+.pending small { margin-left: auto; color: var(--soft); }
 .written ul { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
 .written li { padding: 8px 12px; border-left: 3px solid #c5d8f1; background: #f4f8fd; overflow-wrap: anywhere; }
 
