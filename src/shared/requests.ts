@@ -18,11 +18,14 @@ export interface TaskRequest {
 }
 export interface RequestView { id: string; name: string; tasks: Task[] }
 
+/** What can go on hold. A worker who already has a task keeps it. */
+export const canRest = ({ status }: Task): boolean => status === 'draft' || status === 'waiting'
+
 const needs = (t: Task, id: string): boolean => t.request?.after.includes(id) ?? false
 export const isNeeded = (task: Task, all: Task[]): boolean => all.some((t) => needs(t, task.id))
 
-/** The tasks that come right after this one and aren't done. */
-export const nextAfter = (task: Task, all: Task[]): Task[] => all.filter((t) => t.status !== 'done' && needs(t, task.id))
+/** The tasks that come right after this one, and are neither done nor on hold. */
+export const nextAfter = (task: Task, all: Task[]): Task[] => all.filter((t) => t.status !== 'done' && t.status !== 'onHold' && needs(t, task.id))
 
 /** Whether tasks wait for what the user says about this result. */
 export const needsDecision = (task: Task, all: Task[]): boolean =>

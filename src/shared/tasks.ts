@@ -2,9 +2,9 @@ import { isLead } from './lead.ts'
 import type { TaskRequest } from './requests.ts'
 import { RESEARCH_LEAD } from './roles.ts'
 
-/** Drafts wait for the user. Only the user moves one into the queue. */
-export type TaskStatus = 'draft' | 'waiting' | 'working' | 'needsYou' | 'done'
-export const STATUS_TEXT: Record<TaskStatus, string> = { draft: 'Draft', waiting: 'In the queue', working: 'In progress', needsYou: 'Needs you', done: 'Done' }
+/** Drafts wait for the user. Only the user moves one into the queue. What is on hold waits for nobody, until the user brings it back. */
+export type TaskStatus = 'draft' | 'onHold' | 'waiting' | 'working' | 'needsYou' | 'done'
+export const STATUS_TEXT: Record<TaskStatus, string> = { draft: 'Draft', onHold: 'On hold', waiting: 'In the queue', working: 'In progress', needsYou: 'Needs you', done: 'Done' }
 
 export interface TaskContent { title: string; goal: string; notIncluded: string; doneWhen: string }
 export interface WrittenTask extends TaskContent {

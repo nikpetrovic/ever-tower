@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { needsDecision, requestProblem } from '../shared/requests.ts'
+import { canRest, needsDecision, requestProblem } from '../shared/requests.ts'
 import type { RequestView } from '../shared/requests.ts'
 import type { Progress } from '../shared/steps.ts'
 import { statusText } from '../shared/tasks.ts'
@@ -43,7 +43,9 @@ export function RequestPane({ request, all, progress, projects, withWorker, onGo
   const { tasks } = request
   const drafts = tasks.filter((t) => t.status === 'draft')
   const done = tasks.filter((t) => t.status === 'done').length
-  const problem = drafts.length > 0 ? requestProblem(request, projects, withWorker) : null
+  const held = tasks.filter((t) => t.status === 'onHold')
+  const isOn = tasks.some((t) => t.status === 'working' || t.status === 'needsYou')
+  const problem = drafts.length + held.length > 0 ? requestProblem(request, projects, withWorker) : null
   const url = `/api/requests/${encodeURIComponent(request.id)}`
   const run = async (work: () => Promise<void>) => {
     setBusy(true)
@@ -62,15 +64,18 @@ export function RequestPane({ request, all, progress, projects, withWorker, onGo
       <div className="flow-title">
         <h2>{request.name}</h2>
         {drafts.length > 0 && <button type="button" className="primary" disabled={busy || problem !== null} onClick={() => void run(() => send('POST', `${url}/start`, { seen: drafts.map(shown) }))}>{drafts.length === tasks.length ? 'Start all' : `Start the other ${drafts.length}`}</button>}
+        {held.length > 0 && <button type="button" className="primary" disabled={busy || problem !== null} onClick={() => void run(() => send('POST', `${url}/start`, { from: 'onHold', seen: held.map(shown) }))}>Put back into the queue</button>}
+        {tasks.some(canRest) && <button type="button" className="button" disabled={busy} onClick={() => void run(() => send('POST', `${url}/hold`))}>Put the request on hold</button>}
       </div>
-      <p className="role">{drafts.length === tasks.length ? 'Nobody works on this until you start it. Each worker then begins when the tasks before are done, and gets their results.' : `${done} of ${tasks.length} tasks done.`}{stops && ' It stops for your decision where it says so.'}</p>
+      <p className="role">{drafts.length === tasks.length ? 'Nobody works on this until you start it. Each worker then begins when the tasks before are done, and gets their results.' : `${done} of ${tasks.length} tasks done.`}{held.length === 0 && stops && ' It stops for your decision where it says so.'}</p>
+      {held.length > 0 && <p className="on-hold" role="status"><b>On hold.</b> {isOn ? 'The task that has begun goes on, and nothing else starts' : 'Nothing starts'} until you put it back into the queue. The order, the results and open decisions stay as they are.</p>}
       {problem && <p className="error" role="status">{problem}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <Track {...{ tasks, all, progress }} />
       <ol className="request-tasks" aria-label="What each task is about">
         {tasks.map((t) => <li key={t.id}>{children(t)}</li>)}
       </ol>
-      {!tasks.some((t) => t.status === 'working' || t.status === 'needsYou') && <button type="button" className="quiet" disabled={busy} onClick={() => void run(async () => { await send('DELETE', url); onGone() })}>Delete this request</button>}
+      {!isOn && <button type="button" className="quiet" disabled={busy} onClick={() => void run(async () => { await send('DELETE', url); onGone() })}>Delete this request</button>}
     </>
   )
 }

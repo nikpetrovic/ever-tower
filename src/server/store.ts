@@ -307,7 +307,7 @@ export function openStore(file: string, config: Config) {
     /** Only from the state it was seen in, so that two changes at once can't both count. */
     updateTask: (t: Task, from: TaskStatus): boolean => run('UPDATE tasks SET repo = ?, title = ?, goal = ?, not_included = ?, done_when = ?, status = ?, position = ?, workflow = ?, started_at = ?, ended_at = ?, report = ?, request = ?, lead = ?, file = ? WHERE id = ? AND status = ? AND deleted = 0', t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.workflow, t.startedAt, t.endedAt, t.report, t.request ? JSON.stringify(t.request) : null, t.lead ? 'yes' : null, t.file ?? null, t.id, from),
     setReportFile: (id: string, file: string) => run('UPDATE tasks SET file = ? WHERE id = ?', file, id),
-    deleteTask: (id: string) => run("UPDATE tasks SET deleted = 1 WHERE id = ? AND status IN ('draft', 'waiting', 'done')", id),
+    deleteTask: (id: string) => run("UPDATE tasks SET deleted = 1 WHERE id = ? AND status IN ('draft', 'onHold', 'waiting', 'done')", id),
     ensureDefault(repo: string): void {
       for (const lead of ['yes', null]) run('UPDATE workflows SET is_default = 1 WHERE rowid = (SELECT MIN(rowid) FROM workflows WHERE repo = ?1 AND lead IS ?2) AND NOT EXISTS (SELECT 1 FROM workflows WHERE repo = ?1 AND lead IS ?2 AND is_default = 1)', repo, lead)
     },

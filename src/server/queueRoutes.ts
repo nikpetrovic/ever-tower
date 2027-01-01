@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { z } from 'zod'
-import { isNeeded, needsDecision, requestProblem, requestsIn } from '../shared/requests.ts'
+import { canRest, isNeeded, needsDecision, requestProblem, requestsIn } from '../shared/requests.ts'
 import { queueKey } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import { projectsOf } from './config.ts'
@@ -18,9 +18,9 @@ const content = z.object({
   lead: z.boolean().default(false),
 })
 /** What the page showed, so that nobody approves something else. */
-const action = z.object({ do: z.enum(['queue', 'draft', 'next', 'done', 'again']), seen: content.omit({ workflow: true }).optional() })
+const action = z.object({ do: z.enum(['queue', 'draft', 'hold', 'next', 'done', 'again']), seen: content.omit({ workflow: true }).optional() })
 const shown = content.omit({ workflow: true }).extend({ id: z.string() })
-const started = z.object({ seen: z.array(shown) })
+const started = z.object({ /** Which tasks of the request: those never started, or those on hold. */ from: z.enum(['draft', 'onHold']).default('draft'), seen: z.array(shown) })
 const decided = z.object({ text, /** The result the user has read. */ seen: z.string().nullable(), /** The questions and answers about it that the page showed. */ talk: z.array(z.string()).max(1000).default([]) })
 const SHOWN = ['repo', 'title', 'goal', 'notIncluded', 'doneWhen'] as const
 type Shown = Pick<Task, (typeof SHOWN)[number] | 'lead'>
@@ -54,7 +54,7 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
   app.put<{ Params: { id: string } }>('/api/tasks/:id', (request, reply) => {
     const task = find(request.params.id)
     if (!task) return refuse(reply, 404, 'This task no longer exists')
-    if (task.status !== 'draft' && task.status !== 'waiting') return refuse(reply, 409, 'The worker already has this task. Write to the worker instead.')
+    if (!canRest(task) && task.status !== 'onHold') return refuse(reply, 409, 'The worker already has this task. Write to the worker instead.')
     const next = content.parse(request.body)
     const problem = problemWith(next)
     if (problem) return refuse(reply, 400, problem)
@@ -65,14 +65,15 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
     if (!task) return refuse(reply, 404, 'This task no longer exists')
     const { do: what, seen } = action.parse(request.body)
     const last = queue.lastPlace(task.repo) + 1
-    if (what === 'queue' && task.status === 'draft') {
+    if (what === 'queue' && (task.status === 'draft' || task.status === 'onHold')) {
       if (task.request) return refuse(reply, 409, 'This task belongs to a request. Start it there.')
       const problem = problemWith(task)
       if (problem) return refuse(reply, 400, problem)
       if (!seen || !isAsShown(seen, task)) return refuse(reply, 409, CHANGED)
-      return finish(reply, store.updateTask({ ...task, status: 'waiting', position: last }, 'draft'))
+      return finish(reply, store.updateTask({ ...task, status: 'waiting', position: last }, task.status))
     }
-    if (what === 'draft' && task.status === 'waiting') return finish(reply, store.updateTask({ ...task, status: 'draft' }, 'waiting'))
+    if (what === 'draft' && (task.status === 'waiting' || task.status === 'onHold')) return finish(reply, store.updateTask({ ...task, status: 'draft' }, task.status))
+    if (what === 'hold' && canRest(task)) return finish(reply, store.updateTask({ ...task, status: 'onHold' }, task.status))
     if (what === 'next' && task.status === 'waiting') {
       const first = Math.min(...store.tasks().filter((t) => queueKey(t) === queueKey(task) && t.status === 'waiting').map((t) => t.position))
       return finish(reply, store.updateTask({ ...task, position: first - 1 }, 'waiting'))
@@ -95,15 +96,23 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
   app.post<{ Params: { id: string } }>('/api/requests/:id/start', (request, reply) => {
     const found = findRequest(request.params.id)
     if (!found) return refuse(reply, 404, 'This request no longer exists')
-    const { seen } = started.parse(request.body)
-    const drafts = found.tasks.filter((t) => t.status === 'draft')
+    const { from, seen } = started.parse(request.body)
+    const drafts = found.tasks.filter((t) => t.status === from)
     const isAsSeen = seen.length === drafts.length && drafts.every((t) => seen.some((s) => s.id === t.id && isAsShown(s, t)))
     if (drafts.length === 0 || !isAsSeen) return refuse(reply, 409, 'This request has changed in the meantime. Look at it again.')
     const projects = projectsOf(store.config())
     const problem = requestProblem(found, projects, found.tasks.filter(queue.hasWorker).map(queueKey)) ?? drafts.map(problemWith).find((p) => p !== null)
     if (problem) return refuse(reply, 400, problem)
     // In their order, so that they also have it within one project.
-    return finish(reply, drafts.map((t) => store.updateTask({ ...t, status: 'waiting', position: queue.lastPlace(t.repo) + 1 }, 'draft')).every(Boolean))
+    return finish(reply, drafts.map((t) => store.updateTask({ ...t, status: 'waiting', position: queue.lastPlace(t.repo) + 1 }, from)).every(Boolean))
+  })
+  /** Everything that hasn't begun. What is done stays, also a decision that is still open. */
+  app.post<{ Params: { id: string } }>('/api/requests/:id/hold', (request, reply) => {
+    const found = findRequest(request.params.id)
+    if (!found) return refuse(reply, 404, 'This request no longer exists')
+    const open = found.tasks.filter(canRest)
+    if (open.length === 0) return refuse(reply, 409, 'Nothing in this request can go on hold at the moment.')
+    return finish(reply, open.map((t) => store.updateTask({ ...t, status: 'onHold' }, t.status)).every(Boolean))
   })
   app.delete<{ Params: { id: string } }>('/api/requests/:id', (request, reply) => {
     const tasks = findRequest(request.params.id)?.tasks ?? []

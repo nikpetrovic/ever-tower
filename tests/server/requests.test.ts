@@ -6,6 +6,7 @@ import { buildServer } from '../../src/server/http.ts'
 import { createQueue, tasksFor } from '../../src/server/queue.ts'
 import { openStore } from '../../src/server/store.ts'
 import type { Store } from '../../src/server/store.ts'
+import { countForUser } from '../../src/shared/holdUps.ts'
 import { COORDINATOR } from '../../src/shared/roles.ts'
 import type { Task } from '../../src/shared/tasks.ts'
 import type { Item, PersonState } from '../../src/shared/types.ts'
@@ -114,6 +115,54 @@ it('runs tasks that don’t need each other at the same time, and lets others pa
   write([block('ever-admin', 'A'), block('ever-news', 'B', 'after: A\n'), block('ever-news', 'C')].join('\n'))
   await start()
   expect(status()).toEqual({ A: 'working', B: 'waiting', C: 'working' })
+})
+describe('on hold', () => {
+  const hold = () => call('POST', `${requestUrl()}/hold`)
+  const back = (tasks = store.tasks().filter((t) => t.status === 'onHold')) => call('POST', `${requestUrl()}/start`, { from: 'onHold', seen: tasks.map(shown) })
+  const untilDecision = async () => { write(SPORTS); await start(); finish('admin-worker', 'Take A.') }
+  it('rests with its open decision, and holds up nobody', async () => {
+    await untilDecision()
+    expect((await hold()).statusCode).toBe(204)
+    expect(status()).toEqual({ 'Find an API': 'done', 'Show it': 'onHold', 'Store it': 'onHold' })
+    expect(queue.state().holdUps).toEqual({})
+    expect(countForUser(store.tasks(), queue.state().holdUps)).toBe(0)
+    expect((await decide('Take B.')).statusCode).toBe(409)
+    store.addTask({ ...find('Show it'), id: 'other', title: 'Other', status: 'waiting', request: undefined } as never)
+    queue.look()
+    expect([status()['Other'], send.mock.calls.length]).toEqual(['working', 2])
+  })
+  it('comes back in its order, with the result and the decision still open', async () => {
+    await untilDecision()
+    await hold()
+    expect((await back()).statusCode).toBe(204)
+    expect(status()).toMatchObject({ 'Show it': 'waiting', 'Store it': 'waiting' })
+    expect([find('Find an API').report, send.mock.calls.length]).toEqual(['Take A.', 1])
+    expect((await decide('Take B.')).statusCode).toBe(204)
+    expect(status()).toMatchObject({ 'Show it': 'waiting', 'Store it': 'working' })
+  })
+  it('leaves the task a worker already has, and can’t be done twice', async () => {
+    write(SPORTS)
+    await start()
+    await hold()
+    expect(status()).toEqual({ 'Find an API': 'working', 'Show it': 'onHold', 'Store it': 'onHold' })
+    expect((await hold()).statusCode).toBe(409)
+    finish('admin-worker', 'Take A.')
+    expect([status()['Store it'], send.mock.calls.length]).toEqual(['onHold', 1])
+  })
+  it('comes back only as the page showed it, and not with the button for drafts', async () => {
+    write(SPORTS)
+    await hold()
+    expect((await back([{ ...find('Store it'), goal: 'Else' }])).statusCode).toBe(409)
+    expect((await start()).statusCode).toBe(409)
+    expect(new Set(Object.values(status()))).toEqual(new Set(['onHold']))
+  })
+  it('is known to the coordinator, and can be deleted', async () => {
+    write(SPORTS)
+    await hold()
+    expect(tasksFor(store, { ...store.people().find((p) => p.id === 'cora')!, covers: ['ever-admin', 'ever-news'] })).toContain('“Store it”, part of the request “Sports”, on hold, rests until the user brings it back')
+    expect((await call('DELETE', requestUrl())).statusCode).toBe(204)
+    expect(store.tasks()).toEqual([])
+  })
 })
 it('goes on after a restart', async () => {
   write(SPORTS)
