@@ -1677,6 +1677,21 @@ test('connects the phone, and passes messages between it and the agents', async 
   await page.waitForTimeout(1100)
   await page.locator('.chat').click()
   await expect(menu).toContainText('Quiet while you’re here')
+
+  // A question from outside that conversation reaches the phone too, and the reply goes only to the agent who asked.
+  append('ever-admin', 'aw', fx.userTurn('start', { sessionId: 'aw', cwd: repo('ever-admin') }))
+  setAgents(nora(), alex())
+  await expect(menu.getByRole('button', { name: /^Alex W Admin/ }).locator('.face')).not.toHaveAttribute('title', 'Offline', { timeout: 15_000 })
+  await menu.getByRole('button', { name: 'Always' }).click()
+  await expect(menu).toContainText('Gets your messages now')
+  append('ever-admin', 'aw', fx.closing('The header is ready.\n\nShould it be blue?', { sessionId: 'aw', cwd: repo('ever-admin'), at: new Date().toISOString() }))
+  await expect.poll(lastOnPhone, LIVE).toBe('Alex W Admin: The header is ready.\n\nShould it be blue?\n\n(Reply to this message to answer Alex W Admin.)')
+  fromPhone('Blue please', { quote: { id: onPhone().at(-1)!.timestamp } })
+  await menu.getByRole('button', { name: 'Everything' }).click()
+  const answer = page.locator('.note.mine').filter({ hasText: 'Blue please' }).first()
+  await expect(answer).toContainText('to Alex W Admin', LIVE)
+  await expect(answer).toContainText('From Signal')
+  await shot('signal-7-elsewhere')
 })
 
 test('starts empty on a new computer, and connects an agent that is already running there', async ({ page }) => {

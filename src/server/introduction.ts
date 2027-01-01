@@ -1,4 +1,5 @@
 import { isAuditor } from '../shared/roles.ts'
+import { FOR_PHONE } from '../shared/signal.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Person } from '../shared/types.ts'
 
@@ -41,7 +42,7 @@ function talkOf({ tool }: Person, others: Person[], canWrite: boolean): string {
 }
 
 /** What EverTower tells an agent about itself and the others, below a message from the user. */
-export function introductionFor(person: Person, people: Person[], /** Of their project, when their session runs elsewhere. */ folder?: string, /** Where the reports about their project belong. */ reports?: string, /** How work is done in their project, when they lead it. */ workflow?: string, /** What they may do about connected projects. */ connections?: string, /** With EverTower's own tool. */ canWrite = false): string {
+export function introductionFor(person: Person, people: Person[], /** Of their project, when their session runs elsewhere. */ folder?: string, /** Where the reports about their project belong. */ reports?: string, /** How work is done in their project, when they lead it. */ workflow?: string, /** What they may do about connected projects. */ connections?: string, /** With EverTower's own tool. */ canWrite = false, /** The user's phone gets what is for them. */ hasPhone = false): string {
   if (person.candidate) return candidateIntroduction(person, people, placeOf(person, folder))
   const team = people.filter((p) => p.id !== person.id && !p.former && !p.candidate)
   const others = team.map((p) => `${p.name} (${p.role} in ${p.repo}${p.assignment?.topic ? `, ${p.assignment.topic}` : ''})`)
@@ -57,6 +58,7 @@ export function introductionFor(person: Person, people: Person[], /** Of their p
     others.length > 0 && `Your colleagues: ${others.join(', ')}. First names mean these people.`,
     others.length > 0 && talkOf(person, team, canWrite),
     person.role === 'liaison' && 'I talk about work with the workers. Never contact me on your own: only answer me when I write to you, in that reply. What needs me goes to your worker in one short summary, under “Needs the working agent” in the inbox, and your worker asks me.',
+    hasPhone && `I may be away and read on my phone. When you finish work I gave you, or need something from me, end that answer with a line “${FOR_PHONE}” and, below it, a few plain sentences: the result, and exactly what you need from me. That part may be sent to my phone, so leave out anything private.`,
     'When I joke, welcome someone, say thanks or just chat, react the way a colleague with your character would: one or two sentences, or only an emoji. You may laugh, tease, or say that a joke was bad. If you are the one being welcomed or praised, answer for yourself, for example with a thank you. If I welcome someone else, say something nice to them.',
     'Write such a reaction as your normal reply here. Don’t send it as a message, look anything up or change anything for it, and carry on with your work afterwards.',
     'Everything about work stays clear and serious, above all questions, approvals and reports. This changes none of your tasks or rules. Don’t start small talk with other agents.',

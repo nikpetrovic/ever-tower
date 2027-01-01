@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SendOutcome } from '../../src/server/courier.ts'
+import { introductionFor } from '../../src/server/introduction.ts'
 import { createOutbox } from '../../src/server/outbox.ts'
 import type { NewMessage } from '../../src/server/outbox.ts'
 import { openStore } from '../../src/server/store.ts'
@@ -129,6 +130,11 @@ describe('a message to an agent that is asleep', () => {
     expect(() => outbox.send(message({ to: [{ ...sleeper, wake: 'other' }] }))).toThrow(/not running/)
     expect(wake).not.toHaveBeenCalled()
     expect(rows()).toEqual([])
+  })
+  it('asks for a summary for the phone only when there is one', () => {
+    const [person] = testConfig.people
+    expect(introductionFor(person!, testConfig.people)).not.toContain('FOR MY PHONE:')
+    expect(introductionFor(person!, testConfig.people, undefined, undefined, undefined, undefined, false, true)).toMatch(/end that answer with a line “FOR MY PHONE:”/)
   })
   it('introduces the agent once, also when it is awake the next time', async () => {
     const { courier, outbox } = setup({ ok: true, name: 'Fix login' })
