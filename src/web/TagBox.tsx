@@ -5,6 +5,7 @@ import { findTag, insertTag, matchPeople } from '../shared/tags.ts'
 import type { TypedTag } from '../shared/tags.ts'
 import type { Person } from '../shared/types.ts'
 import { Face } from './people.tsx'
+import { SendBox } from './SendBox.tsx'
 
 interface Props { box: RefObject<HTMLTextAreaElement | null>; text: string; people: Person[]; onChange: (text: string) => void; onEnter: () => void; placeholder: string; /** Whether "@all" is offered. */ offersAll: boolean; /** Keys for a suggested reply, while there is one. */ suggestion?: { use: () => void; hide: () => void } | undefined }
 
@@ -44,23 +45,10 @@ export function TagBox({ box, text, people, onChange, onEnter, placeholder, offe
     onChange(result.text)
     box.current?.focus()
   }
-  const onKeyDown = (e: KeyboardEvent) => {
-    // Safari marks the Enter that ends a composed character only with this old code.
-    const isComposing = e.nativeEvent.isComposing || e.keyCode === 229
-    if (isComposing || (e.key === 'Enter' && e.shiftKey)) return
-    if (matches.length === 0) {
-      const isPlain = !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
-      if (suggestion && isPlain && (e.key === 'Tab' || e.key === 'Escape')) {
-        e.preventDefault()
-        return e.key === 'Tab' ? suggestion.use() : suggestion.hide()
-      }
-      if (e.key !== 'Enter') return
-      e.preventDefault()
-      // A key held down after choosing a person must not send.
-      if (!e.repeat) onEnter()
-      return
-    }
-    const actions: Record<string, () => void> = {
+  const onKey = (e: KeyboardEvent): boolean => {
+    const isPlain = !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+    const forSuggestion: Record<string, () => void> = suggestion && isPlain ? { Tab: suggestion.use, Escape: suggestion.hide } : {}
+    const actions: Record<string, () => void> = matches.length === 0 ? forSuggestion : {
       ArrowDown: () => setActive((active + 1) % matches.length),
       ArrowUp: () => setActive((active + matches.length - 1) % matches.length),
       Enter: () => choose(matches[active]!),
@@ -68,9 +56,8 @@ export function TagBox({ box, text, people, onChange, onEnter, placeholder, offe
       Escape: () => setTag(null),
     }
     const action = actions[e.key]
-    if (!action) return
-    e.preventDefault()
-    action()
+    action?.()
+    return action !== undefined
   }
   return (
     <div className="tag-box">
@@ -84,10 +71,10 @@ export function TagBox({ box, text, people, onChange, onEnter, placeholder, offe
           ))}
         </ul>
       )}
-      <textarea ref={box} value={text} rows={4} maxLength={10_000} placeholder={placeholder}
+      <SendBox ref={box} text={text} rows={4} maxLength={10_000} placeholder={placeholder}
         role="combobox" aria-label="Message" aria-autocomplete="list" aria-expanded={matches.length > 0} aria-controls={listId}
         aria-activedescendant={matches.length > 0 ? `${listId}-${active}` : undefined}
-        onChange={(e) => { onChange(e.target.value); look() }} onSelect={look} onKeyDown={onKeyDown} onBlur={() => setTag(null)} />
+        onText={(value) => { onChange(value); look() }} onEnter={onEnter} onKey={onKey} onSelect={look} onBlur={() => setTag(null)} />
     </div>
   )
 }

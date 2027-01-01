@@ -91,6 +91,20 @@ it('asks for a decision about the result, and sends it', async () => {
   await click('Send and continue')
   expect([calls.mock.calls[0]![0], JSON.parse(calls.mock.calls[0]![1]!.body!)]).toEqual(['/api/tasks/find/decision', { text: 'B', seen: 'Take A.' }])
 })
+it('sends a decision with Enter, and starts a new line with Shift+Enter', async () => {
+  show([{ ...find, status: 'done', report: 'Take A.', endedAt: '2026-12-31T10:00:00.000Z' }, { ...build, status: 'waiting' }], {}, {}, { request: 'r' })
+  const box = screen.getByLabelText<HTMLTextAreaElement>('Your decision')
+  await userEvent.type(box, 'B{Shift>}{Enter}{/Shift}please')
+  expect([box.value, calls.mock.calls.length]).toEqual(['B\nplease', 0])
+  await userEvent.type(box, '{Enter}')
+  expect(JSON.parse(calls.mock.calls[0]![1]!.body!).text).toBe('B\nplease')
+})
+it('never agrees to a result with Enter alone', async () => {
+  show([{ ...find, status: 'done', report: 'Take A.', endedAt: '2026-12-31T10:00:00.000Z' }, { ...build, status: 'waiting' }], {}, {}, { request: 'r' })
+  await userEvent.type(screen.getByLabelText('Your decision'), '{Enter}')
+  expect(calls).not.toHaveBeenCalled()
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Your decision').value).toBe('')
+})
 it('leads from a task of a project to its request, and deletes the request', async () => {
   show([find, build])
   expect(screen.queryByRole('button', { name: 'Start all' })).toBeNull()
@@ -212,8 +226,7 @@ it('shows the questions that hold a queue, and puts one aside', async () => {
 it('answers exactly the question that was clicked', async () => {
   show([task('a', { status: 'waiting' })], asking, {}, { project: 'ever-news' }, { items: [question('q1', 'Blue or green?'), question('q2', 'Big or small?')], states: open })
   await userEvent.click(within(screen.getByRole('region', { name: 'What holds the queue' })).getAllByRole('button', { name: 'Answer' })[0]!)
-  await userEvent.type(screen.getByLabelText(/^Your answer to/), 'Blue')
-  await click('Send')
+  await userEvent.type(screen.getByLabelText(/^Your answer to/), 'Blue{Enter}')
   expect(JSON.parse(calls.mock.calls[0]![1]!.body!)).toMatchObject({ text: 'Blue', answers: 'q1' })
 })
 it('says in a closed lane that questions hold the queue, and opens it', async () => {
