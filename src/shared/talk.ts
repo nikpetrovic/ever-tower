@@ -17,7 +17,11 @@ export function talkAbout(task: Task, tasks: Task[], items: Item[], personId: st
   const end = tasks.flatMap((t) => (t.id !== task.id && queueKey(t) === queueKey(task) && t.startedAt !== null && t.startedAt > ended ? [t.startedAt] : [])).toSorted()[0]
   const between = items.filter((i) => i.at > ended && (end === undefined || i.at <= end)).toSorted(byTime)
   return between.reduce<Item[]>((talk, i) => {
-    if (isFrom(i, personId)) return talk.some((q) => q.outgoing && q.chat === i.chat) ? [...talk, i] : talk
+    if (isFrom(i, personId)) {
+      // A question goes to the session that wrote the result. What the user types in the terminal there is about something else.
+      const isAnswer = i.to?.type === 'you' && i.typedAt === undefined && (!result || i.sessionId === result.sessionId) && talk.some((q) => q.outgoing && q.chat === i.chat)
+      return isAnswer ? [...talk, i] : talk
+    }
     const isToWorker = i.outgoing && !i.outgoing.audience && i.to?.type === 'person' && i.to.personId === personId && !i.id.startsWith(TASK_MESSAGE)
     const about = i.outgoing?.answers ?? null
     // Without the answer that holds the result, a question can't be linked to it.
