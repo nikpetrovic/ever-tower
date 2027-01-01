@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { needsDecision, requestProblem } from '../shared/requests.ts'
 import type { RequestView } from '../shared/requests.ts'
 import type { Progress } from '../shared/steps.ts'
-import { STATUS_TEXT } from '../shared/tasks.ts'
+import { statusText } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import { send } from './api.ts'
 import { Bar, shownPercent } from './TaskProgress.tsx'
@@ -54,7 +54,7 @@ function Track({ tasks, all, progress }: { tasks: Task[]; all: Task[]; progress:
             <button type="button" title="Go to this task" onClick={() => document.getElementById(`task-${t.id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
               <small>{t.repo}</small>
               <b>{t.title}</b>
-              <span className={`pill ${state}`}>{needsDecision(t, all) ? 'Your decision' : STATUS_TEXT[t.status]}{isOn && percent !== null && ` ${percent}%`}</span>
+              <span className={`pill ${state}`}>{needsDecision(t, all) ? 'Your decision' : statusText(t)}{isOn && percent !== null && ` ${percent}%`}</span>
               {isOn && <Bar percent={percent} label={`Progress of “${t.title}” in short`} tone={t.status === 'needsYou' ? 'needsYou' : 'working'} />}
             </button>
           </li>

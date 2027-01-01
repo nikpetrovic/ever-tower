@@ -12,7 +12,7 @@ import { DirectoryContext } from '../../src/web/people.tsx'
 import { TasksPage } from '../../src/web/TasksPage.tsx'
 import { parsePlace, placeHash } from '../../src/web/usePage.ts'
 import type { TasksPlace } from '../../src/web/usePage.ts'
-import { item } from '../items.ts'
+import { item, reply } from '../items.ts'
 
 const task = (id: string, o: Partial<Task> = {}): Task => ({ id, repo: 'ever-news', title: id, goal: 'G', notIncluded: '', doneWhen: '', status: 'draft', position: 1, at: '2026-12-30T10:00:00.000Z', author: null, workflow: null, startedAt: null, endedAt: null, report: null, ...o })
 const people = ['ever-admin', 'ever-news'].map((repo): Person => ({ id: repo, repo, role: 'worker', name: repo, photo: '/x.jpg' }))
@@ -194,14 +194,83 @@ it('numbers the tasks of a request in their lanes, and fades the others', () => 
   expect(screen.getByRole('region', { name: 'ever-news' }).className).not.toContain('faded')
 })
 it('answers the worker from the task, and never twice', async () => {
-  const asked: Item = { ...item({ from: 'ever-news', to: 'ever-news' }), id: 'q1', kind: 'closing', via: 'closing', sessionId: 's1', to: { type: 'you' }, forYou: 'open', chat: 'c1', text: 'Which?' }
+  const asked: Item = { ...item({ from: 'ever-news', to: 'ever-news' }), id: 'q1', kind: 'closing', via: 'closing', sessionId: 's1', to: { type: 'you' }, forYou: 'open', chat: 'c1', text: 'Which?', at: ago(5) }
   show([task('a', { status: 'needsYou', report: 'Which?', startedAt: ago(9) })], {}, {}, { project: 'ever-news' }, { states: running, items: [asked] })
   await userEvent.type(screen.getByLabelText('Your answer to ever-news'), 'The first')
   await click('Send')
   expect(calls.mock.calls[0]![0]).toBe('/api/messages')
   expect(JSON.parse(calls.mock.calls[0]![1]!.body!)).toMatchObject({ to: [{ personId: 'ever-news', session: 'news' }], text: 'The first', answers: 'q1', chat: 'c1', audience: null })
   expect(await screen.findByText(/^Sent\./)).toBeTruthy()
+  expect(within(screen.getByRole('group', { name: 'Your answer' })).getByText('The first')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
+})
+const asks = (text = 'Which?'): Item => ({ ...question('q1', text), sessionId: 's1', at: ago(5) })
+const answered = (o: Partial<Item['outgoing'] & object> = {}): Item => ({ ...reply('ever-news', 'The first', { answers: 'q1', session: 'news', canEdit: true, ...o }), id: 'a1', at: ago(2) })
+const showAnswered = (o: object, items: Item[]) => show([task('a', { startedAt: ago(9), status: 'working', ...o })], {}, {}, { project: 'ever-news' }, { states: running, items })
+it('shows the answer in place of the text box, and only an approval is still missing', () => {
+  showAnswered({}, [asks('May I merge it?'), answered()])
+  const mine = within(screen.getByRole('group', { name: 'Your answer' }))
+  expect(mine.getByText(/^You answered/)).toBeTruthy()
+  expect(mine.getByText('The first')).toBeTruthy()
+  expect(mine.getByText(/doesn’t count as your approval/).textContent).toContain('“news”')
+  expect(screen.queryByRole('textbox')).toBeNull()
+  cleanup()
+  showAnswered({}, [asks(), answered()])
+  expect(screen.queryByText(/doesn’t count as your approval/)).toBeNull()
+})
+it('edits the answer, which replaces the old one, or takes it back', async () => {
+  showAnswered({}, [asks(), answered()])
+  await click('Edit')
+  const box = screen.getByLabelText<HTMLTextAreaElement>('Your answer to ever-news')
+  expect([box.value, calls.mock.calls[0]]).toMatchObject(['The first', ['/api/messages/a1/edit', { method: 'PUT' }]])
+  await userEvent.type(box, ' one{Enter}')
+  expect(JSON.parse(calls.mock.calls[1]![1]!.body!)).toMatchObject({ text: 'The first one', answers: 'q1', replaces: 'a1' })
+  cleanup()
+  calls.mockClear()
+  showAnswered({}, [asks(), answered()])
+  await click('Edit')
+  await click('Keep the old one')
+  expect(calls.mock.calls.at(-1)).toMatchObject(['/api/messages/a1/edit', { method: 'DELETE' }])
+  expect(screen.queryByRole('textbox')).toBeNull()
+  await click('Take back')
+  await click('Remove it')
+  expect(calls.mock.calls.at(-1)).toMatchObject(['/api/messages/a1', { method: 'DELETE' }])
+})
+it('keeps what the user wrote during the task, also after the next reply and at the end', async () => {
+  const wrote = (id: string, min: number, text: string, o: Partial<Item> = {}): Item => ({ ...reply('ever-news', text), id, at: ago(min), ...o })
+  const items = [wrote('old', 20, 'Before it'), wrote('task-a-1', 9, 'The next task from the queue.'), wrote('m1', 8, 'First'), wrote('m2', 7, 'Second'), wrote('m3', 6, 'Third'), wrote('m4', 5.5, 'Fourth'), { ...asks('And now?'), at: ago(3) }]
+  showAnswered({ status: 'needsYou', report: 'And now?', startedAt: ago(9.5) }, items)
+  const list = () => within(screen.getByRole('region', { name: 'What you wrote' })).getAllByRole('listitem').map((l) => l.textContent)
+  expect(list()).toMatchObject([expect.stringContaining('Second'), expect.stringContaining('Third'), expect.stringContaining('Fourth')])
+  expect(screen.getByLabelText('Your answer to ever-news')).toBeTruthy()
+  await click('Show all 4')
+  expect(list()[0]).toContain('First')
+  cleanup()
+  show([task('a', { status: 'done', report: 'Ready.', startedAt: ago(9.5), endedAt: ago(5.8) })], {}, {}, { project: 'ever-news', task: 'a' }, { states: running, items })
+  expect(list()).toHaveLength(3)
+  expect(screen.queryByText('Fourth')).toBeNull()
+})
+it('gives the text box back when the answer wasn’t sent', () => {
+  showAnswered({ status: 'needsYou', report: 'Which?' }, [asks(), answered({ state: 'failed', reason: 'No connection.' })])
+  expect(screen.getByText(/Not sent\..*No connection/)).toBeTruthy()
+  expect(screen.getByLabelText('Your answer to ever-news')).toBeTruthy()
+})
+it('says that the worker has paused, and lets the user write', async () => {
+  showAnswered({ report: 'The review is running.' }, [{ ...asks('The review is running.'), forYou: null }])
+  const chosen = within(screen.getByRole('region', { name: 'The chosen task' }))
+  expect(chosen.getByText('Paused')).toBeTruthy()
+  expect(chosen.getByText('The review is running.')).toBeTruthy()
+  expect(chosen.queryByRole('textbox')).toBeNull()
+  await click('Write to ever-news')
+  await userEvent.type(screen.getByLabelText('Your message to ever-news'), 'How long?{Enter}')
+  expect(JSON.parse(calls.mock.calls[0]![1]!.body!)).toMatchObject({ text: 'How long?', answers: null })
+})
+it('shows the answer to a question that holds the queue', () => {
+  show([task('a', { status: 'waiting' })], { 'ever-news': { ...asking['ever-news'], questions: ['q1'], isAnswered: true } }, {}, { project: 'ever-news' }, { states: running, items: [asks('May I merge it?'), answered()] })
+  const held = within(screen.getByRole('region', { name: 'What holds the queue' }))
+  expect(held.getByText(/has your answer/)).toBeTruthy()
+  expect(held.getByRole('group', { name: 'Your answer' })).toBeTruthy()
+  expect(held.queryByRole('button', { name: 'Not needed' })).toBeNull()
 })
 it('offers no answer to a worker who isn’t there', () => {
   show([task('a', { status: 'needsYou', report: 'Which?' })])

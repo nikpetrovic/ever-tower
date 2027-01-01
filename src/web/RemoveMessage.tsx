@@ -24,14 +24,14 @@ function useConsequence(item: Item): string {
 }
 
 /** Takes a message out of the history. Asks first, because it can't be undone. */
-export function RemoveMessage({ item }: { item: Item }) {
+export function RemoveMessage({ item, label = 'Remove' }: { item: Item; label?: string }) {
   const [asks, setAsks] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const consequence = useConsequence(item)
   if (isSignalItem(item)) return null
   if ((item.copies ?? [item]).some((c) => c.outgoing?.state === 'sending' || c.outgoing?.editing)) return null
-  if (!asks) return <button type="button" onClick={() => setAsks(true)}>Remove</button>
+  if (!asks) return <button type="button" onClick={() => setAsks(true)}>{label}</button>
 
   const remove = async () => {
     setBusy(true)

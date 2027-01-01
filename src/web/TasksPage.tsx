@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { needsDecision, requestsIn } from '../shared/requests.ts'
-import { queueKey } from '../shared/tasks.ts'
+import { isPaused, queueKey } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import { isLead, ONLY_INFORMATION } from '../shared/lead.ts'
 import type { Item, Person, QueueState, WorkflowState } from '../shared/types.ts'
@@ -60,7 +60,7 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
       <>
         <TaskView key={task.id} task={task} all={tasks} progress={progress[task.id]} worker={worker} author={people.find((p) => p.id === task.author)?.name}
           isFirst={isInRequest || task === tasks.find((t) => queueKey(t) === queueKey(task) && t.status === 'waiting')} isKnown={projects.includes(task.repo)}
-          answer={worker && <TaskAnswer worker={worker} items={items} />}
+          answer={worker && <TaskAnswer worker={worker} items={items} since={task.startedAt} until={task.endedAt} state={task.status === 'done' ? 'done' : task.status === 'needsYou' ? 'asks' : isPaused(task) ? 'paused' : 'works'} />}
           onEdit={() => setEditing({ id: task.id, first: contentOf(task) })} onDraft={() => setEditing({ id: null, first: fromReport(task) })} {...(!isInRequest && { onRequest: (id: string) => go({ request: id }) })} />
         {!isInRequest && needsDecision(task, tasks) && <Decision task={task} />}
       </>

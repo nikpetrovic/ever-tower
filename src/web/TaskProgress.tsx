@@ -1,5 +1,6 @@
 import { doneOf, currentStep, percentOf } from '../shared/steps.ts'
 import type { Progress, StepMark, TaskStep } from '../shared/steps.ts'
+import { isPaused } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import { MessageText } from './MessageText.tsx'
 
@@ -56,7 +57,7 @@ export function TaskProgress({ task, progress, worker }: { task: Task; progress:
         {percent !== null && <b>{percent}%</b>}
       </div>
       <Bar percent={percent} label={`Progress of “${task.title}”`} tone={status} />
-      {progress && <StepBoxes steps={progress.steps} isMoving={status === 'working'} />}
+      {progress && <StepBoxes steps={progress.steps} isMoving={status === 'working' && !isPaused(task)} />}
       {progress && <small>{worker} updated the steps at {time.format(new Date(progress.at))}.{progress.added > 0 && ` ${progress.added === 1 ? '1 step was' : `${progress.added} steps were`} added since the start.`}</small>}
     </div>
   )

@@ -1,5 +1,6 @@
 import { currentStep } from '../shared/steps.ts'
 import type { Progress } from '../shared/steps.ts'
+import { isPaused } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import { Bar, shownPercent } from './TaskProgress.tsx'
 import { Fragment, useContext, useId, useState } from 'react'
@@ -107,7 +108,7 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
               const now = progress && currentStep(progress.steps)
               return (
                 <button key={task.id} type="button" className={`entry running-task ${task.status}`} onClick={() => onTasks(task)}>
-                  <span className="running-head"><b>{task.repo}</b><span>{task.status === 'needsYou' ? 'Needs you' : percent === null ? 'Working' : `${percent}%`}</span></span>
+                  <span className="running-head"><b>{task.repo}</b><span>{task.status === 'needsYou' ? 'Needs you' : isPaused(task) ? 'Paused' : percent === null ? 'Working' : `${percent}%`}</span></span>
                   <Bar percent={percent} label={`${task.repo}: ${task.title}`} tone={task.status === 'needsYou' ? 'needsYou' : 'working'} />
                   <small>{task.status === 'working' && now ? now.text : task.title}</small>
                 </button>

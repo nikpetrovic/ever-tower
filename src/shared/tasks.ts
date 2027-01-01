@@ -46,6 +46,13 @@ export interface Task extends TaskContent {
   request?: TaskRequest
 }
 
+/** Its worker has stopped without a question, and may go on by itself. What they said last is then its report. */
+export const isPaused = ({ status, report }: Pick<Task, 'status' | 'report'>): boolean => status === 'working' && report !== null
+export const statusText = (task: Pick<Task, 'status' | 'report'>): string => (isPaused(task) ? 'Paused' : STATUS_TEXT[task.status])
+
+/** How the messages begin with which EverTower gives out a task. */
+export const TASK_MESSAGE = 'task-'
+
 /** The worker and the research lead of a project each have a queue. */
 export const queueKey = ({ repo, lead }: Pick<Task, 'repo' | 'lead'>): string => (lead ? `${repo} (${RESEARCH_LEAD})` : repo)
 

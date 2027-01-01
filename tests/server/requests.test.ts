@@ -67,7 +67,7 @@ it('keeps those after it waiting while a task needs the user', async () => {
   write([block('ever-admin', 'Store it'), block('ever-news', 'Show it', 'after: Store it\n')].join('\n'))
   await start()
   minute++
-  items = [said('admin-worker', 'It failed.')]
+  items = [{ ...said('admin-worker', 'It failed. Shall I try again?'), forYou: 'open' }]
   queue.look()
   expect(status()).toEqual({ 'Store it': 'needsYou', 'Show it': 'waiting' })
 })

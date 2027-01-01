@@ -1,8 +1,10 @@
+import { answerTo } from './answered.ts'
+import { isForUser } from './holdUps.ts'
 import type { HoldUp } from './holdUps.ts'
 import { isLead } from './lead.ts'
 import { neededIn } from './needed.ts'
 import { blockOf } from './requests.ts'
-import { queueKey } from './tasks.ts'
+import { isPaused, queueKey } from './tasks.ts'
 import type { Task } from './tasks.ts'
 import type { Item, Party, Person, PersonState } from './types.ts'
 import { agoText, sinceWhen, talksWithOutside, withoutAnswer } from './waiting.ts'
@@ -37,10 +39,13 @@ function ofQueue(next: Task, { kind, text, cause, ...holdUp }: HoldUp, tasks: Ta
   }
   const reasons = [{ kind, text, ...holdUp }, ...(holdUp.more ?? [])].map((h) => {
     if (h.kind !== 'asking') return { text: h.text, button: 'See what to do' }
-    return ofMessages((h.questions ?? []).flatMap((id) => items.find((i) => i.id === id) ?? []), 'Answer', h.questions?.length)
+    if (h.isAnswered) return { text: 'Has your answer and still has to go on from there.', button: 'Go to the project' }
+    const asked = (h.questions ?? []).flatMap((id) => items.find((i) => i.id === id) ?? [])
+    const open = asked.filter((i) => !answerTo(items, i))
+    return ofMessages(open, 'Answer', (h.questions?.length ?? 0) - asked.length + open.length)
   })
   const isMissing = reasons.some((r) => 'isMissing' in r)
-  return { isForUser: true, text: `${reasons.map((r) => r.text).join(' ')} “${next.title}” starts after that.`, button: reasons[0]!.button, target: { project: next.repo }, ...(isMissing && { isMissing: true as const }) }
+  return { isForUser: isForUser({ kind, text, ...holdUp }), text: `${reasons.map((r) => r.text).join(' ')} “${next.title}” starts after that.`, button: reasons[0]!.button, target: { project: next.repo }, ...(isMissing && { isMissing: true as const }) }
 }
 
 /** Every agent who can't go on, and what it depends on. First those who wait for the user. */
@@ -62,12 +67,13 @@ export function waitsOf({ tasks, holdUps, people, states, items, now }: Sources)
   const unanswered = tasks.filter((t) => t.status === 'working').flatMap((t): Wait[] => {
     const person = doerOf(t)
     if (!person || states.find((s) => s.personId === person.id)?.status === 'working') return []
-    return withoutAnswer(talksWithOutside(t.repo, people, items, sinceWhen([t], now))).filter((talk) => talk.direction === 'out' && talk.inside.id === person.id)
+    const asked = withoutAnswer(talksWithOutside(t.repo, people, items, sinceWhen([t], now))).filter((talk) => talk.direction === 'out' && talk.inside.id === person.id)
       .map(({ item, outside }) => ({ person, project: t.repo, isForUser: false, text: `Asked ${nameOf(outside)} ${agoText(item.at, now)}, no answer yet.`, button: 'Show the message', target: { item: item.id } }))
+    return asked.length > 0 || !isPaused(t) ? asked : [{ person, project: t.repo, isForUser: false, text: `Paused “${t.title}” without a question for you.`, button: 'Go to the task', target: { project: t.repo, task: t.id } }]
   })
   const named = new Set([...stuck, ...queues].filter((w) => w.isForUser).map((w) => w.person?.id))
   const asking = team.filter((p) => !named.has(p.id)).flatMap((person): Wait[] => {
-    const open = items.filter((i) => i.forYou === 'open' && i.from.type === 'person' && i.from.personId === person.id).toSorted((a, b) => a.at.localeCompare(b.at))
+    const open = items.filter((i) => i.forYou === 'open' && i.from.type === 'person' && i.from.personId === person.id && !answerTo(items, i)).toSorted((a, b) => a.at.localeCompare(b.at))
     return open[0] ? [{ person, project: person.repo, isForUser: true, ...ofMessages(open, 'Show the message'), target: { item: open[0].id } }] : []
   })
   return [...stuck, ...queues, ...asking, ...unanswered].toSorted((a, b) => Number(b.isForUser) - Number(a.isForUser))

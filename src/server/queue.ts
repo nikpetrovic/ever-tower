@@ -1,3 +1,4 @@
+import { answerTo } from '../shared/answered.ts'
 import { isForUser } from '../shared/holdUps.ts'
 import type { Cause, HoldUp } from '../shared/holdUps.ts'
 import { blockOf, isNeeded, needsDecision, waitsFor } from '../shared/requests.ts'
@@ -77,10 +78,10 @@ export function createQueue({ store, items, states, send, now = () => new Date()
   const iso = () => now().toISOString()
   const workerOf = (place: Place): Person | undefined => findWorker(store, place)
   const lastPlace = (repo: string) => Math.max(0, ...store.tasks().filter((t) => t.repo === repo).map((t) => t.position))
-  const saidSince = (person: Person, since: string): Item | undefined => items()
+  const saidSince = (person: Person, since: string): Item[] => items()
     .filter((i) => i.kind === 'closing' && i.from.type === 'person' && i.from.personId === person.id && i.at > since)
-    .toSorted((a, b) => a.at.localeCompare(b.at)).at(-1)
-  const questionsOf = (person: Person) => items().filter((i) => i.forYou === 'open' && i.from.type === 'person' && i.from.personId === person.id).toSorted((a, b) => a.at.localeCompare(b.at)).map((i) => i.id)
+    .toSorted((a, b) => a.at.localeCompare(b.at))
+  const questionsOf = (person: Person) => items().filter((i) => i.forYou === 'open' && i.from.type === 'person' && i.from.personId === person.id).toSorted((a, b) => a.at.localeCompare(b.at))
 
   /** Why the next task of a project has to wait. Null when its worker can have it now. */
   const holdUp = (place: Place): HoldUp | null => {
@@ -97,7 +98,7 @@ export function createQueue({ store, items, states, send, now = () => new Date()
       !isOpen && because('closed', `${worker.name} isn’t running.`),
       isOpen && state.roleProblem && because('role', `The role of ${worker.name} isn’t active at the moment.`),
       isOpen && state.sessions.length > 1 && because('sessions', `${worker.name} has several open sessions. Close all but one.`),
-      questions.length > 0 && because('asking', `${worker.name} is waiting for an answer from you.`, { questions }),
+      questions.length > 0 && because('asking', `${worker.name} is waiting for an answer from you.`, { questions: questions.map((i) => i.id), ...(questions.every((i) => answerTo(items(), i)) && { isAnswered: true }) }),
     ].filter((h) => h !== false && h !== undefined)
     if (first) return { ...first, ...(more.length > 0 && { more }) }
     return state!.status === 'idle' ? null : because('busy', `${worker.name} is still busy.`)
@@ -149,12 +150,17 @@ export function createQueue({ store, items, states, send, now = () => new Date()
   /** What has become of the tasks the workers have. */
   const follow = (): boolean => store.tasks().filter((t) => t.status === 'working' || t.status === 'needsYou').map((t) => {
     const worker = workerOf(t)
-    const said = worker && saidSince(worker, t.startedAt!)
+    const all = worker ? saidSince(worker, t.startedAt!) : []
+    const said = all.at(-1)
     if (!worker || !said) return false
     if (isDoneIn(said.text)) return store.updateTask({ ...t, status: 'done', endedAt: said.at, report: withoutSteps(withoutDone(said.text)) }, t.status)
-    const isWorking = states().find((s) => s.personId === worker.id)?.status !== 'idle'
-    const status = isWorking && said.forYou !== 'open' ? 'working' : 'needsYou'
-    const report = status === 'needsYou' ? withoutSteps(said.text) : null
+    const question = all.findLast((i) => i.forYou === 'open')
+    // An approval stays open until the worker reacts. The user has done their part all the same.
+    const waits = question && !answerTo(items(), question)
+    const isIdle = states().find((s) => s.personId === worker.id)?.status === 'idle'
+    const status = waits ? 'needsYou' : 'working'
+    // Without a question the worker has only paused, unless it still has to read what the user wrote.
+    const report = waits ? withoutSteps(question.text) : isIdle && !answerTo(items(), said) ? withoutSteps(said.text) : null
     return (status !== t.status || report !== t.report) && store.updateTask({ ...t, status, report }, t.status)
   }).includes(true)
 

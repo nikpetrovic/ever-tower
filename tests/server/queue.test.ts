@@ -89,13 +89,45 @@ it('is done only when the worker says so, and then gives the next', () => {
   expect(status()).toEqual({ first: 'done', second: 'working' })
   expect(store.tasks()[0]).toMatchObject({ report: 'Merged.', endedAt: at(12) })
 })
-it('needs the user when a turn ends without that line, and goes on when the worker does', () => {
+const answer = (m: number, o: Partial<Item['outgoing'] & object> = {}): Item => ({ ...said(SAM, m, 'Yes'), id: `answer-${m}`, kind: 'within', via: 'reply', from: { type: 'you' }, to: { type: 'person', personId: SAM }, outgoing: { state: 'sent', reason: null, urgent: false, answers: `${SAM}-11`, ...o } })
+it('goes on once the user has answered, also when the question itself stays open', () => {
+  store.addTask(task('first'))
+  const q = queue()
+  q.look()
+  const asked = said(SAM, 11, 'May I merge?', { forYou: 'open' })
+  q.look([asked, answer(12, { state: 'failed' })])
+  items = [asked, answer(12, { state: 'failed' })]
+  q.look()
+  expect(store.tasks()[0]).toMatchObject({ status: 'needsYou', report: 'May I merge?' })
+  items = [asked, answer(13)]
+  q.look()
+  expect(store.tasks()[0]).toMatchObject({ status: 'working', report: null })
+  items = [...items, said(SAM, 14, 'And delete the branch?', { forYou: 'open' })]
+  q.look()
+  expect(store.tasks()[0]).toMatchObject({ status: 'needsYou', report: 'And delete the branch?' })
+})
+it('still needs the user when something else was said after the question', () => {
+  store.addTask(task('first'))
+  const q = queue()
+  q.look()
+  items = [said(SAM, 11, 'May I merge?', { forYou: 'open' }), said(SAM, 12, 'The review is still running.')]
+  q.look()
+  expect(store.tasks()[0]).toMatchObject({ status: 'needsYou', report: 'May I merge?' })
+})
+it('holds the queue until an answer has been acted on, but no longer waits for the user', () => {
+  items = [said(SAM, 11, 'May I merge?', { forYou: 'open' }), answer(12)]
+  store.addTask(task('first'))
+  const q = queue()
+  q.look()
+  expect([status(), q.holdUp({ repo: 'ever-news' })]).toMatchObject([{ first: 'waiting' }, { kind: 'asking', isAnswered: true }])
+})
+it('pauses when a turn ends without that line or a question, and goes on when the worker does', () => {
   store.addTask(task('first'))
   const q = queue()
   q.look()
   items = [said(SAM, 11, 'The tests are still running.')]
   q.look()
-  expect(store.tasks()[0]).toMatchObject({ status: 'needsYou', report: 'The tests are still running.' })
+  expect(store.tasks()[0]).toMatchObject({ status: 'working', report: 'The tests are still running.' })
   sam('working')
   q.look()
   expect(store.tasks()[0]).toMatchObject({ status: 'working', report: null })
