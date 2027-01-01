@@ -175,9 +175,17 @@ it('puts a task on hold, and back', async () => {
   show([task('a', { status: 'onHold' })])
   expect(within(screen.getByRole('region', { name: 'On hold' })).getByRole('button', { name: /^a/ })).toBeTruthy()
   await click('Put back into the queue')
-  expect(body()).toMatchObject({ do: 'queue', seen: { title: 'a' } })
+  expect(body()).toMatchObject({ do: 'back', seen: { title: 'a' } })
   await click('Back to drafts')
   expect(body()).toEqual({ do: 'draft' })
+})
+it('says that a draft comes back as a draft', () => {
+  show([task('a', { status: 'onHold', wasDraft: true })])
+  expect(screen.getByRole('button', { name: 'Bring back as a draft' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /into the queue|Back to drafts/ })).toBeNull()
+  cleanup()
+  show([{ ...build, status: 'onHold', wasDraft: true }], {}, {}, { request: 'r' })
+  expect(screen.getByRole('button', { name: 'Bring back as a draft' })).toBeTruthy()
 })
 it('puts a whole request on hold, which then asks for no decision', async () => {
   const result = { ...find, status: 'done' as const, endedAt: ago(5), report: 'Take A.' }

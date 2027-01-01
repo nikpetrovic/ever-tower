@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { needsDecision, waitsFor } from '../shared/requests.ts'
+import { backLabel, needsDecision, waitsFor } from '../shared/requests.ts'
 import type { Progress } from '../shared/steps.ts'
 import { isPaused, statusText } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
@@ -35,7 +35,7 @@ export function TaskView({ task, all, progress, worker, isFirst, author, isKnown
   }
   const act = (what: string) => run(() => {
     const { workflow: _, ...seen } = contentOf(task)
-    return send('POST', `${url}/actions`, { do: what, ...(what === 'queue' && { seen }) })
+    return send('POST', `${url}/actions`, { do: what, ...((what === 'queue' || what === 'back') && { seen }) })
   })
   const { status, request } = task
   const isStopped = status === 'needsYou' || isPaused(task)
@@ -73,10 +73,10 @@ export function TaskView({ task, all, progress, worker, isFirst, author, isKnown
       </details>
       <div className="flow-row">
         {status === 'draft' && isKnown && !request && button('Put into the queue', () => void act('queue'), 'primary')}
-        {status === 'onHold' && isKnown && !request && button('Put back into the queue', () => void act('queue'), 'primary')}
+        {status === 'onHold' && (isKnown || task.wasDraft) && !request && button(backLabel([task]), () => void act('back'), 'primary')}
         {(status === 'draft' || status === 'waiting' || status === 'onHold') && button('Edit', onEdit)}
         {status === 'waiting' && !isFirst && button('Do this next', () => void act('next'))}
-        {(status === 'waiting' || (status === 'onHold' && !request)) && button('Back to drafts', () => void act('draft'))}
+        {(status === 'waiting' || (status === 'onHold' && !request && !task.wasDraft)) && button('Back to drafts', () => void act('draft'))}
         {(status === 'draft' || status === 'waiting') && !request && button('Put on hold', () => void act('hold'))}
         {(status === 'working' || status === 'needsYou') && button('Mark as done', () => void act('done'))}
         {status === 'done' && task.lead && isKnown && onDraft && button('Make a task from it', onDraft, 'primary')}

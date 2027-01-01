@@ -35,7 +35,14 @@ it('offers to put it on hold when that didn’t happen', async () => {
 it('brings back a single task', async () => {
   show('```bring back\nproject: ever-news\ntask: Export\n```', [{ ...task('Export', 'onHold'), request: undefined } as never])
   await userEvent.click(screen.getByRole('button', { name: 'Put back into the queue' }))
-  expect([calls.mock.calls[0]![0], body().do, body().seen.title]).toEqual(['/api/tasks/Export/actions', 'queue', 'Export'])
+  expect([calls.mock.calls[0]![0], body().do, body().seen.title]).toEqual(['/api/tasks/Export/actions', 'back', 'Export'])
+})
+it('says which tasks were never started, and that they stay drafts', () => {
+  show(BACK, [task('Build', 'onHold'), task('Extra', 'onHold', { wasDraft: true })])
+  expect(document.querySelector('.rest-card')!.textContent).toContain('Drafts come back as drafts')
+  cleanup()
+  show(BACK, [task('Extra', 'onHold', { wasDraft: true })])
+  expect(screen.getByRole('button', { name: 'Bring back as a draft' })).toBeTruthy()
 })
 it('has no button when there is nothing to do', () => {
   show(BACK, [task('Build', 'working')])

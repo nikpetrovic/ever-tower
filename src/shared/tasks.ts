@@ -46,6 +46,8 @@ export interface Task extends TaskContent {
   request?: TaskRequest
   /** The coordinator who put it on hold for the user. Missing when it was the user, or when it isn't on hold. */
   heldBy?: string
+  /** On hold, and never started by the user before. It comes back as a draft. */
+  wasDraft?: true
 }
 
 /** Its worker has stopped without a question, and may go on by itself. What they said last is then its report. */

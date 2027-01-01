@@ -11,4 +11,4 @@ The user wants to set work aside without archiving it, and bring it back at any 
 
 **Limits:**
 - A task that a worker already has goes on. EverTower can't take it away in the middle of the work.
-- Drafts that were put on hold go into the queue too when their request comes back.
+- A draft that was on hold comes back as a draft (changed by 150).

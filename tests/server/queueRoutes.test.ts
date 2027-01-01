@@ -48,9 +48,16 @@ it('puts a task on hold, where it can be edited, and back at the end of the queu
   expect((await act(a, 'hold')).statusCode).toBe(204)
   expect((await act(a, 'hold')).statusCode).toBe(409)
   expect((await call('PUT', `/api/tasks/${a.id}`, content({ title: 'A', goal: 'Less' }))).statusCode).toBe(204)
-  expect([status(a), (await act(a, 'queue', { seen: seen(a) })).statusCode]).toEqual(['onHold', 409])
-  expect((await act(a, 'queue', { seen: { ...seen(a), goal: 'Less' } })).statusCode).toBe(204)
+  expect([status(a), (await act(a, 'back', { seen: seen(a) })).statusCode]).toEqual(['onHold', 409])
+  expect((await act(a, 'queue', { seen: { ...seen(a), goal: 'Less' } })).statusCode).toBe(409)
+  expect((await act(a, 'back', { seen: { ...seen(a), goal: 'Less' } })).statusCode).toBe(204)
   expect(store.tasks().map((t) => [t.title, t.status])).toEqual([['B', 'waiting'], ['A', 'waiting']])
+})
+it('brings a draft back as a draft', async () => {
+  const t = await add()
+  await act(t, 'hold')
+  expect((await act(t, 'back', { seen: seen(t) })).statusCode).toBe(204)
+  expect(status(t)).toBe('draft')
 })
 it('gives it to a free worker at once, who then keeps it', async () => {
   states = [{ personId: 'news-worker', status: 'idle', sessions: ['sam'] }]

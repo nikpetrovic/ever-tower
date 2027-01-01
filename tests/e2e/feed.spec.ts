@@ -1110,7 +1110,7 @@ test('shows one request for two projects, and starts it with one click', async (
   const box = tasks.getByLabel('Your question or decision')
   await shot('ask-before')
   await tasks.getByRole('button', { name: 'Put the request on hold' }).click()
-  await expect(tasks).toContainText('Nothing starts until you put it back into the queue')
+  await expect(tasks).toContainText('Nothing starts until you bring it back')
   await expect(box).toHaveCount(0)
   await shot('hold-request')
   await tasks.getByRole('button', { name: 'All projects' }).click()
@@ -1160,7 +1160,7 @@ test('puts a request on hold and back from a conversation', async ({ page }) => 
   await card.getByRole('button', { name: 'Put on hold' }).click()
   await expect(card).toContainText('Nothing here starts until you bring it back')
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'rest-card.png') })
-  await card.getByRole('button', { name: 'Put back into the queue' }).click()
+  await card.getByRole('button', { name: 'Bring back as a draft' }).click()
   await expect(card).toContainText('Not on hold')
 })
 
