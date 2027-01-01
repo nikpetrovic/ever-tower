@@ -44,6 +44,8 @@ export interface Task extends TaskContent {
   file?: string | undefined
   /** Missing for a task on its own. */
   request?: TaskRequest
+  /** The coordinator who put it on hold for the user. Missing when it was the user, or when it isn't on hold. */
+  heldBy?: string
 }
 
 /** Its worker has stopped without a question, and may go on by itself. What they said last is then its report. */

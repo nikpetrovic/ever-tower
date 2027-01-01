@@ -7,6 +7,7 @@ import type { Task } from '../shared/tasks.ts'
 import type { Person } from '../shared/types.ts'
 import { send } from './api.ts'
 import { neededBlocks, withoutNeeded } from '../shared/needed.ts'
+import { HeldBy } from './HeldBy.tsx'
 import { MessageText } from './MessageText.tsx'
 import { Face } from './people.tsx'
 import { contentOf } from './TaskEditor.tsx'
@@ -57,7 +58,7 @@ export function TaskView({ task, all, progress, worker, isFirst, author, isKnown
       {task.report && (isStopped || needsDecision(task, all)) && <div className="task-report">{part(isStopped ? `What the ${task.lead ? 'lead' : 'worker'} said last` : 'Result', isStopped ? withoutNeeded(task.report) : task.report)}{isStopped && neededBlocks(task.report) !== '' && <MessageText text={neededBlocks(task.report)} />}</div>}
       {(status === 'needsYou' || status === 'working' || status === 'done') && answer}
       {status === 'waiting' && waits && <p className="role">{waits}</p>}
-      {status === 'onHold' && <p className="role">{request ? 'Rests until you bring the request back.' : 'Rests until you bring it back.'}</p>}
+      {status === 'onHold' && <p className="role">{request ? 'Rests until you bring the request back.' : 'Rests until you bring it back.'} <HeldBy tasks={[task]} /></p>}
       {request && !onRequest && status === 'draft' && before.length > 0 && <p className="role">Starts after {before.map((b) => `“${b.title}”`).join(' and ')}</p>}
       {request?.showFirst && <p className="role">{request.decision !== null ? `You decided: ${request.decision || 'agreed'}` : 'You see the result first, before the next tasks start.'}</p>}
       {request && onRequest && <p className="role">Part of the request <button type="button" className="quiet" onClick={() => onRequest(request.id)}>{request.name}</button></p>}

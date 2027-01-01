@@ -143,6 +143,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS imports (file TEXT PRIMARY KEY, hash TEXT, text TEXT, workflow TEXT);
   CREATE TABLE IF NOT EXISTS covers (person TEXT PRIMARY KEY, projects TEXT);
   CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, repo TEXT, title TEXT, goal TEXT, not_included TEXT, done_when TEXT, status TEXT, position INTEGER, at TEXT, author TEXT, workflow TEXT, started_at TEXT, ended_at TEXT, report TEXT, deleted INTEGER DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS rests (item TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, repo TEXT, name TEXT, is_default INTEGER, steps TEXT, at TEXT);
 `
 
@@ -189,7 +190,7 @@ export function openStore(file: string, config: Config) {
   const readAgain = isKnown('positions') && !isKnown('closings')
   db.exec(SCHEMA)
   // Columns that older databases don't have yet.
-  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due', 'carrier', 'background']], ['people', ['character']], ['successions', ['replaced']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request', 'lead', 'file']], ['workflows', ['lead']]] as const) {
+  for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due', 'carrier', 'background']], ['people', ['character']], ['successions', ['replaced']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request', 'lead', 'file', 'held_by']], ['workflows', ['lead']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
   }
@@ -301,11 +302,13 @@ export function openStore(file: string, config: Config) {
     deleteGroup: (id: string) => run('DELETE FROM connections WHERE id = ?', id),
     agreementOf: (id: string): { text: string; at: string } | null => { const row = get<{ text: string; at: string }>('SELECT text, at FROM agreements WHERE connection = ?', id); return row ? { ...row } : null },
     setAgreement: (id: string, { text, at }: { text: string; at: string }) => run('INSERT OR REPLACE INTO agreements VALUES (?, ?, ?)', id, text, at),
-    tasks: (): Task[] => all<Omit<Task, 'request' | 'lead' | 'file'> & { request: string | null; lead: string | null; file: string | null }>(`SELECT id, repo, title, goal, not_included AS notIncluded, done_when AS doneWhen, status, position, at, author, workflow, started_at AS startedAt, ended_at AS endedAt, report, request, lead, file FROM tasks WHERE deleted = 0 ORDER BY position, at, id`).map(({ request, lead, file, ...t }) => ({ ...t, ...(lead && { lead: true }), ...(file && { file }), ...(request && { request: JSON.parse(request) as TaskRequest }) })),
+    tasks: (): Task[] => all<Omit<Task, 'request' | 'lead' | 'file' | 'heldBy'> & { request: string | null; lead: string | null; file: string | null; heldBy: string | null }>(`SELECT id, repo, title, goal, not_included AS notIncluded, done_when AS doneWhen, status, position, at, author, workflow, started_at AS startedAt, ended_at AS endedAt, report, request, lead, file, held_by AS heldBy FROM tasks WHERE deleted = 0 ORDER BY position, at, id`).map(({ request, lead, file, heldBy, ...t }) => ({ ...t, ...(heldBy && { heldBy }), ...(lead && { lead: true }), ...(file && { file }), ...(request && { request: JSON.parse(request) as TaskRequest }) })),
     /** False when it was there before, also when the user has deleted it since. */
     addTask: (t: Task): boolean => run('INSERT OR IGNORE INTO tasks (id, repo, title, goal, not_included, done_when, status, position, at, author, workflow, request, lead) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', t.id, t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.at, t.author, t.workflow, t.request ? JSON.stringify(t.request) : null, t.lead ? 'yes' : null),
     /** Only from the state it was seen in, so that two changes at once can't both count. */
-    updateTask: (t: Task, from: TaskStatus): boolean => run('UPDATE tasks SET repo = ?, title = ?, goal = ?, not_included = ?, done_when = ?, status = ?, position = ?, workflow = ?, started_at = ?, ended_at = ?, report = ?, request = ?, lead = ?, file = ? WHERE id = ? AND status = ? AND deleted = 0', t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.workflow, t.startedAt, t.endedAt, t.report, t.request ? JSON.stringify(t.request) : null, t.lead ? 'yes' : null, t.file ?? null, t.id, from),
+    updateTask: (t: Task, from: TaskStatus): boolean => run('UPDATE tasks SET repo = ?, title = ?, goal = ?, not_included = ?, done_when = ?, status = ?, position = ?, workflow = ?, started_at = ?, ended_at = ?, report = ?, request = ?, lead = ?, file = ?, held_by = ? WHERE id = ? AND status = ? AND deleted = 0', t.repo, t.title, t.goal, t.notIncluded, t.doneWhen, t.status, t.position, t.workflow, t.startedAt, t.endedAt, t.report, t.request ? JSON.stringify(t.request) : null, t.lead ? 'yes' : null, t.file ?? null, t.status === 'onHold' ? t.heldBy ?? null : null, t.id, from),
+    /** True only the first time, so that an old message never puts something on hold again. */
+    readRest: (item: string): boolean => run('INSERT OR IGNORE INTO rests VALUES (?)', item),
     setReportFile: (id: string, file: string) => run('UPDATE tasks SET file = ? WHERE id = ?', file, id),
     deleteTask: (id: string) => run("UPDATE tasks SET deleted = 1 WHERE id = ? AND status IN ('draft', 'onHold', 'waiting', 'done')", id),
     ensureDefault(repo: string): void {

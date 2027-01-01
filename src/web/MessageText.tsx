@@ -5,12 +5,14 @@ import { parseRichText } from '../shared/richText.ts'
 import type { Table, TextLine, TextPart } from '../shared/richText.ts'
 import { neededIn, showsAllNeeded } from '../shared/needed.ts'
 import { stepsIn } from '../shared/steps.ts'
+import { restsIn } from '../shared/rest.ts'
 import { showsAllSteps, showsWholeTask } from '../shared/shown.ts'
 import { splitTags } from '../shared/tags.ts'
 import { tasksIn } from '../shared/tasks.ts'
 import { Code, CodeHead } from './CodeBlock.tsx'
 import { DirectoryContext } from './people.tsx'
 import { NeededCard } from './NeededCard.tsx'
+import { RestCard } from './RestCard.tsx'
 import { TaskCard } from './TaskCard.tsx'
 
 function Hidden({ secret }: { secret: string }) {
@@ -108,6 +110,8 @@ function Block({ line, secrets, isExact, hasTargets, children }: { line: TextLin
   const text = line.parts.map((p) => p.text).join('')
   const [task] = tasksIn(text)
   if (task && showsWholeTask(text, task)) return <TaskCard task={task}>{(t) => <Lines text={t} secrets={secrets} hasTargets />}</TaskCard>
+  const [rest] = restsIn(text)
+  if (rest) return <RestCard rest={rest}>{(t) => <Lines text={t} secrets={secrets} hasTargets />}</RestCard>
   const [needed] = neededIn(text)
   if (needed && showsAllNeeded(text, needed)) return <NeededCard needed={needed}>{(t) => <Lines text={t} secrets={secrets} hasTargets />}</NeededCard>
   const steps = stepsIn(text)

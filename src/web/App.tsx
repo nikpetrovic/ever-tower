@@ -47,6 +47,7 @@ import { ResizeEdge } from './ResizeEdge.tsx'
 import { TaskChatPane } from './TaskChatPane.tsx'
 import type { TaskChats } from './TaskChatPane.tsx'
 import { TasksPage } from './TasksPage.tsx'
+import { TasksContext } from './RestCard.tsx'
 import { usePage } from './usePage.ts'
 import { useUsing } from './useUsing.ts'
 import { useUnread } from './useUnread.ts'
@@ -271,7 +272,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const newConversation = () => setDialog({ editing: null })
 
   return (
-    <DirectoryContext value={directory}><ReadingContext value={reading}>
+    <TasksContext value={state.queue?.tasks ?? null}><DirectoryContext value={directory}><ReadingContext value={reading}>
       <div className="app" style={{ '--menu-chosen': `${menuWidth}px` } as CSSProperties}>
         {!inWindows && <div className="menu">
           <Sidebar conversations={inUse} unread={unread} people={people} candidates={candidates} onMeet={() => setMeeting({})} running={running} current={isOnPage ? '' : conversation.id} isOnTasks={isOnTasks} onChoose={setCurrentId} onNew={newConversation} onClosed={setClosed} onPerson={setProfileId} onChat={startChat} onAgent={openAgent} onRoles={() => setShowsRoles(true)} onWorkflows={openWorkflows} onGroups={state.groups && (state.projects.length > 1 || state.groups.length > 0) ? openGroups : undefined} onTasks={state.queue && ((task) => setTasksPlace(task ? { project: task.repo, task: task.id } : {}))} atWork={(state.queue?.tasks ?? []).filter((t) => t.status === 'working' || t.status === 'needsYou').map((task) => ({ task, progress: state.queue?.progress?.[task.id] }))} tasksForYou={state.queue ? countForUser(state.queue.tasks, state.queue.holdUps) : 0} mail={state.mail} onSignal={() => setShowsSignal(true)} places={state.places} isOnSettings={isOnSettings} onSettings={openSettings} />
@@ -323,6 +324,6 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {replacing && <ReplaceDialog person={replacing} people={people} states={states} onClose={closeReplacing} onSaved={reload} />}
         {profile && <Profile key={profile.id} person={profile} onReplace={state.replacements && (() => setReplacing(profile))} cantWrite={state.mail?.cant[profile.id]} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onChat={startChat} workflows={state.workflows} onWorkflows={openWorkflows} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
       </div>
-    </ReadingContext></DirectoryContext>
+    </ReadingContext></DirectoryContext></TasksContext>
   )
 }
