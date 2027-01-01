@@ -944,3 +944,11 @@ p.queue-hold { display: block; }
 .replace ol { margin: 0; padding-left: 20px; }
 .replace li + li { margin-top: 6px; }
 .dialog .replace-news { max-height: none; overflow: visible; margin: 10px 0 0; padding: 10px 14px; border-left: 3px solid var(--strong-line); background: var(--panel); white-space: pre-line; }
+
+.waits { margin-top: 18px; }
+.waits h2 { margin: 0 0 8px; font-size: 17px; }
+.waits ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--strong-line); border-radius: 12px; }
+.waits li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 10px 16px; }
+.waits li + li { border-top: 1px solid var(--line); }
+.waits .pill { margin-left: 8px; }
+@media (max-width: 760px) { .waits li .button { grid-column: 2; justify-self: start; } }

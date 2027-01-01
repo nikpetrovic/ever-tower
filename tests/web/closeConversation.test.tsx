@@ -37,14 +37,14 @@ describe('the menu', () => {
 })
 
 describe('closing a conversation', () => {
-  it('leaves it and shows Everything', async () => {
+  it('leaves it and shows Home', async () => {
     render(tower())
     await click('Nora and Sam')
     expect(title()).toBe('Nora and Sam')
     await click('Close Nora and Sam')
     expect(fetched).toHaveBeenCalledWith('/api/conversations/c1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ closed: true }) }))
     expect(reload).toHaveBeenCalled()
-    expect(title()).toBe('Everything')
+    expect(title()).toBe('Home')
   })
   it('keeps it under Closed, where a click opens it again', async () => {
     render(tower({ closed: true }))

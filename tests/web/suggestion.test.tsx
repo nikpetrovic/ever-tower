@@ -157,7 +157,7 @@ describe('a suggested reply', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Settings/ }))
     await userEvent.click(screen.getByRole('switch', { name: 'Suggested replies', checked: true }))
     expect(screen.getByRole('switch', { name: 'Suggested replies' }).getAttribute('aria-checked')).toBe('false')
-    await userEvent.click(screen.getByRole('button', { name: 'Everything' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Home' }))
     expect(hint()).toBeNull()
     view.rerender(tower([question, robin('Which size?')]))
     await new Promise((done) => setTimeout(done, 20))

@@ -1,4 +1,4 @@
-import { needsDecision, waitsFor } from './requests.ts'
+import { blockOf, needsDecision } from './requests.ts'
 import type { Task } from './tasks.ts'
 import type { Item, Party, Person } from './types.ts'
 
@@ -37,11 +37,11 @@ export const withoutAnswer = (talks: Talk[]): Talk[] =>
 /** What only the user can move on. */
 export const forUser = (own: Task[], all: Task[]): Task[] => own.filter((t) => t.status === 'needsYou' || needsDecision(t, all))
 
-/** The first task in the queue that has to wait for another one, and why. */
-export function heldBack(own: Task[], all: Task[]): { task: Task; why: string } | null {
+/** The first task in the queue that has to wait for another one, why, and the other one. */
+export function heldBack(own: Task[], all: Task[]): { task: Task; why: string; before: Task | null } | null {
   for (const task of own.filter((t) => t.status === 'waiting')) {
-    const why = waitsFor(task, all)
-    if (why) return { task, why }
+    const block = blockOf(task, all)
+    if (block) return { task, why: block.text, before: block.before }
   }
   return null
 }

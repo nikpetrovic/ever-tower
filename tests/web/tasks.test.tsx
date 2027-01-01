@@ -178,8 +178,11 @@ it('names who covers a project among its participants, and the messages with tho
   expect(within(screen.getByRole('region', { name: 'Messages with agents outside' })).getByText('Text of m1')).toBeTruthy()
 })
 it('says which task in another project the queue waits for, and opens a task that needs the user', async () => {
-  show([{ ...find, status: 'needsYou', report: 'Which one?' }, { ...build, status: 'waiting' }], {}, {}, {})
-  expect(lane('ever-news').getByText('“build” waits for “find” in ever-admin.')).toBeTruthy()
+  show([{ ...find, status: 'needsYou', report: 'Which one?' }, { ...build, status: 'waiting' }], {}, {}, { project: 'ever-news' })
+  await userEvent.click(lane('ever-news').getByRole('button', { name: '“build” waits for “find” in ever-admin.' }))
+  expect(within(screen.getByRole('region', { name: 'The chosen task' })).getByText('Which one?')).toBeTruthy()
+  cleanup()
+  show([{ ...find, status: 'needsYou', report: 'Which one?' }], {}, {}, {})
   await userEvent.click(lane('ever-admin').getByRole('button', { name: 'Needs you: find' }))
   expect(within(screen.getByRole('region', { name: 'The chosen task' })).getByText('Which one?')).toBeTruthy()
 })
@@ -229,15 +232,18 @@ it('answers exactly the question that was clicked', async () => {
   await userEvent.type(screen.getByLabelText(/^Your answer to/), 'Blue{Enter}')
   expect(JSON.parse(calls.mock.calls[0]![1]!.body!)).toMatchObject({ text: 'Blue', answers: 'q1' })
 })
-it('says in a closed lane that questions hold the queue, and opens it', async () => {
+it('says at the top that questions hold the queue, and goes there', async () => {
   show([task('a', { status: 'waiting' })], asking, {}, {}, { items: [question('q1', 'Blue?'), question('q2', 'Big?')], states: open })
-  await click('2 questions from ever-news hold the queue')
+  const top = within(screen.getByRole('region', { name: 'Who is waiting' }))
+  expect(top.getByText('Waits for you')).toBeTruthy()
+  expect(top.getByText(/Has 2 questions for you/)).toBeTruthy()
+  await userEvent.click(top.getByRole('button', { name: 'Answer' }))
   expect(screen.getByText('Blue?')).toBeTruthy()
 })
 it('goes to what a chain of tasks comes down to', async () => {
   show([find, { ...build, status: 'waiting' }], { 'ever-news': { kind: 'before', text: 'x', cause: { repo: 'ever-admin', task: 'find', text: '“find” is still a draft.' } } })
   expect(screen.getByText(/“find” is still a draft/)).toBeTruthy()
-  await click('Go to it')
+  await click('Go to the task')
   expect(lane('ever-admin').getByRole('button', { name: /^ever-admin/ }).getAttribute('aria-expanded')).toBe('true')
 })
 it('gives the command that opens a closed session', () => {
@@ -248,4 +254,23 @@ it('offers a candidate to a project without a worker', async () => {
   show([task('a', { status: 'waiting' })], { 'ever-news': { kind: 'none', text: 'ever-news has no worker yet.' } })
   await click('New candidate')
   expect(met).toHaveBeenCalled()
+})
+it('leads from the top to the task an agent depends on, and to an unanswered message', async () => {
+  const scrolled = vi.fn()
+  Element.prototype.scrollIntoView = scrolled
+  const before = { ...find, status: 'working' as const, startedAt: ago(20) }
+  show([before, { ...build, status: 'waiting' }], { 'ever-news': { kind: 'before', text: '“build” waits for “find” in ever-admin.' } }, {}, {}, { items: [message('m1', 'ever-admin', 'ever-news', 5)], states: [{ personId: 'ever-admin', status: 'idle', sessions: ['a'] }] })
+  const top = within(screen.getByRole('region', { name: 'Who is waiting' }))
+  expect(top.queryByText('Waits for you')).toBeNull()
+  await userEvent.click(top.getByRole('button', { name: 'Show the message' }))
+  expect(shown).toHaveBeenCalledWith('m1')
+  scrolled.mockClear()
+  await userEvent.click(top.getByRole('button', { name: 'Go to the task' }))
+  const chosen = screen.getByRole('region', { name: 'The chosen task' })
+  expect(within(chosen).getByRole('heading', { name: 'find' })).toBeTruthy()
+  expect(scrolled.mock.contexts).toContain(chosen)
+})
+it('has no list when nobody waits', () => {
+  show([task('a')])
+  expect(screen.queryByRole('region', { name: 'Who is waiting' })).toBeNull()
 })

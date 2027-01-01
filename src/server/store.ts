@@ -146,10 +146,12 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, repo TEXT, name TEXT, is_default INTEGER, steps TEXT, at TEXT);
 `
 
+/** The page with everything. The user can't rename it. */
+const HOME = 'Home'
 function firstConversations({ repos, people }: Config): Conversation[] {
   const ids = (test: (p: Person) => boolean) => people.filter(test).map((p) => p.id)
   return [
-    { id: 'everything', name: 'Everything', members: 'all', updates: 'with' },
+    { id: 'everything', name: HOME, members: 'all', updates: 'with' },
     { id: 'liaisons', name: 'Liaisons', members: ids((p) => p.role === 'liaison'), updates: 'none' },
     ...repos.map((r): Conversation => ({ id: `team-${r.name}`, name: `${r.name} team`, members: ids((p) => p.repo === r.name), updates: 'with' })),
     { id: 'updates', name: 'Worker updates', members: ids((p) => p.role === 'worker'), updates: 'only' },
@@ -634,8 +636,10 @@ export function openStore(file: string, config: Config) {
     }
   }
 
-  // "Everything" can't be deleted, so its absence means a new database.
+  // "Home" can't be deleted, so its absence means a new database.
   if (store.conversations().length === 0) firstConversations(config).forEach(store.saveConversation)
+  // Until plan 137 it was called "Everything".
+  store.conversations().filter((c) => c.id === 'everything' && c.name !== HOME).forEach((c) => store.saveConversation({ ...c, name: HOME }))
   store.transaction(offerRoles)
   // Also those of people who were removed, and from before EverTower kept a list.
   store.transaction(() => [...config.people, ...all<{ id: string; photo: string }>('SELECT id, photo FROM added UNION ALL SELECT id, photo FROM people WHERE photo IS NOT NULL')].forEach((p) => usePhoto(p.photo, p.id)))

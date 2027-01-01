@@ -154,7 +154,7 @@ describe('server', () => {
     expect(await isClosed()).toBe(false)
     expect((await call('PATCH', `/api/conversations/${id}`, {})).statusCode).toBe(400)
   })
-  it('never closes or deletes Everything, a team or a ready-made group', async () => {
+  it('never closes or deletes Home, a team or a ready-made group', async () => {
     const before = (await state()).conversations
     expect(before.map((c) => c.id)).toEqual(expect.arrayContaining(['everything', 'liaisons', 'updates', 'team-ever-news']))
     for (const { id } of before) {
@@ -163,7 +163,7 @@ describe('server', () => {
     }
     expect((await state()).conversations).toEqual(before)
   })
-  it('will not delete or rename Everything', async () => {
+  it('will not delete or rename Home', async () => {
     expect((await call('DELETE', '/api/conversations/everything')).statusCode).toBe(400)
     expect((await call('PATCH', '/api/conversations/everything', { name: 'x' })).statusCode).toBe(400)
   })

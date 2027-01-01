@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { needsDecision, requestsIn } from '../shared/requests.ts'
 import { queueKey } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import { isLead, ONLY_INFORMATION } from '../shared/lead.ts'
 import type { Item, Person, QueueState, WorkflowState } from '../shared/types.ts'
 import { forUser } from '../shared/waiting.ts'
+import { waitsOf } from '../shared/waits.ts'
+import type { WaitTarget } from '../shared/waits.ts'
 import { leads } from '../shared/workflows.ts'
+import { DirectoryContext } from './people.tsx'
 import { ProjectLane } from './ProjectLane.tsx'
 import { Decision, RequestPane } from './RequestPane.tsx'
 import { TaskAnswer } from './TaskAnswer.tsx'
@@ -13,6 +16,7 @@ import { contentOf, emptyTask, TaskEditor } from './TaskEditor.tsx'
 import type { Content } from './TaskEditor.tsx'
 import { TaskView } from './TaskView.tsx'
 import type { TasksPlace } from './usePage.ts'
+import { Waits } from './Waits.tsx'
 
 const MINUTE = 60_000
 /** Where a draft for the worker begins. The user says what should become of it. */
@@ -39,6 +43,15 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
   const doers = people.filter((p) => leads(p.role) && !p.former && !p.candidate)
   // Another place than the one where the user began to write.
   const go = (next: TasksPlace) => { setEditing(null); onPlace(next) }
+  const { states } = useContext(DirectoryContext)
+  /** Counts the jumps, so that a second one to the same place scrolls again. */
+  const [jump, setJump] = useState(0)
+  useEffect(() => {
+    if (jump > 0) page.current?.querySelector(place.task ? '[aria-label="The chosen task"]' : '.project-lane.open')?.scrollIntoView?.({ block: 'start' })
+    // Only after a jump, not whenever the user opens something.
+  }, [jump])
+  const jumpTo = (next: TasksPlace) => { go(next); setJump((n) => n + 1) }
+  const goTo = (target: WaitTarget) => ('item' in target ? onShow(target.item) : jumpTo(target))
   const view = (task: Task, isInRequest: boolean) => {
     const worker = doers.find((p) => p.repo === task.repo && isLead(p.role) === Boolean(task.lead))
     return (
@@ -68,6 +81,7 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
         </dl>
         {!editing && projects.length > 0 && <button type="button" className="primary" onClick={() => setEditing({ id: null, first: emptyTask(place.project && projects.includes(place.project) ? place.project : projects[0]!) })}>New task</button>}
       </header>
+      {!editing && <Waits waits={waitsOf({ tasks, holdUps, people, states, items, now })} onGo={goTo} />}
       {requests.length > 0 && !editing && (
         <nav className="request-chips" aria-label="Requests">
           <button type="button" aria-pressed={!request} onClick={() => go({})}>All projects</button>
@@ -90,7 +104,7 @@ export function TasksPage({ place, onPlace, queue: { tasks, holdUps, progress = 
             {all.map((p) => (
               <ProjectLane key={p} project={p} isOpen={!request && p === place.project} own={tasks.filter((t) => t.repo === p)} all={tasks} progress={progress} holdUps={[false, true].flatMap((lead) => holdUps[queueKey({ repo: p, lead })] ?? [])} people={people} workflows={workflows} items={items} now={now}
                 taskId={place.task} request={request?.tasks ?? null} onNew={projects.includes(p) ? () => setEditing({ id: null, first: emptyTask(p) }) : null}
-                onOpen={(task) => go({ project: p, ...(task && { task }) })} onClose={() => go({})} onShow={onShow} onPlace={go} onMeet={onMeet}>{(t) => view(t, false)}</ProjectLane>
+                onOpen={(task) => go({ project: p, ...(task && { task }) })} onClose={() => go({})} onShow={onShow} onPlace={jumpTo} onMeet={onMeet}>{(t) => view(t, false)}</ProjectLane>
             ))}
           </div>
         </>

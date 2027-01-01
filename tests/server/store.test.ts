@@ -10,10 +10,17 @@ let file: string
 beforeEach(() => { file = join(mkdtempSync(join(tmpdir(), 'tower-')), 'data', 'tower.db') })
 
 describe('store', () => {
+  it('calls the page with everything "Home", also in an existing database', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'tower-store-')), 'tower.db')
+    const old = openStore(path, testConfig)
+    old.saveConversation({ ...old.conversations()[0]!, name: 'Everything' })
+    const names = openStore(path, testConfig).conversations().map((c) => [c.id, c.name])
+    expect(names[0]).toEqual(['everything', 'Home'])
+  })
   it('starts with the five conversations', () => {
     const s = openStore(file, testConfig)
     expect(s.conversations()).toEqual([
-      { id: 'everything', name: 'Everything', members: 'all', updates: 'with' },
+      { id: 'everything', name: 'Home', members: 'all', updates: 'with' },
       { id: 'liaisons', name: 'Liaisons', members: ['admin-liaison', 'news-liaison'], updates: 'none' },
       { id: 'team-ever-admin', name: 'ever-admin team', members: ['admin-worker', 'admin-liaison'], updates: 'with' },
       { id: 'team-ever-news', name: 'ever-news team', members: ['news-liaison', 'news-worker'], updates: 'with' },
@@ -37,7 +44,7 @@ describe('store', () => {
     expect(b.inboxText('ever-admin')).toBe('hello')
     expect(b.inboxText('ever-news')).toBeNull()
     expect(b.people().find((p) => p.id === 'news-worker')).toMatchObject({ name: 'Tom W News', photo: '/faces/x.png', role: 'worker' })
-    expect(b.conversations().map((c) => c.name)).toEqual(['Everything', 'ever-admin team', 'ever-news team', 'Worker updates', 'Renamed'])
+    expect(b.conversations().map((c) => c.name)).toEqual(['Home', 'ever-admin team', 'ever-news team', 'Worker updates', 'Renamed'])
     b.close()
   })
   it('is readable only by the user', () => {
