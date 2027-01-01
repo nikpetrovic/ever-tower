@@ -1067,7 +1067,7 @@ test('a research lead works beside the worker, and its report becomes a task', a
   await expect(news.getByRole('group', { name: 'Mia L Research, research lead' })).toContainText('Compare speech tools')
   await shot('lead-lane')
 
-  append('ever-news', 'mi', fx.closing('I recommend tool B.\n\nTASK DONE', { sessionId: 'mi', cwd, at: new Date().toISOString(), id: 'mi9' }))
+  append('ever-news', 'mi', fx.closing(`I recommend tool B. ${'It does what we need. '.repeat(30)}\n\n| Tool | Price | Notes |\n|---|---|---|\n| B | Free | ${'A long note. '.repeat(40)}|\n\nTASK DONE`, { sessionId: 'mi', cwd, at: new Date().toISOString(), id: 'mi9' }))
   const folder = join(root, 'data/research/ever-news')
   await expect(() => expect(readdirSync(folder)).toHaveLength(1)).toPass({ timeout: 10_000 })
   expect(readFileSync(join(folder, readdirSync(folder)[0]!), 'utf8')).toContain('I recommend tool B.')
@@ -1075,6 +1075,12 @@ test('a research lead works beside the worker, and its report becomes a task', a
   await news.getByRole('button', { name: /Compare speech tools/ }).first().click()
   await expect(tasks.getByRole('region', { name: 'The chosen task' })).toContainText('I recommend tool B.')
   await shot('lead-report')
+  await page.setViewportSize({ width: 1900, height: 900 })
+  const widthOf = async (part: Locator) => (await part.boundingBox())!.width
+  const [report, lines, table] = [page.locator('.task details .text').first(), page.locator('.task details .line').first(), page.locator('.task details .table').first()]
+  expect(await widthOf(table)).toBeGreaterThan(1000)
+  expect(await widthOf(table)).toBe(await widthOf(report))
+  expect(await widthOf(lines)).toBeLessThan(950)
   await tasks.getByRole('button', { name: 'Make a task from it' }).click()
   await tasks.getByLabel('Title').fill('Add tool B')
   await tasks.getByRole('button', { name: 'Save' }).click()

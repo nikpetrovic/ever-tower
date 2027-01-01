@@ -114,9 +114,11 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tag { font-size: 13.5px; font-weight: 600; color: var(--soft); }
 .tag.failed { color: #a3261b; }
 .tag.editing { color: #6b3500; }
-.text { max-width: 88ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Lines stay short enough to read well. Tables, documents and code use all the room there is. */
+.text { --line-length: 88ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* What a long message asks, or how it ends, apart from how it starts. */
-.last-words { max-width: 88ch; margin: 9px 0 3px; padding-top: 9px; border-top: 1px solid #1b2f4233; font-weight: 500; }
+.text :is(.line:not(.code), .written-steps) { max-width: var(--line-length); }
+.last-words { margin: 9px 0 3px; padding-top: 9px; border-top: 1px solid #1b2f4233; font-weight: 500; }
 .message.worker, .hop.worker { box-shadow: inset 4px 0 var(--name); }
 .line { min-height: .75em; }
 .line.bullet, .line.number { padding-left: 1.3em; text-indent: -1.3em; }
@@ -176,7 +178,6 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .label-info { background: #cfe5f8; color: #17517f; }
 .label-update { background: #ffe39a; color: #654700; }
 .label-note, .label-editedNote, .label-replaced, .label-aside { background: #dde4ea; color: #43525f; }
-.body { max-width: 88ch; }
 .body-actions { display: flex; gap: 16px; }
 .body-actions button { color: var(--soft); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .target { outline: 3px solid var(--focus); outline-offset: -3px; }
@@ -717,7 +718,7 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .task > header > div { flex: 1; min-width: 0; }
 .task h4 { margin: 0; font-size: 16px; line-height: 1.35; }
 .task h5 { margin: 12px 0 2px; font-size: 14px; }
-.task .text { max-width: 76ch; }
+.task .text { --line-length: 96ch; }
 .task summary { width: fit-content; color: var(--link); cursor: pointer; }
 .task details > small { margin-top: 12px; }
 .task-report { padding: 2px 14px 12px; border-radius: 8px; background: #fdf0db; }
