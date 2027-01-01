@@ -793,6 +793,8 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .needed-done button:hover { filter: brightness(1.12); }
 .needed-done button:disabled { opacity: .55; }
 .needed-done small { flex: 1 1 200px; color: var(--soft); font-size: 13.5px; }
+.needed-done details { flex-basis: 100%; color: var(--soft); font-size: 13.5px; }
+.needed-done details p { margin: 4px 0 0; white-space: pre-wrap; }
 .needed-done .error { flex-basis: 100%; margin: 0; }
 .needed-sent { margin: 0 0 10px; color: #1c5e30; font-weight: 600; }
 .task-card { max-width: 72ch; margin: 10px 0; padding: 14px 16px; border: 1px solid var(--strong-line); border-radius: 10px; background: #fff; white-space: normal; }

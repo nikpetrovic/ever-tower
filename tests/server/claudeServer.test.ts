@@ -26,7 +26,7 @@ it('hands a message to EverTower and tells the agent what became of it', async (
   expect((await reply(2)).result.tools.map((t: { name: string }) => t.name)).toEqual(['send_message'])
   ask(3, 'tools/call', { name: 'send_message', arguments: { to: 'Max', text: 'Hi\nthere' } })
   const [session] = await vi.waitFor(async () => { const all = await link.list(); expect(all[0]?.letters).toHaveLength(1); return all })
-  expect(session).toMatchObject({ sessionId: 'sw', letters: [{ to: 'Max', text: 'Hi\nthere' }] })
+  expect(session).toMatchObject({ sessionId: 'sw', parent: process.pid, letters: [{ to: 'Max', text: 'Hi\nthere' }] })
   expect(statSync(join(dir, 'link')).mode & 0o777).toBe(0o700)
   expect(await link.answer('sw', session!.letters![0]!.id, { ok: false, text: 'Not sent: paused.' })).toBe(true)
   expect((await reply(3)).result).toEqual({ content: [{ type: 'text', text: 'Not sent: paused.' }], isError: true })
