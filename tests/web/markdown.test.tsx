@@ -47,6 +47,12 @@ describe('a Markdown document in a message', () => {
     const { container } = render(<MessageText text="[docs](https://x.dev/a)" isExact />)
     expect([...container.querySelectorAll('.target')].some((t) => !t.closest('[hidden]') && t.textContent === '(https://x.dev/a)')).toBe(true)
   })
+  it.each([['a document', '```markdown\n[docs](https://x.dev/a)\n```'], ['steps', '```steps\n[>] Read [docs](https://x.dev/a)\n```']])('shows where a link in %s leads inside a task', (_, block) => {
+    const indented = block.split('\n').map((l) => `  ${l}`).join('\n')
+    const { container } = render(<MessageText text={`\`\`\`\`task\nproject: ever-news\ntitle: Test\ngoal: |\n${indented}\n\`\`\`\``} />)
+    expect(container.querySelector('.task-card')).toBeTruthy()
+    expect([...container.querySelectorAll('.task-card .target')].map((t) => [t.textContent, t.closest('[hidden]')])).toEqual([['(https://x.dev/a)', null]])
+  })
   it('marks quotes, italic text and dividing lines', () => {
     const { container } = render(<MessageText text={'> said *so*\n\n---'} />)
     expect(container.querySelector('.quoted em')?.textContent).toBe('so')

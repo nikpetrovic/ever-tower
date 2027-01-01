@@ -80,8 +80,11 @@ describe('parseRichText', () => {
   it.each(['https://bad.dev/good.dev', 'https://good.dev.bad.dev/', 'https://good.dev@bad.dev'])('shows that good.dev really leads to %s', (target) => {
     expect(visible(`[good.dev](${target})`)).toEqual([`good.dev(${target})`])
   })
+  it.each(['**good.dev**', '*good.dev*', '`good.dev`', 'good.dev login', 'Log in at good.dev, please', 'good**.dev**', 'https://good.dev now'])('shows where a link named %s leads', (words) => {
+    expect(visible(`[${words}](https://bad.dev)`)[0]).toMatch(/\(https:\/\/bad\.dev\)$/)
+  })
   it('doesn’t repeat an address that its words already name', () => {
-    expect(visible('[Good.dev](https://www.good.dev/) and [good.dev/a](https://good.dev/a?b)')).toEqual(['Good.dev and good.dev/a'])
+    expect(visible('[Good.dev](https://www.good.dev/) and [**good.dev/a**](https://good.dev/a?b)')).toEqual(['Good.dev and good.dev/a'])
   })
   it('makes no link of an address with a covered secret', () => {
     expect(links('https://x.dev/?key=\ue000 and [a](https://x.dev/\ue001)')).toEqual([])

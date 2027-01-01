@@ -87,7 +87,7 @@ const classOf = ({ kind, level, isQuote }: TextLine) => ['line', kind, level && 
 
 interface LinesProps { text: string; secrets: string[]; isExact?: boolean; hasTargets?: boolean }
 const Lines = ({ text, secrets, isExact = false, hasTargets = isExact }: LinesProps) => parseRichText(text).map((line, i) => (line.table ? <TableView key={i} table={line.table} secrets={secrets} hasTargets={hasTargets} /> : (
-  <Block key={i} line={line} secrets={secrets} isExact={isExact}>
+  <Block key={i} line={line} secrets={secrets} isExact={isExact} hasTargets={hasTargets}>
     <div className={classOf(line)} style={line.indent ? { marginLeft: `${line.indent * 0.55}em` } : undefined}>
       {line.kind === 'code' && !isExact && <CodeHead code={codeOf(line)} name={nameOf(line)} original={uncovered(codeOf(line), secrets)} />}
       {firstLineOf(line, isExact) !== null && <><Part part={{ text: firstLineOf(line, isExact)!, style: ['code'] }} secrets={secrets} />{'\n'}</>}
@@ -101,16 +101,16 @@ const Lines = ({ text, secrets, isExact = false, hasTargets = isExact }: LinesPr
 const STEP_SIGN = { done: '✓', now: '▸', open: '○' }
 
 /** What agents write for EverTower is shown as what it means. Any other block of code stays as it is. */
-function Block({ line, secrets, isExact, children }: { line: TextLine; secrets: string[]; isExact: boolean; children: ReactNode }) {
+function Block({ line, secrets, isExact, hasTargets, children }: { line: TextLine; secrets: string[]; isExact: boolean; hasTargets: boolean; children: ReactNode }) {
   if (line.kind !== 'code' || isExact) return children
   const text = line.parts.map((p) => p.text).join('')
   const [task] = tasksIn(text)
   if (task && showsWholeTask(text, task)) return <TaskCard task={task}>{(t) => <Lines text={t} secrets={secrets} hasTargets />}</TaskCard>
   const steps = stepsIn(text)
-  if (steps && showsAllSteps(text, steps)) return <ul className="written-steps">{steps.map((s, i) => <li key={i} className={s.mark}><span aria-hidden="true">{STEP_SIGN[s.mark]}</span><div><Lines text={s.text} secrets={secrets} /></div></li>)}</ul>
+  if (steps && showsAllSteps(text, steps)) return <ul className="written-steps">{steps.map((s, i) => <li key={i} className={s.mark}><span aria-hidden="true">{STEP_SIGN[s.mark]}</span><div><Lines text={s.text} secrets={secrets} hasTargets={hasTargets} /></div></li>)}</ul>
   if (/^(?:md|markdown)$/i.test(nameOf(line))) {
     const document = codeOf(line)
-    return <div className="document"><CodeHead code={document} name={nameOf(line)} original={uncovered(document, secrets)} /><Lines text={document} secrets={secrets} /></div>
+    return <div className="document"><CodeHead code={document} name={nameOf(line)} original={uncovered(document, secrets)} /><Lines text={document} secrets={secrets} hasTargets={hasTargets} /></div>
   }
   return children
 }
