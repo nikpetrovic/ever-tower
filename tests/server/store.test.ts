@@ -71,3 +71,14 @@ it('gives every installation a seed of its own, and keeps it', () => {
   expect(seedIn(a!)).toBe(seedIn(a!))
   expect(seedIn(a!)).not.toBe(seedIn(b!))
 })
+
+it('keeps the order of the messages on the phone in a database from before', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'et-')), 'old.db')
+  const old = new DatabaseSync(path)
+  old.exec(`CREATE TABLE signal_messages (key TEXT PRIMARY KEY, kind TEXT, chat TEXT, at TEXT, text TEXT, state TEXT, reason TEXT, stamps TEXT, item TEXT);
+    INSERT INTO signal_messages VALUES ('copy:1', 'copy', 'c1', '2026-01-02', 'A: one', 'sent', NULL, '[1]', '1'), ('copy:2', 'elsewhere', '', '2026-01-03', 'B: two', 'sent', NULL, '[2]', '2'), ('copy:3', 'copy', 'c1', '2026-01-04', 'A: three', 'dropped', NULL, '[]', '3')`)
+  old.close()
+  const store = openStore(path, testConfig)
+  expect(store.lastSignalCopy('')?.key).toBe('copy:2')
+  store.close()
+})

@@ -8,4 +8,6 @@ Found by an automatic security review of 133. After a question from another conv
 - **When the one who asked was one of several in that conversation.** Only when nobody else is in it does the message go through without a reply. Otherwise the phone is told to reply.
 - **When it was longer than 20 characters.** The length no longer counts.
 
+**Order (EVRTWR-135-FIX):** what counts is when a message was last sent, not when it was made, so one that is sent again is in its right place. A message of Signal's conversation counts only when it has certainly arrived, and one from elsewhere also when it only may have.
+
 When it isn't known who wrote last, the message is held back. A reply to a message of the conversation, a name or `@all` always says who is meant.

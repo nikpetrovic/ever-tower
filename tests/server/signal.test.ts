@@ -799,6 +799,40 @@ describe('from other conversations', () => {
     await from('Yes')
     expect(send).not.toHaveBeenCalled()
   })
+  it('goes by when a message was last sent, not by when it was made', async () => {
+    const works = cli.call.getMockImplementation()!
+    cli.call.mockRejectedValue(new SignalError('Not delivered'))
+    await arrives(ask('Shall I merge it?'))
+    cli.call.mockImplementation(works)
+    later(60_000)
+    await arrives(closing('news-worker', 'Ready?', { chat: 'c1', at: later() }))
+    // The first try certainly didn't arrive, so the last message is from this conversation.
+    await from('Fine')
+    expect(send).toHaveBeenCalledTimes(1)
+    // Sent again, and nobody knows whether it arrived.
+    cli.call.mockRejectedValue(new SignalError('No answer', true))
+    signal.again()
+    await flush()
+    cli.call.mockImplementation(works)
+    await from('Yes')
+    expect(send).toHaveBeenCalledTimes(1)
+    // A third try that certainly failed doesn't undo that the second may have arrived.
+    cli.call.mockRejectedValue(new SignalError('Not delivered'))
+    signal.again()
+    await flush()
+    cli.call.mockImplementation(works)
+    await from('Yes')
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+  it('a message of this conversation that may not have arrived doesn’t count as the last one', async () => {
+    const works = cli.call.getMockImplementation()!
+    await arrives(ask('Shall I merge it?'))
+    cli.call.mockRejectedValue(new SignalError('No answer', true))
+    await arrives(closing('news-worker', 'Ready?', { chat: 'c1', at: later() }))
+    cli.call.mockImplementation(works)
+    await from('Yes')
+    expect(send).not.toHaveBeenCalled()
+  })
   it('holds the message back when the one who asked can’t be found any more', async () => {
     await arrives(ask('Shall I merge it?'))
     items = []

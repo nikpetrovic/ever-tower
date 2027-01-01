@@ -66,9 +66,6 @@ export interface Facts {
 /** What went between EverTower and the phone. "phone" was written there, "page" in a conversation with only Signal, "copy" goes with a message of a conversation, "elsewhere" with one for the user from another conversation, "notice" is from EverTower itself. */
 /** How a copy of the user's own message begins on the phone. */
 export const OWN_COPY = 'You, in EverTower: '
-/** Why a message failed that may have arrived all the same. */
-export const UNSURE = 'Signal CLI didn’t say whether it arrived.'
-export const STOPPED = 'EverTower stopped while it was being sent, so it may have arrived.'
 
 export interface SignalRow {
   key: string; kind: 'phone' | 'page' | 'copy' | 'elsewhere' | 'notice'; chat: string; at: string; text: string
@@ -77,6 +74,8 @@ export interface SignalRow {
   stamps: number[]
   /** The item a copy was made of. */
   item: string | null
+  /** Its place among all tries to send, when it may be on the phone. */
+  tried?: number | null
 }
 
 /** A session that is being started for someone. */
@@ -124,7 +123,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS offered_roles (id TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS installation (id INTEGER PRIMARY KEY CHECK (id = 1), seed TEXT);
   CREATE TABLE IF NOT EXISTS signal_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT);
-  CREATE TABLE IF NOT EXISTS signal_messages (key TEXT PRIMARY KEY, kind TEXT, chat TEXT, at TEXT, text TEXT, state TEXT, reason TEXT, stamps TEXT, item TEXT);
+  CREATE TABLE IF NOT EXISTS signal_messages (key TEXT PRIMARY KEY, kind TEXT, chat TEXT, at TEXT, text TEXT, state TEXT, reason TEXT, stamps TEXT, item TEXT, tried INTEGER);
   CREATE INDEX IF NOT EXISTS signal_states ON signal_messages (state);
   CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, position INTEGER, name TEXT, members TEXT, updates TEXT, closed TEXT);
   CREATE TABLE IF NOT EXISTS helper_runs (id TEXT PRIMARY KEY, session TEXT, at TEXT, agent TEXT);
@@ -185,6 +184,11 @@ export function openStore(file: string, config: Config) {
   for (const [table, names] of [['outgoing', ['audience', 'session', 'removed_at', 'removes', 'intro', 'chat', 'also', 'replaces', 'editing_at', 'phone', 'due', 'carrier', 'background']], ['people', ['character']], ['added_sessions', ['tool', 'path']], ['conversations', ['closed']], ['candidates', ['succeeds']], ['tasks', ['request', 'lead', 'file']], ['workflows', ['lead']]] as const) {
     const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)
     for (const name of names) if (!columns.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`)
+  }
+  if (!db.prepare('PRAGMA table_info(signal_messages)').all().some((c) => c.name === 'tried')) {
+    db.exec('ALTER TABLE signal_messages ADD COLUMN tried INTEGER')
+    // Until now, messages were nearly always sent in the order in which they were made.
+    db.exec("UPDATE signal_messages SET tried = rowid WHERE kind IN ('copy', 'elsewhere') AND state IN ('sent', 'sending', 'failed')")
   }
   if (readAgain) db.exec('DELETE FROM positions')
 
@@ -570,10 +574,16 @@ export function openStore(file: string, config: Config) {
     signalMessagesIn: (state: SignalRow['state']): SignalRow[] => all<StoredSignal>('SELECT * FROM signal_messages WHERE state = ? ORDER BY rowid', state).map(signalFrom),
     /** The next one for the phone. */
     nextSignalMessage: (): SignalRow | undefined => all<StoredSignal>("SELECT * FROM signal_messages WHERE state = 'waiting' AND kind != 'phone' ORDER BY rowid LIMIT 1").map(signalFrom)[0],
-    /** The newest message of an agent that the phone has, or may have. Kept here, so that a restart doesn't forget it. */
-    lastSignalCopy: (since: string): SignalRow | undefined => all<StoredSignal>(`SELECT * FROM signal_messages WHERE kind IN ('copy', 'elsewhere') AND at >= ? AND text NOT LIKE ?
-      AND (stamps != '[]' OR state = 'sending' OR (state = 'failed' AND (reason LIKE ? OR reason LIKE ?)))
-      ORDER BY COALESCE(json_extract(stamps, '$[#-1]'), unixepoch(at) * 1000) DESC, rowid DESC LIMIT 1`, since, `${OWN_COPY}%`, `${UNSURE}%`, `${STOPPED}%`).map(signalFrom)[0],
+    /**
+     * The newest message of an agent that the phone has, or may have. Kept here, so that a restart doesn't forget it.
+     * One of Signal's own conversation counts only when it has certainly arrived, and one from elsewhere also when it only may have.
+     */
+    lastSignalCopy: (since: string): SignalRow | undefined => all<StoredSignal>(`SELECT * FROM signal_messages WHERE tried IS NOT NULL AND at >= ?
+      AND (kind = 'elsewhere' OR (kind = 'copy' AND state = 'sent' AND text NOT LIKE ?)) ORDER BY tried DESC LIMIT 1`, since, `${OWN_COPY}%`).map(signalFrom)[0],
+    /** Counts the tries to send, over all messages. */
+    trySignalMessage: (key: string): void => { run('UPDATE signal_messages SET tried = (SELECT COALESCE(MAX(tried), 0) + 1 FROM signal_messages) WHERE key = ?', key) },
+    /** A try that certainly didn't arrive doesn't count. An earlier one may have. */
+    undoSignalTry: (key: string, before: number | null): void => { run('UPDATE signal_messages SET tried = ? WHERE key = ?', before, key) },
     /** The message that has this time stamp on the phone. */
     signalMessageAt: (stamp: number): SignalRow | undefined =>
       all<StoredSignal>('SELECT * FROM signal_messages WHERE key = ? OR EXISTS (SELECT 1 FROM json_each(stamps) WHERE value = CAST(? AS INTEGER)) LIMIT 1', `phone:${stamp}`, String(stamp)).map(signalFrom)[0],
