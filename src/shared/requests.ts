@@ -13,7 +13,8 @@ export interface TaskRequest {
   showFirst: boolean
   /** What the user said about the result. Empty when they only agreed, null when they haven't yet. */
   decision: string | null
-  decidedAt?: string
+  /** The questions and answers about the result that the user saw when deciding. Only these go to the next worker. */
+  talk?: string[]
 }
 export interface RequestView { id: string; name: string; tasks: Task[] }
 

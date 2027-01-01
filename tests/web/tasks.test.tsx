@@ -95,7 +95,7 @@ it('starts the next task only with the button that says so, and hands the decisi
   expect(screen.queryByRole('button', { name: /agree/i })).toBeNull()
   await userEvent.type(decisionBox(), 'B')
   await click('Start the next task with this decision')
-  expect([calls.mock.calls[0]![0], JSON.parse(calls.mock.calls[0]![1]!.body!)]).toEqual(['/api/tasks/find/decision', { text: 'B', seen: 'Take A.' }])
+  expect([calls.mock.calls[0]![0], JSON.parse(calls.mock.calls[0]![1]!.body!)]).toEqual(['/api/tasks/find/decision', { text: 'B', seen: 'Take A.', talk: [] }])
 })
 it('starts the next task without a word when the user has nothing to add', async () => {
   showResult()
@@ -130,6 +130,8 @@ it('shows the questions about a result with their answers, and goes on from the 
   expect(talk.getAllByRole('listitem').map((l) => l.textContent)).toEqual([expect.stringMatching(/^You.*Why not B\?/), expect.stringMatching(/^ever-admin.*B costs more\./)])
   await userEvent.type(decisionBox(), 'How much?{Enter}')
   expect(JSON.parse(calls.mock.calls[0]![1]!.body!).answers).toBe('res2')
+  await click('Start the next task')
+  expect(JSON.parse(calls.mock.calls.at(-1)![1]!.body!).talk).toEqual(['m1', 'res2'])
 })
 it('says why the worker can’t be asked, and still lets the user decide', async () => {
   showResult([result], [])

@@ -17,7 +17,7 @@
 
 **How**
 
-- `src/shared/talk.ts` finds the talk about a result. It begins with the first message linked to that result, and ends with the decision (`decidedAt`) or with the worker's next task.
+- `src/shared/talk.ts` finds the talk about a result. It follows the links from message to message, in one conversation, until the worker's next task (changed by 145).
 - `src/web/Decision.tsx` has the box. It shares `useWriteTo.ts` with the answers to a worker (`TaskAnswer.tsx`).
 
 **Limits**

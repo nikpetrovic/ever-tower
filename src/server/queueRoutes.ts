@@ -21,7 +21,7 @@ const content = z.object({
 const action = z.object({ do: z.enum(['queue', 'draft', 'next', 'done', 'again']), seen: content.omit({ workflow: true }).optional() })
 const shown = content.omit({ workflow: true }).extend({ id: z.string() })
 const started = z.object({ seen: z.array(shown) })
-const decided = z.object({ text, /** The result the user has read. */ seen: z.string().nullable() })
+const decided = z.object({ text, /** The result the user has read. */ seen: z.string().nullable(), /** The questions and answers about it that the page showed. */ talk: z.array(z.string()).max(1000).default([]) })
 const SHOWN = ['repo', 'title', 'goal', 'notIncluded', 'doneWhen'] as const
 type Shown = Pick<Task, (typeof SHOWN)[number] | 'lead'>
 const isAsShown = (a: Shown, b: Shown): boolean => SHOWN.every((k) => a[k] === b[k]) && Boolean(a.lead) === Boolean(b.lead)
@@ -116,8 +116,8 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
   app.post<{ Params: { id: string } }>('/api/tasks/:id/decision', (request, reply) => {
     const task = find(request.params.id)
     if (!task) return refuse(reply, 404, 'This task no longer exists')
-    const { text: decision, seen } = decided.parse(request.body)
-    if (!needsDecision(task, store.tasks()) || seen !== task.report) return refuse(reply, 409, CHANGED)
-    return finish(reply, store.updateTask({ ...task, request: { ...task.request!, decision, decidedAt: new Date().toISOString() } }, 'done'))
+    const { text: decision, seen, talk } = decided.parse(request.body)
+    if (!needsDecision(task, store.tasks()) || seen !== task.report || JSON.stringify(talk) !== JSON.stringify(queue.talkOf(task))) return refuse(reply, 409, CHANGED)
+    return finish(reply, store.updateTask({ ...task, request: { ...task.request!, decision, talk } }, 'done'))
   })
 }

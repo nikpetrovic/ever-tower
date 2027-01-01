@@ -9,18 +9,19 @@ const byTime = (a: Item, b: Item) => a.at.localeCompare(b.at)
 export const resultOf = (task: Task, items: Item[], personId: string): Item | undefined =>
   items.filter((i) => isFrom(i, personId) && task.endedAt !== null && i.at <= task.endedAt).toSorted(byTime).at(-1)
 
-/** What the user asked about a result before deciding, and what its worker answered. Starts with the first question, and ends with the decision or the worker's next task. */
+/** What the user asked about a result, and what its worker answered in the same conversation, until that worker gets another task. Nothing else they wrote to each other counts. */
 export function talkAbout(task: Task, tasks: Task[], items: Item[], personId: string): Item[] {
-  const result = resultOf(task, items, personId)
   const ended = task.endedAt
   if (ended === null) return []
-  const ends = [
-    ...(task.request?.decision !== null && task.request?.decidedAt ? [task.request.decidedAt] : []),
-    ...tasks.flatMap((t) => (t.id !== task.id && queueKey(t) === queueKey(task) && t.startedAt !== null && t.startedAt > ended ? [t.startedAt] : [])),
-  ].toSorted()
-  const own = items.filter((i) => i.at > ended && (ends.length === 0 || i.at <= ends[0]!) && (isFrom(i, personId)
-    || (i.outgoing && !i.outgoing.audience && i.to?.type === 'person' && i.to.personId === personId && !i.id.startsWith(TASK_MESSAGE)))).toSorted(byTime)
-  // Without the answer itself, any message counts.
-  const first = own.findIndex((i) => i.outgoing && (!result || i.outgoing.answers === result.id))
-  return first < 0 ? [] : own.slice(first)
+  const result = resultOf(task, items, personId)
+  const end = tasks.flatMap((t) => (t.id !== task.id && queueKey(t) === queueKey(task) && t.startedAt !== null && t.startedAt > ended ? [t.startedAt] : [])).toSorted()[0]
+  const between = items.filter((i) => i.at > ended && (end === undefined || i.at <= end)).toSorted(byTime)
+  return between.reduce<Item[]>((talk, i) => {
+    if (isFrom(i, personId)) return talk.some((q) => q.outgoing && q.chat === i.chat) ? [...talk, i] : talk
+    const isToWorker = i.outgoing && !i.outgoing.audience && i.to?.type === 'person' && i.to.personId === personId && !i.id.startsWith(TASK_MESSAGE)
+    const about = i.outgoing?.answers ?? null
+    // Without the answer that holds the result, a question can't be linked to it.
+    const isAbout = about === null ? !result : about === result?.id || talk.some((x) => x.id === about)
+    return isToWorker && isAbout ? [...talk, i] : talk
+  }, [])
 }
