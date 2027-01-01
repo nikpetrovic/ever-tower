@@ -30,3 +30,7 @@ The existing parser keeps the exact text and the covered secrets together, which
 ## Not included
 
 Ticked lists, crossed-out text, footnotes and HTML are shown as written, except `<br>` in a table. None of the messages so far use them in a way that matters. Messages to the phone stay plain text, because Signal shows no Markdown.
+
+## Follow-up
+
+EVRTWR-128-FIX, the same day: the real address of a link is also shown when its words name another address among other words or in bold or as code, and for links in a document or in steps inside a task.

@@ -48,7 +48,7 @@ const TOKENS = new RegExp([
 const WEB_PAGE = /^https?:\/\/[^\ue000-\uf8ff]+$/i
 const mark = (text: string): TextPart => ({ text, style: ['mark'] })
 
-const addressOf = (text: string) => text.replaceAll('`', '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '')
+const addressOf = (text: string) => text.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '')
 /** Whether an address begins with the one that the words name, and not only with its first letters. */
 function leadsTo(target: string, words: string): boolean {
   const [real, named] = [addressOf(target), addressOf(words)]
@@ -58,11 +58,14 @@ function leadsTo(target: string, words: string): boolean {
 /** The words of a link. Where it leads is shown too when that is no web page, or when the words name another address. */
 function parseLink(whole: string, label: string, target: string, style: TextStyle[]): TextPart[] {
   const isPage = WEB_PAGE.test(target)
-  const namesAnother = /:\/\/|www\.|[\w-]\.[a-z]{2,}(?:\/|$)/i.test(label) && !leadsTo(target, label)
-  const isShown = (!isPage || namesAnother) && label.replaceAll('`', '') !== target
+  const words = parseInline(label, style)
+  // As the user reads them, without the signs for bold text or code.
+  const seen = words.filter((p) => !p.style.includes('mark')).map((p) => p.text).join('')
+  const namesAnother = /:\/\/|[\w-]\.[a-z]{2,}(?![\w-])/i.test(seen) && !leadsTo(target, seen)
+  const isShown = (!isPage || namesAnother) && seen !== target
   return [
     mark(whole.slice(0, whole.indexOf('[') + 1)),
-    ...parseInline(label, style).map(({ href: _, ...p }): TextPart => (isPage && !p.style.includes('mark') ? { ...p, href: target } : p)),
+    ...words.map(({ href: _, ...p }): TextPart => (isPage && !p.style.includes('mark') ? { ...p, href: target } : p)),
     mark(']'),
     { text: `(${target})`, style: isShown ? style : ['mark'], isTarget: true },
   ]
