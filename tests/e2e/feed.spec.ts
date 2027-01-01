@@ -1148,6 +1148,22 @@ test('shows one request for two projects, and starts it with one click', async (
   db.close()
 })
 
+test('puts a request on hold and back from a conversation', async ({ page }) => {
+  const db = new DatabaseSync(join(root, 'data/tower.db'), { timeout: 2000 })
+  db.prepare("INSERT INTO tasks (id, repo, title, goal, not_included, done_when, status, position, at, request) VALUES ('g:0', 'ever-news', 'Build the game page', 'Show the game with its news.', '', '', 'draft', 1, '2026-12-31T10:00:00.000Z', ?)").run(JSON.stringify({ id: 'g:0', name: 'Game pages', after: [], missing: [], showFirst: false, decision: null }))
+  db.close()
+  await page.goto(`http://localhost:${port}`)
+  append('ever-admin', 'aw', fx.closing('I have prepared it:\n\n```on hold\nrequest: Game pages\n```', { sessionId: 'aw', cwd: repo('ever-admin'), at: new Date().toISOString(), id: randomUUID(), stop: 'end_turn' }))
+  const card = page.locator('.rest-card').first()
+  // Only a coordinator can do it by itself.
+  await expect(card).toContainText('Not on hold', { timeout: 8000 })
+  await card.getByRole('button', { name: 'Put on hold' }).click()
+  await expect(card).toContainText('Nothing here starts until you bring it back')
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'rest-card.png') })
+  await card.getByRole('button', { name: 'Put back into the queue' }).click()
+  await expect(card).toContainText('Not on hold')
+})
+
 test('follows the steps of a task live, in the menu and on the page', async ({ page }) => {
   const shot = async (name: string) => { if (process.env.SHOTS) { await page.waitForTimeout(1100); await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) } }
   setAgents(nora(), robin(), { ...alex(), status: 'busy' })

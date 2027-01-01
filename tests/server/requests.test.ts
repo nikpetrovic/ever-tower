@@ -164,6 +164,66 @@ describe('on hold', () => {
     expect(store.tasks()).toEqual([])
   })
 })
+describe('a coordinator puts it on hold', () => {
+  const BLOCK = 'I do that.\n\n```on hold\nrequest: Sports\n```'
+  const message = (from: Item['from'], m: number): Item => ({ ...said('x', 'Put it on hold'), id: `m${m}`, kind: 'within', via: from.type === 'you' ? 'reply' : 'message', at: at(m), from, to: { type: 'person', personId: 'cora' }, ...(from.type === 'you' && { outgoing: { state: 'read', reason: null, urgent: false, answers: null } }) } as Item)
+  const YOU = { type: 'you' } as const
+  const says = (text: string, o: Partial<Item> = {}) => { const i = { ...said('cora', text), ...o }; items = [...items, i]; queue.look([i]); return i }
+  const prepare = async () => { store.setCovers('cora', ['ever-admin', 'ever-news']); write(SPORTS); await start(); minute = 10 }
+  const held = () => store.tasks().filter((t) => t.status === 'onHold').map((t) => [t.title, t.heldBy])
+  it('in an answer to the user, and it stays known who did it', async () => {
+    await prepare()
+    items = [message(YOU, 9)]
+    says(BLOCK)
+    expect(held()).toEqual([['Show it', 'cora'], ['Store it', 'cora']])
+  })
+  it('only once, so that it doesn’t undo what the user does later', async () => {
+    await prepare()
+    items = [message(YOU, 9)]
+    const i = says(BLOCK)
+    await call('POST', `${requestUrl()}/start`, { from: 'onHold', seen: store.tasks().filter((t) => t.status === 'onHold').map(shown) })
+    queue.look([i])
+    expect(held()).toEqual([])
+    await call('POST', `${requestUrl()}/hold`)
+    expect(held().map(([, by]) => by)).toEqual([undefined, undefined])
+  })
+  it('never when another agent wrote last, or when nobody asked', async () => {
+    await prepare()
+    says(BLOCK)
+    items = [message(YOU, 8), message({ type: 'person', personId: 'news-worker' }, 9)]
+    minute++
+    says(BLOCK)
+    expect(held()).toEqual([])
+  })
+  it('also when the user typed it in the terminal', async () => {
+    await prepare()
+    says(BLOCK, { typedAt: at(9) })
+    expect(held()).toHaveLength(2)
+  })
+  it('only in the projects it covers, and no other agent can', async () => {
+    await prepare()
+    store.setCovers('cora', ['ever-news'])
+    items = [message(YOU, 9)]
+    says(BLOCK)
+    items = [...items, { ...message(YOU, 9), id: 'w', to: { type: 'person', personId: 'news-worker' } }]
+    minute++
+    says(BLOCK, { from: { type: 'person', personId: 'news-worker' } })
+    expect(held()).toEqual([])
+  })
+  it('can’t bring anything back', async () => {
+    await prepare()
+    await call('POST', `${requestUrl()}/hold`)
+    items = [message(YOU, 9)]
+    says(BLOCK.replace('on hold', 'bring back'))
+    expect(held()).toHaveLength(2)
+  })
+  it('knows from its list of tasks how to do it', async () => {
+    await prepare()
+    const text = tasksFor(store, { ...store.people().find((p) => p.id === 'cora')!, covers: ['ever-admin', 'ever-news'] })
+    expect(text).toContain('```on hold')
+    expect(text).toContain('bring back')
+  })
+})
 it('goes on after a restart', async () => {
   write(SPORTS)
   await start()
