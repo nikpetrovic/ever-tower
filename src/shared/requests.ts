@@ -13,15 +13,19 @@ export interface TaskRequest {
   showFirst: boolean
   /** What the user said about the result. Empty when they only agreed, null when they haven't yet. */
   decision: string | null
+  decidedAt?: string
 }
 export interface RequestView { id: string; name: string; tasks: Task[] }
 
 const needs = (t: Task, id: string): boolean => t.request?.after.includes(id) ?? false
 export const isNeeded = (task: Task, all: Task[]): boolean => all.some((t) => needs(t, task.id))
 
+/** The tasks that come right after this one and aren't done. */
+export const nextAfter = (task: Task, all: Task[]): Task[] => all.filter((t) => t.status !== 'done' && needs(t, task.id))
+
 /** Whether tasks wait for what the user says about this result. */
 export const needsDecision = (task: Task, all: Task[]): boolean =>
-  task.status === 'done' && task.request?.showFirst === true && task.request.decision === null && all.some((t) => t.status !== 'done' && needs(t, task.id))
+  task.status === 'done' && task.request?.showFirst === true && task.request.decision === null && nextAfter(task, all).length > 0
 
 export interface Block { text: string; /** The task before, when it still exists. */ before: Task | null; isDecision: boolean }
 /** What keeps a task from starting, whoever is free. Null when nothing before it is open. */

@@ -118,6 +118,6 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
     if (!task) return refuse(reply, 404, 'This task no longer exists')
     const { text: decision, seen } = decided.parse(request.body)
     if (!needsDecision(task, store.tasks()) || seen !== task.report) return refuse(reply, 409, CHANGED)
-    return finish(reply, store.updateTask({ ...task, request: { ...task.request!, decision } }, 'done'))
+    return finish(reply, store.updateTask({ ...task, request: { ...task.request!, decision, decidedAt: new Date().toISOString() } }, 'done'))
   })
 }

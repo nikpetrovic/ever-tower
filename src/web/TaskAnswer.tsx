@@ -1,17 +1,15 @@
-import { useContext, useState } from 'react'
+import { useState } from 'react'
 import { answerTo, lastTryFor } from '../shared/answered.ts'
 import type { Item, Person } from '../shared/types.ts'
 import { TASK_MESSAGE } from '../shared/tasks.ts'
 import { send as request } from './api.ts'
-import { EMPTY_DRAFT, receiverFor } from './draft.ts'
-import type { Draft } from './draft.ts'
+import { EMPTY_DRAFT } from './draft.ts'
 import { MessageText } from './MessageText.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
-import { DirectoryContext } from './people.tsx'
 import { NeededDone } from './NeededDone.tsx'
 import { SendBox } from './SendBox.tsx'
 import { SentAnswer, WrittenAt } from './SentAnswer.tsx'
-import { useSend } from './useSend.ts'
+import { useWriteTo } from './useWriteTo.ts'
 
 interface Props {
   worker: Person; items: Item[]
@@ -55,25 +53,18 @@ export function TaskAnswer(props: Props) {
 }
 
 function AnswerBox({ worker, items, question, about, answer, state = 'asks' }: Props & { /** What the user's words are about, also when nothing was asked. */ about: Item | undefined; answer: Item | undefined }) {
-  const { states, people } = useContext(DirectoryContext)
-  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT)
   /** Shown until it comes back from EverTower. */
   const [sent, setSent] = useState<{ moment: string; text: string } | null>(null)
   const [isWriting, setWriting] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const asked = about && (question || about.forYou === 'open') ? about : undefined
   const lastTry = about && lastTryFor(items, about)
-  const session = states.find((s) => s.personId === worker.id)?.consoles?.find((c) => c.sessionId === about?.sessionId)?.name
-  const full: Draft = draft.edits ? draft : { ...draft, answers: asked ? { itemId: asked.id, personId: worker.id, quote: '' } : null, sessions: session ? { [worker.id]: session } : {} }
-  const { busy, error, send } = useSend(full, people, setDraft, { isChat: true, ...(about?.chat && { chat: about.chat }) })
-  const receiver = receiverFor(worker, full, states)
-  const why = receiver.blocked ?? (receiver.session !== null ? null : receiver.sessions.length > 1 ? `${worker.name} has several sessions open. Answer in your conversation, where you can choose one.` : `${worker.name} isn’t running.`)
-  const isReady = !busy && draft.text.trim() !== ''
+  const { draft, setDraft, session, busy, error, why, isReady, send } = useWriteTo(worker, about, asked)
   /** Changes with every question and every try, so that a new one gets a new text box. */
   const moment = `${about?.id} ${lastTry?.id} ${lastTry?.outgoing?.state === 'failed'}`
   const submit = () => {
     if (!isReady) return
-    void send([receiver]).then((ok) => {
+    void send().then((ok) => {
       if (!ok) return
       setDraft(EMPTY_DRAFT)
       setSent({ moment, text: draft.text })
