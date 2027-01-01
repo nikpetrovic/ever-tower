@@ -6,6 +6,7 @@ import { isChat } from '../shared/chat.ts'
 import type { Tool } from '../shared/tools.ts'
 import { isCurrent, repoForPath } from './config.ts'
 import type { Config, Member, RepoConfig } from './config.ts'
+import { setGuests } from './meeting.ts'
 import type { Store } from './store.ts'
 
 /** Someone the user has added on the page. They stay in the database when removed, so that nothing is lost. */
@@ -214,6 +215,8 @@ export function employCandidate(store: Store, { id, role, name }: Person, { old,
       store.retire(old)
       store.endAttempt(id)
     }
+    // The colleagues leave, and what was said stays.
+    setGuests(store, { id }, [])
     store.endCandidacy(id)
     store.setAssignment(id, assignment)
     // A successor gets the places of the one before instead.

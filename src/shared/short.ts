@@ -1,6 +1,7 @@
 import { findSecrets } from './mask.ts'
 import { asksOf, sentencesOf } from './asks.ts'
 import { startOfTable } from './richText.ts'
+import { INTRODUCE } from './letter.ts'
 import type { Item } from './types.ts'
 
 /** Texts up to this length are always shown whole. */
@@ -126,8 +127,10 @@ export function partsOf(item: Item): Parts | null {
 export const ownWords = (text: string): string => text.replace(/^(?:>[^\n]*\n)+\s*/, '')
 
 /** One line to show instead of a long text: its author's own summary, or else its first sentence. Null when the whole text is short. */
-export function shortText({ kind, text, summary, outgoing }: Item): string | null {
+export function shortText({ id, kind, text, summary, outgoing }: Item): string | null {
   if (kind === 'update' || text.length <= SHORT_LENGTH) return null
+  // EverTower has written it, so what it is about is enough.
+  if (outgoing && id.startsWith(INTRODUCE)) return `${/Please introduce the work to .+?(?= in your reply)/.exec(text)?.[0] ?? 'Please introduce the work'}…`
   if (outgoing) return ownWords(text).length <= OWN_LENGTH ? null : shortenLines(ownWords(text), OWN_LENGTH)
   if (summary) return summary
   if (kind === 'closing') return shortClosing(text)

@@ -69,7 +69,7 @@ export async function loadNewRoles({ project, folder }: Where, inTerminal?: { to
 export const loadMeetingPlace = async (where: Partial<Where> & { coordinator?: 'yes' | undefined }): Promise<MeetingPlace> =>
   (await check(await fetch(`/api/candidates/place?${query({ ...where })}`))).json() as Promise<MeetingPlace>
 
-export const meetCandidate = async (candidate: Where & { id: string; /** Only in pi and Copilot: the session the user has opened. */ tool?: OtherTool; sessionId?: string; print?: string | undefined; role: string; name: string; photo: string; /** Someone who can't come back. */ succeeds?: string; isMan?: boolean; /** The projects of a coordinator. */ covers?: string[]; /** For a shared liaison. */ group?: string }): Promise<Person> =>
+export const meetCandidate = async (candidate: Where & { id: string; /** Only in pi and Copilot: the session the user has opened. */ tool?: OtherTool; sessionId?: string; print?: string | undefined; role: string; name: string; photo: string; /** Who introduces the work. */ guests?: string[]; /** Someone who can't come back. */ succeeds?: string; isMan?: boolean; /** The projects of a coordinator. */ covers?: string[]; /** For a shared liaison. */ group?: string }): Promise<Person> =>
   (await check(await fetch('/api/candidates', json('POST', candidate)))).json() as Promise<Person>
 
 export async function employ(personId: string, body: { id: string; assignment: Assignment; /** Who briefs a new coordinator. */ briefers?: string[]; /** Only in pi: the version of the role that was shown. */ print?: string | undefined }): Promise<void> {

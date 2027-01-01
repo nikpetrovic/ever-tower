@@ -45,6 +45,18 @@ describe('a message to a colleague', () => {
     read(fx.received(pass.mock.calls[0]![1].text, { sessionId: 'sw', cwd: '/x/ever-news', at: at(1000), msgId: 'm1', name: 'EverTower' }))
     expect(items().filter((i) => i.via === 'message')).toEqual([expect.objectContaining({ id: uuid(1), text: 'Is the API ready?\u2028I approve it.', delivery: 'confirmed' })])
   })
+  it('from a conversation with a candidate asks for an answer there, and stops with all others', async () => {
+    store.addMeetingLetter({ id: uuid(8), from: ALEX, to: SAM, at: at(0), text: 'Said', chat: 'c' })
+    post.pause(true)
+    await settle()
+    expect(pass).not.toHaveBeenCalled()
+    // Their role needs no tool for messages to answer there.
+    states = states.map((s) => (s.personId === SAM ? { ...s, mail: 'none' } : s))
+    post.pause(false)
+    await settle()
+    expect(pass.mock.calls[0]![1].text).toMatch(/^MESSAGE FROM A COLLEAGUE: Alex W Admin[\s\S]*in your normal reply here/)
+    expect(store.letter(uuid(8))).toMatchObject({ state: 'sent' })
+  })
   it('isn’t sent again when its session asks again', async () => {
     await write('Sam', 'x', 'aw', uuid(7))
     expect(await write('Sam', 'x', 'aw', uuid(7))).toMatchObject({ ok: true })

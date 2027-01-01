@@ -16,6 +16,7 @@ import { createCourier, runClaude } from './courier.ts'
 import { buildServer } from './http.ts'
 import { createOutbox } from './outbox.ts'
 import { createClaudeMail } from './claudeMail.ts'
+import { createMeetings, saidIn } from './meeting.ts'
 import { createPost } from './post.ts'
 import { createQueue } from './queue.ts'
 import { createPiLink } from './piLink.ts'
@@ -57,10 +58,11 @@ async function main(): Promise<void> {
   const employer = createEmployer({ start: startInFolder(), listAgents })
   const closer = createCloser({ claudeDir: config.claudeDir, listAgents, stop: employer.stop })
   const workflows = createWorkflows({ store, helperFor: collector.helperFor, reportsDir: resolve(config.dataDir, 'audits') })
-  const outbox = createOutbox({ store, personOf: collector.personForSession, workflows, reportsDir: resolve(config.dataDir, 'audits'), courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged, cantWrite: (id) => post.problemOf(id) !== null, hasPhone: () => signal.hasPhone() })
+  const outbox = createOutbox({ store, saidIn: (chat, person) => saidIn({ store, items: collector.items }, chat, person), personOf: collector.personForSession, workflows, reportsDir: resolve(config.dataDir, 'audits'), courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged, cantWrite: (id) => post.problemOf(id) !== null, hasPhone: () => signal.hasPhone() })
   const post: Post = createPost({ store, personOf: collector.personForSession, states: collector.states, links: { ...(claudeMail && { claude: { answer: claudeMail.reply } }), ...(pi && { pi }), ...(copilot && { copilot }) }, pass: outbox.passOn, onChange: collector.outgoingChanged })
   const catchUp = createCatchUp({ store, items: collector.items, states: collector.states, outbox })
   const briefing = createBriefing({ store, items: collector.items, states: collector.states, send: outbox.send, canWrite: (id) => !store.isMailPaused() && post.problemOf(id) === null })
+  const meetings = createMeetings({ store, items: collector.items, states: collector.states, send: outbox.send, onLetter: post.look })
   const replacements = createReplacements({ store, items: collector.items, states: collector.states, send: outbox.send, canWrite: (id) => !store.isMailPaused() && post.problemOf(id) === null, sessionsOf: collector.sessionsOf, onChange: () => { collector.peopleChanged(); void collector.refreshStates().catch((error) => console.error(error)) } })
   const queue = createQueue({ store, items: collector.items, states: collector.states, send: outbox.send, personOf: collector.personForSession, reportsDir: resolve(config.dataDir, 'research') })
   collector.onSteps(queue.changed)
@@ -75,13 +77,13 @@ async function main(): Promise<void> {
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
   const adviser = createAdviser({ think: thinkQuietly, isThere: (tool) => (tool === 'claude' || config[tool] !== undefined) && hasProgram(tool) })
   const imports = createImportFolder({ dir: config.workflowsDir ?? resolve(config.dataDir, 'workflows'), store, ai: adviser.ai })
-  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, closer, suggester, signal, places, post, briefing, replacements, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
+  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, closer, suggester, signal, places, post, briefing, meetings, replacements, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   catchUp.findOlder()
-  collector.subscribe((event) => { if (event.type === 'items' || event.type === 'states') { catchUp.look(); briefing.look(); replacements.look() } })
+  collector.subscribe((event) => { if (event.type === 'items' || event.type === 'states') { catchUp.look(); briefing.look(); meetings.look(); replacements.look() } })
   // Waiting for an answer also ends when nothing else happens.
-  setInterval(() => { briefing.look(); replacements.look() }, 30_000).unref()
+  setInterval(() => { briefing.look(); meetings.look(); replacements.look() }, 30_000).unref()
   places.start()
   imports.start()
   // What the phone has sent in the meantime needs to know who is running.

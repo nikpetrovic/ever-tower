@@ -1,3 +1,4 @@
+import { asked as askedHere } from '../shared/meeting.ts'
 import { isCatchUp } from '../shared/catchUp.ts'
 import { isSameRole } from '../shared/roles.ts'
 import { isFromPhone } from '../shared/signal.ts'
@@ -20,7 +21,7 @@ import { parseInbox, start } from './inbox.ts'
 import { COPILOT_AGENT } from './copilot.ts'
 import { PI_AGENT } from './pi.ts'
 import type { InboxNote } from './inbox.ts'
-import { isSameLetter, LETTER_START } from '../shared/letter.ts'
+import { INTRODUCE, isSameLetter, LETTER_START } from '../shared/letter.ts'
 import type { ClosingRow, Facts, LetterRow, NoteRow, OutgoingRow, ReceiptRow, SendRow, SessionRow, Store } from './store.ts'
 import { shortUpdate } from './transcript.ts'
 import type { RawEvent } from './transcript.ts'
@@ -111,6 +112,8 @@ function createDirectory(config: Config, facts: Facts) {
     /** They exchange messages with other agents, and what they say at the end of that isn't meant for the user. A worker's is. */
     talksAside: (id: string) => config.people.some((p) => p.id === id && !isSameRole(p.role, 'worker')),
     isWorkerIn: (id: string | null, repo: string) => config.people.some((p) => p.id === id && isInProject(p) && p.repo === repo && p.role === 'worker'),
+    /** A candidate's question to a colleague in their conversation, which EverTower brings there. */
+    asksColleague: (id: string | null, question: string) => config.people.some((p) => p.id === id && p.candidate) && askedHere(question, config.people.filter((p) => !p.candidate && !p.former)).length > 0,
     isPerson: (id: string) => config.people.some((p) => p.id === id),
     repoOf: (p: Party) => (p.type === 'person' ? config.people.find((x) => x.id === p.personId)?.repo : undefined),
   }
@@ -142,6 +145,13 @@ function pairCopies(sends: SendRow[], receipts: ReceiptRow[], d: Directory): Map
     if (match) pair(r, match)
   }
   return pairs
+}
+
+/** What EverTower passed on in a conversation with a candidate, by the copy in the session. The answer belongs there too. */
+function passedIn({ receipts, meetingLetters }: Facts): Map<ReceiptRow, string> {
+  if (meetingLetters.length === 0) return new Map()
+  const chats = new Map(meetingLetters.map((l) => [`letter:${l.id}`, l.chat!]))
+  return new Map(receipts.flatMap((r) => { const chat = chats.get(r.fromAddress); return chat === undefined ? [] : [[r, chat] as const] }))
 }
 
 /** Finds the received copies of the user's own messages. A name alone proves nothing: any session can call itself EverTower. */
@@ -202,13 +212,15 @@ function stillCounts({ closings }: Facts, replies: Map<ReceiptRow, OutgoingRow>)
 }
 
 /** A message to several agents at once says nothing about what one of them has asked. */
-const isPersonal = (o: Pick<OutgoingRow, 'id' | 'audience' | 'answers' | 'also'>) => !o.also && !isCatchUp(o.id) && (!o.audience || o.answers !== null)
+const isPersonal = (o: Pick<OutgoingRow, 'id' | 'audience' | 'answers' | 'also'>) => !o.also && !isCatchUp(o.id) && !o.id.startsWith(INTRODUCE) && (!o.audience || o.answers !== null)
 
 /** Where the user last wrote to a session before a time: in a conversation, or in the session itself. */
 type LastWritten = (sessionId: string, at: string) => { chat?: string | undefined; typedAt?: string }
 /** An agent's words belong to the conversation where the user last wrote to that session. */
-function chatsOf({ typed }: Facts, replies: Map<ReceiptRow, OutgoingRow>): LastWritten {
-  const written = Map.groupBy([...replies].filter(([, o]) => !o.removes).map(([r, o]) => ({ sessionId: r.sessionId, at: time(r.at), chat: o.chat })).toSorted((a, b) => a.at - b.at), (w) => w.sessionId)
+function chatsOf(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>): LastWritten {
+  const { typed } = facts
+  const all = [...[...replies].filter(([, o]) => !o.removes).map(([r, o]) => [r, o.chat] as const), ...passedIn(facts)]
+  const written = Map.groupBy(all.map(([r, chat]) => ({ sessionId: r.sessionId, at: time(r.at), chat })).toSorted((a, b) => a.at - b.at), (w) => w.sessionId)
   const typedIn = Map.groupBy(typed.toSorted((a, b) => time(a.at) - time(b.at)), (t) => t.sessionId)
   return (sessionId, at) => {
     const last = written.get(sessionId)?.findLast((w) => w.at <= time(at))
@@ -256,9 +268,12 @@ function withReplied(items: Item[], replies: Map<ReceiptRow, OutgoingRow>): Item
  * Someone who can't send messages answers another agent with a reply, which isn't for the user either.
  * But when the user had them ask someone, what they say to the answer is the result the user waits for.
  */
-function speaksToYou({ closings, typed, receipts, sends }: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): (sessionId: string, at: string) => boolean {
+function speaksToYou(facts: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): (sessionId: string, at: string) => boolean {
+  const { closings, typed, sends } = facts
+  const passed = passedIn(facts)
+  const receipts = facts.receipts.filter((r) => !passed.has(r))
   const timesOf = (rows: { sessionId: string; at: string }[]) => new Map([...Map.groupBy(rows, (r) => r.sessionId)].map(([id, own]) => [id, own.map((r) => time(r.at)).toSorted((a, b) => a - b)]))
-  const written = timesOf([...typed, ...replies.keys()])
+  const written = timesOf([...typed, ...replies.keys(), ...passed.keys()])
   const ended = timesOf(closings)
   const fromAgents = timesOf(receipts.filter((r) => !replies.has(r) && r.fromName !== HELPER_NAME))
   const lastEnd = (sessionId: string, at: string) => ended.get(sessionId)?.findLast((t) => t < time(at)) ?? -Infinity
@@ -302,7 +317,10 @@ function answerItems(settling: OutgoingRow[], answers: Set<SendRow>, d: Director
 
 function messageItems(facts: Facts, d: Directory): Item[] {
   const sends = facts.sends.filter((s) => !SUBAGENT_ID.test(s.to) && !facts.subagents.has(`${s.sessionId} ${s.to}`))
-  const pairs = pairCopies(sends, facts.receipts, d)
+  // Said in a conversation with a candidate, and shown there already.
+  const passed = passedIn(facts)
+  const receipts = facts.receipts.filter((r) => !passed.has(r))
+  const pairs = pairCopies(sends, receipts, d)
   const received = new Map([...pairs].map(([r, s]) => [s, r]))
 
   const item = (s: SendRow | undefined, r: ReceiptRow | undefined, from: Party, to: Party): Item | null => {
@@ -317,7 +335,7 @@ function messageItems(facts: Facts, d: Directory): Item[] {
     const r = received.get(s)
     return item(s, r, d.partyFor(s.sessionId), r ? d.partyFor(r.sessionId) : d.find(s.to, s.at) ?? outside(s.to))
   })
-  const receiptsOnly = facts.receipts.filter((r) => !pairs.has(r))
+  const receiptsOnly = receipts.filter((r) => !pairs.has(r))
     .map((r) => item(undefined, r, senderOf(r, d) ?? outside(r.fromName ?? r.fromAddress), d.partyFor(r.sessionId)))
   return [...fromSends, ...receiptsOnly].filter((i) => i !== null)
 }
@@ -391,7 +409,7 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
   const lastTyped = lastIn(facts.typed)
   const lastFromHere = lastIn([...replies].filter(([, o]) => isPersonal(o)).map(([r]) => r))
   const lastClosing = lastIn(facts.closings)
-  const asking = facts.closings.filter((c) => (asksOf(c.text).length > 0 || neededIn(c.text).length > 0) && isToYou(c))
+  const asking = facts.closings.filter((c) => (asksOf(c.text).some((ask) => !d.asksColleague(d.personForSession(c.sessionId), ask)) || neededIn(c.text).length > 0) && isToYou(c))
   const newestQuestion = new Map(asking.map((c) => [c.sessionId, c]))
   const answered = new Set(settling.map((o) => o.answers))
   const stateOf = (c: ClosingRow): Item['forYou'] => {
@@ -447,7 +465,7 @@ export function createJoiner(store: Store) {
   /** What agents wrote into inboxes since EverTower started. Only needed to date the notes of the first run, so it isn't saved. */
   let written: { at: string; text: string }[] = []
   let sleepers = new Map<string, LastSession>()
-  let directory = createDirectory(store.config(), { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [], closings: [], typed: [], outgoing: [] })
+  let directory = createDirectory(store.config(), { sessions: [], subagents: new Set(), sends: [], receipts: [], recaps: [], notes: [], touches: [], closings: [], typed: [], outgoing: [], meetingLetters: [] })
 
   const derive = (): Item[] => {
     const config = store.config()

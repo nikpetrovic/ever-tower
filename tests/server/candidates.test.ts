@@ -8,6 +8,8 @@ import { createCollector } from '../../src/server/collector.ts'
 import type { Config } from '../../src/server/config.ts'
 import { createEmployer } from '../../src/server/employ.ts'
 import { buildServer } from '../../src/server/http.ts'
+import { createMeetings, saidIn } from '../../src/server/meeting.ts'
+import { createPost } from '../../src/server/post.ts'
 import { createOutbox } from '../../src/server/outbox.ts'
 import { saveCandidate } from '../../src/server/roster.ts'
 import { openStore } from '../../src/server/store.ts'
@@ -18,6 +20,7 @@ import * as fx from '../fixtures.ts'
 
 interface Agent { sessionId: string; id: string; kind: string; cwd: string; name: string; pid?: number; status: string }
 let root: string, config: Config, store: Store, collector: ReturnType<typeof createCollector>, app: ReturnType<typeof buildServer>
+let meetings: ReturnType<typeof createMeetings>
 let agents: Agent[], problem: string | null, count: number
 /** What happens between starting a session and hearing about it. */
 let onBegin: (() => Promise<void> | void) | null, saysId: boolean
@@ -39,7 +42,7 @@ const start = vi.fn(async (args: string[], cwd: string) => {
 })
 const wake = vi.fn(async (sessionId: string) => { agents = agents.map((a) => (a.sessionId === sessionId ? { ...a, pid: 9 } : a)); return { ok: true as const, name: CLARA.name } })
 const openOnes = () => agents.filter((a) => a.pid !== undefined).map((a) => a.sessionId)
-const call = (method: 'GET' | 'POST' | 'DELETE' | 'PATCH', url: string, payload?: object) => app.inject({ method, url, payload, headers: { host: 'localhost:4317' } })
+const call = (method: 'GET' | 'POST' | 'DELETE' | 'PATCH' | 'PUT', url: string, payload?: object) => app.inject({ method, url, payload, headers: { host: 'localhost:4317' } })
 const state = async () => (await call('GET', '/api/state')).json<TowerState>()
 const look = async () => { collector.tick(); await collector.refreshStates() }
 const says = async (id: string, text: string) => { append(id, fx.agentSetting('researcher', id), fx.closing(text, { sessionId: id, cwd: news(), id: `c-${id}-${text}` })); await look() }
@@ -47,9 +50,11 @@ const create = () => {
   const listAgents = async () => JSON.stringify(agents)
   collector = createCollector({ config, store, listAgents, towerDir: tower() })
   const employer = createEmployer({ start, listAgents, everyMs: 1, limitMs: 30 })
-  const outbox = createOutbox({ store, courier, states: collector.states, wake, isBusy: (id) => employer.busy.has(id), onChange: collector.outgoingChanged })
+  const outbox = createOutbox({ store, courier, states: collector.states, wake, isBusy: (id) => employer.busy.has(id), saidIn: (chat, person) => saidIn({ store, items: collector.items }, chat, person), onChange: collector.outgoingChanged })
+  const post = createPost({ store, personOf: collector.personForSession, states: collector.states, links: {}, pass: outbox.passOn, onChange: collector.outgoingChanged })
+  meetings = createMeetings({ store, items: collector.items, states: collector.states, send: outbox.send, onLetter: post.look })
   const briefing = createBriefing({ store, items: collector.items, states: collector.states, send: outbox.send, canWrite: () => true })
-  app = buildServer({ config, store, collector, outbox, employer, briefing })
+  app = buildServer({ config, store, collector, outbox, employer, briefing, meetings })
 }
 const CLARA = { project: 'ever-news', role: 'researcher', name: 'Clara R News', photo: '/faces/clara.jpg' }
 const meet = async (o: object = {}) => call('POST', '/api/candidates', { id: randomUUID(), ...CLARA, ...o })
@@ -543,5 +548,95 @@ describe('a shared liaison', () => {
   it('needs a group', async () => {
     expect((await meet(VERA)).statusCode).toBe(400)
     expect(start).not.toHaveBeenCalled()
+  })
+})
+
+describe('with colleagues', () => {
+  const SAM = 'news-worker'
+  const sam = { sessionId: 'sam', id: 'sam', kind: 'interactive', cwd: '', name: 'Build', pid: 5, status: 'idle' }
+  let n = 0
+  /** The session reads what it was sent last, and answers it. */
+  const reads = async (session: string, name: string, answer: string) => {
+    const index = courier.mock.calls.findLastIndex(([to]) => to === name)
+    const text = courier.mock.calls[index]![1]
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString()
+    append(session, fx.received(text, { sessionId: session, cwd: news(), name: 'EverTower', msgId: `m${index + 1}`, at: at(1) }), fx.closing(answer, { sessionId: session, cwd: news(), id: `a${++n}`, at: at(3) }))
+    await new Promise((done) => setTimeout(done, 10))
+    await look()
+    meetings.look()
+    await new Promise((done) => setTimeout(done, 10))
+  }
+  const begin = async () => {
+    agents = [{ ...sam, cwd: news() }]
+    append('sam', fx.userTurn('hi', { sessionId: 'sam', cwd: news(), at: '2026-01-01T00:00:00.000Z' }))
+    await look()
+    const clara = await met({ guests: [SAM] })
+    meetings.look()
+    await vi.waitFor(() => expect(courier).toHaveBeenCalled())
+    return { clara, session: sessionOf(clara.id), chat: (await state()).conversations.find((c) => c.members.includes(clara.id))! }
+  }
+  it('brings the introduction to the candidate, and a question back to the colleague', async () => {
+    const { clara, session, chat } = await begin()
+    expect(chat.members).toEqual([clara.id, SAM])
+    expect(courier.mock.calls.map(([to]) => to)).toEqual(['Build'])
+    await reads('sam', 'Build', 'We need weather data.')
+    await vi.waitFor(() => expect(courier).toHaveBeenCalledTimes(2))
+    expect(courier.mock.calls[1]).toEqual([CLARA.name, expect.stringMatching(/^MESSAGE FROM A COLLEAGUE: Sam W News[\s\S]*not from me[\s\S]*> We need weather data\.[\s\S]*never my approval[\s\S]*not employed yet/)])
+    await reads(session, CLARA.name, 'Understood. @Sam for which cities?')
+    await vi.waitFor(() => expect(courier).toHaveBeenCalledTimes(3))
+    expect(courier.mock.calls[2]).toEqual(['Build', expect.stringMatching(/^MESSAGE FROM A COLLEAGUE: Clara R News[\s\S]*> Understood\. @Sam for which cities\?[\s\S]*Don’t start or change any work/)])
+    // A question to a colleague doesn't wait for the user.
+    const question = async () => (await state()).items.find((i) => i.text.includes('for which cities'))!
+    expect((await question()).forYou).toBeNull()
+    await reads('sam', 'Build', 'Ten big ones.')
+    // Nothing appears twice, and everything in this conversation.
+    const said = (await state()).items.filter((i) => i.chat === chat.id && i.from.type === 'person').map((i) => i.text)
+    expect(said).toEqual(['We need weather data.', 'Understood. @Sam for which cities?', 'Ten big ones.'])
+    expect((await state()).items.filter((i) => i.via === 'message')).toEqual([])
+  })
+  it('sends a message of the user to all of them, with what each hasn’t seen', async () => {
+    const { clara, chat } = await begin()
+    await reads('sam', 'Build', 'We need weather data.')
+    await vi.waitFor(() => expect(courier).toHaveBeenCalledTimes(2))
+    expect((await write(clara.id, { text: 'For ten cities', chat: chat.id })).statusCode).toBe(202)
+    await vi.waitFor(() => expect(courier).toHaveBeenCalledTimes(3))
+    expect((await write(clara.id, { to: [{ personId: clara.id, session: CLARA.name }, { personId: SAM, session: 'Build' }], text: 'All clear?', chat: chat.id })).statusCode).toBe(202)
+    await vi.waitFor(() => expect(courier).toHaveBeenCalledTimes(5))
+    const last = new Map(courier.mock.calls.slice(3).map(([to, text]) => [to, text]))
+    expect(last.get('Build')).toMatch(/All clear\?[\s\S]*I wrote to Clara R News, not to you:\n> For ten cities/)
+    expect(last.get(CLARA.name)).not.toContain('For ten cities')
+    // Not outside their conversation.
+    expect((await write(clara.id, { to: [{ personId: clara.id, session: CLARA.name }, { personId: SAM, session: 'Build' }] })).statusCode).toBe(409)
+  })
+  it('a question to the user still waits for them', async () => {
+    const { session } = await begin()
+    await reads('sam', 'Build', 'We need weather data.')
+    await vi.waitFor(() => expect(courier).toHaveBeenCalledTimes(2))
+    await reads(session, CLARA.name, '@Sam for which cities? And by when do you need it?')
+    expect((await state()).items.find((i) => i.text.includes('by when'))!.forYou).toBe('open')
+  })
+  it('can be changed later, only to colleagues', async () => {
+    const clara = await met()
+    const put = (people: string[]) => call('PUT', `/api/candidates/${clara.id}/guests`, { people })
+    const members = async () => (await state()).conversations.find((c) => c.members.includes(clara.id))!.members
+    expect((await put([SAM, 'news-liaison'])).statusCode).toBe(204)
+    expect(await members()).toEqual([clara.id, SAM, 'news-liaison'])
+    expect((await put(['news-liaison'])).statusCode).toBe(204)
+    expect(await members()).toEqual([clara.id, 'news-liaison'])
+    for (const wrong of [['nobody'], [clara.id]]) expect((await put(wrong)).statusCode).toBe(400)
+    expect((await call('PUT', '/api/candidates/x/guests', { people: [] })).statusCode).toBe(404)
+  })
+  it('leave the conversation when the candidate is employed', async () => {
+    const { clara, chat } = await begin()
+    expect((await employ(clara.id)).statusCode).toBe(200)
+    expect((await state()).conversations.find((c) => c.id === chat.id)!.members).toEqual([clara.id])
+    expect(store.guests(clara.id)).toEqual([])
+    await vi.waitFor(() => expect(store.facts().outgoing.find((o) => o.to === clara.id)).toMatchObject({ chat: chat.id }))
+  })
+  it('the conversation disappears when the candidate isn’t employed', async () => {
+    const { clara, chat } = await begin()
+    await vi.waitFor(async () => expect((await call('DELETE', `/api/candidates/${clara.id}`)).statusCode).toBe(204))
+    expect((await state()).conversations.some((c) => c.id === chat.id)).toBe(false)
+    expect(store.guests(clara.id)).toEqual([])
   })
 })

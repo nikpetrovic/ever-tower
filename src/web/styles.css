@@ -842,6 +842,10 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .flow-projects h2:first-child { margin-top: 0; }
 .task-editor { display: grid; gap: 6px; }
 .task-editor .actions { margin-top: 16px; }
+.guests { display: grid; gap: 8px; margin: 18px 0 0; padding: 0; border: 0; }
+.guests legend { padding: 0 0 8px; font-weight: 600; }
+.dialog .guests label { display: flex; align-items: center; gap: 10px; min-height: 36px; margin: 0; font-weight: 400; }
+.dialog .guests small { display: block; margin: 0; color: var(--soft); font-weight: 400; }
 .covers { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
 .task .primary { padding: 7px 14px; border-radius: 6px; background: var(--ink); color: #fff; font-weight: 600; }
 .task .primary:disabled { opacity: .4; cursor: default; }
