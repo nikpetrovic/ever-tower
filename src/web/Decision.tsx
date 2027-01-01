@@ -12,12 +12,12 @@ import { WrittenAt } from './SentAnswer.tsx'
 import { useWriteTo } from './useWriteTo.ts'
 
 interface Props { task: Task; all: Task[]; items: Item[]; worker: Person | undefined }
-interface BoxProps { task: Task; all: Task[]; text: string; onText: (text: string) => void; /** Asks the worker. */ ask?: { name: string; why: string | null; busy: boolean; isReady: boolean; hasAnswer: boolean; send: () => void } }
+interface BoxProps { task: Task; all: Task[]; /** What the page shows about the result. */ talk: string[]; text: string; onText: (text: string) => void; /** Asks the worker. */ ask?: { name: string; why: string | null; busy: boolean; isReady: boolean; hasAnswer: boolean; send: () => void } }
 
 /** What the user says about a result before the next tasks start: a question for its worker, or the decision. */
 export function Decision({ worker, ...props }: Props) {
   const [text, setText] = useState('')
-  return worker ? <AskOrDecide {...props} worker={worker} /> : <Box task={props.task} all={props.all} text={text} onText={setText} />
+  return worker ? <AskOrDecide {...props} worker={worker} /> : <Box task={props.task} all={props.all} talk={[]} text={text} onText={setText} />
 }
 
 function AskOrDecide({ task, all, items, worker }: Props & { worker: Person }) {
@@ -43,20 +43,20 @@ function AskOrDecide({ task, all, items, worker }: Props & { worker: Person }) {
         </section>
       )}
       {asked === talk.length && <small role="status">Sent to {worker.name}. Nothing has started. The answer appears here.</small>}
-      <Box task={task} all={all} text={draft.text} onText={(text) => setDraft({ ...draft, text })} ask={{ name: worker.name, why, busy, isReady, hasAnswer: talk.some((i) => !i.outgoing), send: ask }} />
+      <Box task={task} all={all} talk={talk.map((i) => i.id)} text={draft.text} onText={(text) => setDraft({ ...draft, text })} ask={{ name: worker.name, why, busy, isReady, hasAnswer: talk.some((i) => !i.outgoing), send: ask }} />
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )
 }
 
-function Box({ task, all, text, onText, ask }: BoxProps) {
+function Box({ task, all, talk, text, onText, ask }: BoxProps) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const decide = async () => {
     setBusy(true)
     setError(null)
     try {
-      await request('POST', `/api/tasks/${encodeURIComponent(task.id)}/decision`, { text, seen: task.report })
+      await request('POST', `/api/tasks/${encodeURIComponent(task.id)}/decision`, { text, seen: task.report, talk })
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setBusy(false)
