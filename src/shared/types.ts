@@ -245,6 +245,8 @@ export interface PersonState {
   consoles?: Console[]
   /** Only when no session is open. */
   asleep?: Asleep
+  /** Added by the page: the session that the user wants their messages to go to. */
+  chosen?: { name: string; isOpen: boolean }
   /** What the file of their role says about messages to others: it doesn't allow them, or only names the tools that Claude Code itself has. */
   mail?: 'none' | 'old'
   /** Set when the role isn't real in an open session. Nothing is sent to them then. */

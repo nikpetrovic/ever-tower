@@ -10,7 +10,7 @@ import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { DirectoryContext, listNames } from './people.tsx'
 import { send as request } from './api.ts'
 import { ReadingContext } from './reading.ts'
-import { SessionChoice } from './SessionChoice.tsx'
+import { needsChoice, SessionChoice } from './SessionChoice.tsx'
 import { TagBox } from './TagBox.tsx'
 import { questionFor } from '../shared/suggest.ts'
 import { UrgentDialog } from './UrgentDialog.tsx'
@@ -138,7 +138,7 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
   const typed = findTag(draft.text, draft.text.length)
   const stranger = chat || (typed && matchPeople(people, typed.query).length > 0) ? null : strangerIn(draft, people)
   // For everyone, only those with something to choose or to know are listed.
-  const listed = audience || chat ? receivers.filter((r) => r.sessions.length > 1 || r.closed || r.asleep) : receivers
+  const listed = audience || chat ? receivers.filter((r) => needsChoice(r) || r.asleep) : receivers
   // Who gets an urgent message is decided in its own dialog.
   const isReady = hasContent(draft) && !busy && (draft.urgent || (receivers.length > 0 && receivers.every((r) => r.session !== null)))
   const change = (next: Draft) => {

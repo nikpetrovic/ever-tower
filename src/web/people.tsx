@@ -5,7 +5,7 @@ import { SIGNAL_NAME } from '../shared/signal.ts'
 import { SignalFace } from './SignalFace.tsx'
 import { useStatusChanges } from './useStatusChanges.ts'
 
-export interface Directory { /** Whom the user can write to. */ people: Person[]; /** Also those who are former, whose messages stay. */ everyone: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void; /** Whether replies are suggested. */ suggests?: boolean; /** The user's phone. */ signal?: SignalState | undefined }
+export interface Directory { /** Whom the user can write to. */ people: Person[]; /** Also those who are former, whose messages stay. */ everyone: Person[]; states: PersonState[]; yourPhoto: string | null; openPerson: (id: string) => void; /** Which open session of someone gets all messages from now on. */ chooseSession?: (personId: string, session: string) => void; /** Whether replies are suggested. */ suggests?: boolean; /** The user's phone. */ signal?: SignalState | undefined }
 export const DirectoryContext = createContext<Directory>({ people: [], everyone: [], states: [], yourPhoto: null, openPerson: () => {} })
 
 export function useParty(party: Party | null): { person: Person | undefined; name: string } {

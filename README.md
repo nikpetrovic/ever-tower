@@ -36,6 +36,7 @@ Open <http://localhost:4317>. Stop it with Ctrl+C. Messages sent while it is off
 - **Close a conversation** with the × next to it. It moves to "Closed", where a click opens it again. "Everything", teams and ready-made groups always stay.
 - **New messages:** a red number next to "Everything" and next to each conversation. It clears once they have been on your screen, and reading a message in one place clears it in both. Questions you haven't answered keep their own count on the "To you" button.
 - **Types:** turn messages between repos, messages within a repo, and updates on or off.
+- **Several open sessions:** when an agent has more than one, the message box asks once which one gets your messages, and remembers it. It asks again when that session is closed. The profile shows your choice and can change it.
 - **Who is working:** a green "Working" label in the people list and at the top of the lanes, with the name of the session. Click the person to see how to open its console.
 - **… is working:** below the messages, except in Lanes, you see who is working at the moment and who waits for you in their console. EverTower can't tell whether they are writing to you.
 - **Closing replies:** the last text of every turn, in "To you" and in the main section. The buttons at the top turn each type of message off and on there, and the browser remembers it. An open question says whether you can answer it here or need the agent's console.

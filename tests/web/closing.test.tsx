@@ -81,7 +81,7 @@ describe('closing replies in the panel', () => {
     await userEvent.click(panel().getByRole('button', { name: 'Answer' }))
     const form = within(screen.getByRole('form', { name: 'Write to the agents' }))
     expect(form.getByText('Here, and in the console')).toBeTruthy()
-    expect(form.getByRole('combobox', { name: 'Session of Sam W News' }).textContent).toBe('Rain')
+    expect(form.getByRole('combobox', { name: 'Session of Sam W News' }).textContent).toMatch(/^Rain /)
   })
 })
 
