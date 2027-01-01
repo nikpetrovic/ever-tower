@@ -7,6 +7,7 @@ import { send as request } from './api.ts'
 import { EMPTY_DRAFT } from './draft.ts'
 import { MessageText } from './MessageText.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
+import { Pending } from './Pending.tsx'
 import { SendBox } from './SendBox.tsx'
 import { WrittenAt } from './SentAnswer.tsx'
 import { useWriteTo } from './useWriteTo.ts'
@@ -24,6 +25,7 @@ function AskOrDecide({ task, all, items, worker }: Props & { worker: Person }) {
   const talk = talkAbout(task, all, items, worker.id)
   const about = talk.findLast((i) => !i.outgoing) ?? resultOf(task, items, worker.id)
   const { draft, setDraft, busy, error, why, isReady, send } = useWriteTo(worker, about, about)
+  const last = talk.at(-1)
   /** How many messages there were when the user asked. */
   const [asked, setAsked] = useState<number | null>(null)
   const ask = () => {
@@ -40,6 +42,7 @@ function AskOrDecide({ task, all, items, worker }: Props & { worker: Person }) {
         <section className="written" aria-label="Your questions about the result">
           <h5>Your questions about the result</h5>
           <ul>{talk.map((i) => <li key={i.id}><small><b>{i.outgoing ? 'You' : worker.name}</b>, <WrittenAt at={i.at} />{i.outgoing && <>. <OutgoingState item={i} outgoing={i.outgoing} /></>}</small><MessageText text={i.text} /></li>)}</ul>
+          {last?.outgoing && <Pending message={last} person={worker} what="question" />}
         </section>
       )}
       {asked === talk.length && <small role="status">Sent to {worker.name}. Nothing has started. The answer appears here.</small>}
