@@ -1066,6 +1066,14 @@ test('an answered question makes room for the answer, and the task goes on', asy
   await page.reload()
   await expect(mine).toBeVisible()
   await expect(box).toHaveCount(0)
+  // Next to a long task, the participants stay beside what the user reads.
+  await page.setViewportSize({ width: 1440, height: 320 })
+  await chosen.getByRole('button', { name: 'Mark as done' }).scrollIntoViewIfNeeded()
+  await page.locator('.tasks-page').evaluate((e) => { e.scrollTop = document.querySelector('[aria-label="The chosen task"]')!.getBoundingClientRect().bottom + e.scrollTop - 320 })
+  expect(await page.getByRole('region', { name: 'The chosen task' }).evaluate((e) => e.getBoundingClientRect().top)).toBeLessThan(0)
+  expect((await page.getByRole('region', { name: 'Participants' }).boundingBox())!.y).toBeGreaterThanOrEqual(0)
+  await shot('space-beside')
+  await page.setViewportSize({ width: 1440, height: 900 })
   wrote('The review is still running.')
   await expect(chosen.getByText('Paused', { exact: true })).toBeVisible({ timeout: 8000 })
   await shot('answer-paused')
@@ -1694,7 +1702,11 @@ test('shows who is working without covering a message, and a message read in its
     if (process.env.SHOTS && turn === 2) await page.screenshot({ path: join(process.env.SHOTS, 'working.png') })
     setAgents(nora(), sam())
     await expect(line).toHaveCount(0, { timeout: 7000 })
-    await page.waitForTimeout(300)
+    await page.waitForTimeout(500)
+    // Nobody works, so there is no empty room, and the last message is still in view.
+    const [lastNote, end] = [(await last.boundingBox())!, (await list.boundingBox())!]
+    expect(end.y + end.height - lastNote.y - lastNote.height).toBeGreaterThanOrEqual(0)
+    expect(end.y + end.height - lastNote.y - lastNote.height).toBeLessThan(24)
   }
 
   // Two labels in a narrow window still need only one row.

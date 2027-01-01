@@ -195,8 +195,8 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .person { flex: none; align-self: flex-start; border-radius: 50%; line-height: 0; }
 
 /* Windows */
-/* Lies in the empty room at the end of the list, so that nothing moves when it comes and goes. */
-.list:has(+ .at-work-place) > .scroll { padding-bottom: 46px; }
+/* Lies in the room at the end of the list, which is there only as long as someone works. The list then scrolls along. */
+.list:has(+ .at-work-place > .at-work) > .scroll { padding-bottom: 46px; }
 .at-work-place { position: relative; flex: none; height: 0; }
 .at-work { position: absolute; bottom: 7px; left: 16px; z-index: 1; display: flex; gap: 8px; max-width: calc(100% - 150px); color: var(--soft); font-size: 14px; pointer-events: none; }
 /* Always one row, because the room at the end is only that high. */
@@ -947,7 +947,8 @@ p.queue-hold { display: block; }
 .board-card:hover { border-color: var(--ink); }
 .board-card[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .lane-details { display: grid; grid-template-columns: minmax(0, 1fr) 290px; align-items: start; gap: 24px; }
-.lane-details > aside { grid-column: -2 / -1; display: grid; gap: 22px; }
+/* Stays beside a long task while the user reads and answers. */
+.lane-details > aside { grid-column: -2 / -1; position: sticky; top: 14px; display: grid; gap: 22px; max-height: calc(100vh - 28px); overflow-y: auto; }
 .participants, .outside-talks { display: grid; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
 .participants li { display: flex; align-items: center; gap: 10px; }
 .participants + .role { margin-top: 10px; }
@@ -955,7 +956,7 @@ p.queue-hold { display: block; }
 .outside-talks button:hover { border-color: var(--ink); }
 .outside-talks span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; line-height: 1.4; }
 /* The chat beside the page takes room too, so the width of the page counts. */
-@container tasks (max-width: 740px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lane-details { grid-template-columns: minmax(0, 1fr); } }
+@container tasks (max-width: 740px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lane-details { grid-template-columns: minmax(0, 1fr); } .lane-details > aside { position: static; max-height: none; overflow: visible; } }
 @media (max-width: 760px) { .tasks-page { padding: 16px 12px 30px; } }
 @container tasks (max-width: 600px) { .project-lane > header, .lane-second { grid-template-columns: minmax(0, 1fr); } .project-lane > header > .button { justify-self: start; } .board { grid-template-columns: minmax(0, 1fr); } .signs, .lane-parts { padding-left: 20px; } }
 @media (max-width: 760px) { .settings-page { padding: 16px 12px 30px; } .your-photo { grid-template-columns: minmax(0, 1fr); } }
