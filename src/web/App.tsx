@@ -43,6 +43,8 @@ import { GroupsDialog } from './GroupsDialog.tsx'
 import type { GroupState } from '../shared/groups.ts'
 import { MENU, useMenuWidth, widestMenu } from './menuWidth.ts'
 import { ResizeEdge } from './ResizeEdge.tsx'
+import { TaskChatPane } from './TaskChatPane.tsx'
+import type { TaskChats } from './TaskChatPane.tsx'
 import { TasksPage } from './TasksPage.tsx'
 import { usePage } from './usePage.ts'
 import { useUsing } from './useUsing.ts'
@@ -140,7 +142,13 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const conversation = conversations.find((c) => c.id === currentId) ?? conversations[0]!
   const chat = isChat(conversation) ? conversation : null
   const view = chat ? 'Chat' : VIEWS.includes(storedView) ? storedView : 'List'
-  const draftKey = chat?.id ?? EVERYTHING
+  /** With whom the user chats beside the tasks. Empty while that is closed. */
+  const [tasksChat, setTasksChat] = useStored('tasksChat', '')
+  const [lastTasksChat, setLastTasksChat] = useStored('tasksChatLast', '')
+  const partner = isOnTasks && profileId === null ? people.find((p) => p.id === tasksChat) : undefined
+  /** The chat on the screen: the conversation itself, or the one beside the tasks. */
+  const openChat = isOnPage ? (partner && directChat(conversations, partner.id)) ?? null : chat
+  const draftKey = openChat?.id ?? EVERYTHING
   const draft = drafts[draftKey] ?? EMPTY_DRAFT
   const setDraft = (next: Draft) => setDrafts((all) => ({ ...all, [draftKey]: next }))
   const isMember = (p: Person) => conversation.members === 'all' || conversation.members.includes(p.id)
@@ -176,17 +184,17 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   // The windows show several conversations at once, so they have the panel too.
   const hasPanel = conversation.id === EVERYTHING || view === 'Windows'
   const showsPanel = !isOnPage && hasPanel && everyone.length > 0 && toYou === 'open' && profileId === null
-  const chatItems = useMemo(() => (chat ? selectItems(allItems, chat, filters) : []), [allItems, chat, filters])
+  const chatItems = useMemo(() => (openChat ? selectItems(allItems, openChat, filters) : []), [allItems, openChat, filters])
   const toYouItems = useMemo(() => forYou.filter((i) => !i.outgoing), [forYou])
   const windows = useMemo(() => conversations.filter((c) => !candidates.some((p) => c.members.includes(p.id))), [conversations, candidates])
   const inChats = useMemo(() => allForYou.filter((i) => !i.outgoing), [allForYou])
   const onScreen = useMemo(() => {
+    if (openChat) return chatItems.filter((i) => !i.outgoing)
     if (isOnPage) return []
-    if (chat) return chatItems.filter((i) => !i.outgoing)
     // Only what the windows show, so without the kinds that are turned off.
     const inWindows = view === 'Windows' ? windows.filter(isChat).flatMap((c) => selectItems(items, c, filters)) : []
     return [...(showsPanel ? toYouItems : []), ...inWindows.filter((i) => !i.outgoing)]
-  }, [isOnPage, chat, chatItems, showsPanel, toYouItems, view, windows, items, filters])
+  }, [isOnPage, openChat, chatItems, showsPanel, toYouItems, view, windows, items, filters])
   const countUnread = useUnread(inChats, onScreen)
   const unread = Object.fromEntries(state.conversations.flatMap((c) => (c.id === EVERYTHING ? [[c.id, countUnread(toYouItems)]] : isChat(c) ? [[c.id, countUnread(inChats.filter((i) => i.chat === c.id))]] : [])))
 
@@ -218,19 +226,33 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   /** Whose text box gets the cursor once it is there. */
   const [typesIn, setTypesIn] = useState<string | null>(null)
   useEffect(() => {
-    if (typesIn === null || chat?.id !== typesIn) return
+    if (typesIn === null || openChat?.id !== typesIn) return
     document.querySelector<HTMLElement>('.chat textarea')?.focus()
     setTypesIn(null)
-  }, [typesIn, chat?.id])
-  const startChat = async (person: Person) => {
+  }, [typesIn, openChat?.id])
+  /** Their conversation, which is there and open afterwards. */
+  const readyChat = async (person: Person): Promise<string> => {
     const before = directChat(state.conversations, person.id)
-    if (before?.closed) await setClosed(before, false)
-    else if (before) setCurrentId(before.id)
+    if (before && !before.closed) return before.id
+    if (before) await send('PATCH', `/api/conversations/${before.id}`, { closed: false })
     const id = before?.id ?? (await createConversation({ name: person.name, members: [person.id], updates: 'none' })).id
-    if (!before) await afterSave(id)
+    await reload()
+    return id
+  }
+  const startChat = async (person: Person) => {
+    const id = await readyChat(person)
+    setCurrentId(id)
     setProfileId(null)
     setTypesIn(id)
   }
+  const chatBesideTasks = async (person: Person) => {
+    const id = await readyChat(person)
+    setTasksChat(person.id)
+    setLastTasksChat(person.id)
+    setProfileId(null)
+    setTypesIn(id)
+  }
+  const taskChats: TaskChats = { here: chatBesideTasks, open: startChat, isOpen: isOnTasks && openChat !== null, close: () => setTasksChat(''), last: lastTasksChat }
   const [metId, setMetId] = useState<string | null>(null)
   // Their conversation can only be opened once it is known here.
   const metChat = metId === null ? undefined : chatWith(metId)
@@ -242,6 +264,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const isNew = everyone.length === 0 && !chat
   const inWindows = view === 'Windows' && !isNew && !isOnPage
   const profile = everyone.find((p) => p.id === profileId)
+  const chatView = openChat && <ChatView key={openChat.id} conversation={openChat} members={[...people, ...candidates].filter((p) => openChat.members.includes(p.id))} items={chatItems} feed={allItems} draft={draft} onDraft={setDraft} typed={typed[openChat.id]} onTyped={(t) => setTyped((all) => ({ ...all, [openChat.id]: t }))} onDecided={reload} />
   const newConversation = () => setDialog({ editing: null })
 
   return (
@@ -253,7 +276,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         </div>}
         {isOnTasks && <main>
           <Notices connected={connected} warnings={warnings} />{changes}
-          <TasksPage place={tasksPlace} onPlace={setTasksPlace} queue={state.queue!} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} items={items} onSaved={reload} onShow={showInList} onMeet={() => setMeeting({})} />
+          <TasksPage place={tasksPlace} onPlace={setTasksPlace} queue={state.queue!} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} items={items} onSaved={reload} onShow={showInList} onMeet={() => setMeeting({})} chats={taskChats} />
         </main>}
         {isOnSettings && <main>
           <Notices connected={connected} warnings={warnings} />{changes}
@@ -277,7 +300,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
             {hasPanel && !isNew && <button type="button" className={openCount > 0 ? 'to-you-button waiting' : 'to-you-button'} aria-pressed={toYou === 'open'} onClick={() => setToYou(toYou === 'open' ? 'closed' : 'open')}>To you ({openCount})</button>}
           </header>
           <Notices connected={connected} warnings={warnings} />{changes}
-          {chat && <ChatView key={chat.id} conversation={chat} members={[...people, ...candidates].filter(isMember)} items={chatItems} feed={allItems} draft={draft} onDraft={setDraft} typed={typed[chat.id]} onTyped={(t) => setTyped((all) => ({ ...all, [chat.id]: t }))} onDecided={reload} />}
+          {chatView}
           {isNew && <Welcome running={running} places={state.places ?? []} onConnect={openAgent} />}
           {view === 'List' && !isNew && <MessageList key={`${conversation.id} ${filterKey}`} items={shown} target={target} onTargetShown={clearTarget} render={(item) => <Message item={item} repos={repos} />} />}
           {view === 'List' && !isNew && <AtWork people={people.filter(isMember)} />}
@@ -291,6 +314,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {showsWorkflows && <WorkflowDialog imports={state.imports} roles={roles} workflows={state.workflows ?? []} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={people} states={states} onClose={closeWorkflows} onSaved={reload} />}
         {showsRoles && <RoleDialog ai={state.imports?.ai ?? null} canMerge={state.imports !== undefined} places={state.places} rolesDir={state.rolesDir} roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} onClose={closeAgent} onAdded={reload} />}
+        {isOnTasks && partner && openChat && <TaskChatPane person={partner} people={people} chats={taskChats}>{chatView}</TaskChatPane>}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
         {replacing && <ReplaceDialog person={replacing} people={people} states={states} onClose={closeReplacing} onSaved={reload} />}
         {profile && <Profile key={profile.id} person={profile} onReplace={state.replacements && (() => setReplacing(profile))} cantWrite={state.mail?.cant[profile.id]} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onChat={startChat} workflows={state.workflows} onWorkflows={openWorkflows} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}

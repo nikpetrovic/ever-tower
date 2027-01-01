@@ -30,7 +30,7 @@ function Chat({ conversation, members, items, feed, draft, onDraft, typed, onTyp
   const { note, waitsForYou, failure } = useNotes({ feed, draft, onDraft, chatSize: isPhone ? 1 : members.length })
   return (
     <div className="chat">
-      <MessageList items={messages} label={`Chat: ${conversation.name}`} empty={isPhone ? 'What you write here goes to your phone, and what you write there appears here.' : candidate ? `Tell ${candidate.name} what you need. They will ask about the goal and the limits before you employ them.` : `${listNames(members)} will get what you write here. What they said before is in “Everything”.`}
+      <MessageList items={messages} label={`Chat: ${conversation.name}`} empty={isPhone ? 'What you write here goes to your phone, and what you write there appears here.' : candidate ? `Tell ${candidate.name} what you need. They will ask about the goal and the limits before you employ them.` : `${listNames(members)} will get what you write here. What they said before is in “Home”.`}
         render={note} waitsFor={waitsForYou} endAfterSending placeKey={`chatPlace:${conversation.id}`} answering={draft.answers?.itemId} />
       <AtWork people={members} />
       {failure}
