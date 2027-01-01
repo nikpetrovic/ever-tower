@@ -7,7 +7,7 @@ import type { Tool } from '../shared/tools.ts'
 import type { SendOutcome } from './courier.ts'
 
 /** What both add-ons tell about an open session: `pi/ever-tower.ts` and `copilot/ever-tower/extension.mjs`. */
-export interface AddOnSession { sessionId: string; cwd: string; name: string | null; busy: boolean; /** A question is open on its screen. Not known in pi. */ waiting?: boolean; /** Only in Copilot: the role that is active. Null for none, missing for an older add-on. */ active?: ActiveRole | null; /** Only in Copilot: the tools the session really has now. Null when it doesn't know yet, missing for an older add-on. */ available?: string[] | null; /** What the agent wants to send to colleagues. Missing for an older add-on. */ letters?: { id: string; to: string; text: string }[] }
+export interface AddOnSession { sessionId: string; cwd: string; name: string | null; busy: boolean; /** The process of Claude Code it belongs to. */ parent?: number; /** A question is open on its screen. Not known in pi. */ waiting?: boolean; /** Only in Copilot: the role that is active. Null for none, missing for an older add-on. */ active?: ActiveRole | null; /** Only in Copilot: the tools the session really has now. Null when it doesn't know yet, missing for an older add-on. */ available?: string[] | null; /** What the agent wants to send to colleagues. Missing for an older add-on. */ letters?: { id: string; to: string; text: string }[] }
 /** What the agent is told about its message. */
 export interface Verdict { ok: boolean; text: string }
 /** What Copilot says about a role: the file it comes from, and the tools it allows. Null tools means no limits. */
@@ -31,7 +31,7 @@ export type PiLink = ReturnType<typeof createPiLink>
 const TIME_LIMIT_MS = 1000
 const LONGEST_ANSWER = 250_000
 
-const statusAnswer = z.object({ ok: z.literal(true), sessionId: z.string().min(1), cwd: z.string(), name: z.string().nullable(), busy: z.boolean(), waiting: z.boolean().optional(), agent: z.object({ name: z.string(), path: z.string().nullable(), tools: z.array(z.string()).nullable() }).nullable().optional(), tools: z.array(z.string()).optional(), available: z.array(z.string()).nullable().optional(), role: z.object({ name: z.string(), print: z.string() }).nullable().optional(), helpers: z.array(z.string()).optional(), letters: z.array(z.object({ id: z.uuid(), to: z.string().max(200), text: z.string().min(1).max(LONGEST_LETTER) })).max(5).optional() })
+const statusAnswer = z.object({ ok: z.literal(true), sessionId: z.string().min(1), cwd: z.string(), name: z.string().nullable(), busy: z.boolean(), parent: z.number().int().positive().optional(), waiting: z.boolean().optional(), agent: z.object({ name: z.string(), path: z.string().nullable(), tools: z.array(z.string()).nullable() }).nullable().optional(), tools: z.array(z.string()).optional(), available: z.array(z.string()).nullable().optional(), role: z.object({ name: z.string(), print: z.string() }).nullable().optional(), helpers: z.array(z.string()).optional(), letters: z.array(z.object({ id: z.uuid(), to: z.string().max(200), text: z.string().min(1).max(LONGEST_LETTER) })).max(5).optional() })
 const sendAnswer = z.object({ ok: z.boolean(), error: z.string().optional() })
 
 /** One line there, one line back. `asked` tells whether the question may have arrived. */
@@ -83,7 +83,7 @@ export function createPiLink(dir: string, timeLimit = TIME_LIMIT_MS, tool: Tool 
     const found = await Promise.all(files.filter((f) => f.endsWith('.sock')).map(async (f) => {
       const path = join(dir, f)
       const { data } = statusAnswer.safeParse((await ask(path, { type: 'status' }, timeLimit)).answer)
-      return data ? [{ sessionId: data.sessionId, cwd: data.cwd, name: shortName(data.name), busy: data.busy, ...(data.waiting !== undefined && { waiting: data.waiting }), ...(data.agent !== undefined && { active: data.agent }), ...(data.available !== undefined && { available: data.available }), takesRoles: data.role !== undefined, tools: data.tools ?? [], role: data.role ?? null, ...(data.helpers && { helpers: data.helpers }), ...(data.letters && { letters: data.letters }), path }] : []
+      return data ? [{ sessionId: data.sessionId, cwd: data.cwd, name: shortName(data.name), busy: data.busy, ...(data.parent !== undefined && { parent: data.parent }), ...(data.waiting !== undefined && { waiting: data.waiting }), ...(data.agent !== undefined && { active: data.agent }), ...(data.available !== undefined && { available: data.available }), takesRoles: data.role !== undefined, tools: data.tools ?? [], role: data.role ?? null, ...(data.helpers && { helpers: data.helpers }), ...(data.letters && { letters: data.letters }), path }] : []
     }))
     return found.flat()
   }

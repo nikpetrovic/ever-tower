@@ -26,6 +26,7 @@ export function NeededDone({ item }: { item: Item }) {
     <div className="needed-done">
       <button type="button" className="primary" disabled={busy} onClick={() => void send([receiver]).then((ok) => { if (ok) setSent(true) })}>{busy ? 'Sending…' : 'It’s done, go on'}</button>
       <small>{author.name} checks it first, and tells you if something is still missing.</small>
+      <details><summary>What is sent</summary><p>{draft.text}</p></details>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )

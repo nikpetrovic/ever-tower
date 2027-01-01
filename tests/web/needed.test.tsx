@@ -28,11 +28,14 @@ it('shows what is missing in full, also when the message is shortened', () => {
 })
 it('tells the session that asked when it is done, once', async () => {
   show()
+  await userEvent.click(panel().getByText('What is sent'))
+  const shown = panel().getByText(/This approves nothing else/).textContent
   await userEvent.click(panel().getByRole('button', { name: 'It’s done, go on' }))
   expect(fetched).toHaveBeenCalledTimes(1)
   const body = JSON.parse(String(fetched.mock.calls[0]![1].body))
   expect(body).toMatchObject({ to: [{ personId: 'news-worker', session: 'b' }], answers: 'q', urgent: false })
   expect(body.text).toContain('The key of the dev server')
+  expect(body.text).toBe(shown)
   await waitFor(() => expect(panel().getByRole('status').textContent).toContain('checks it and goes on'))
   expect(panel().queryByRole('button', { name: 'It’s done, go on' })).toBeNull()
 })

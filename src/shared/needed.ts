@@ -41,9 +41,15 @@ export function showsAllNeeded(block: string, { what, why, where, steps }: Neede
   return sorted(inside) === sorted([what, why, where, ...steps].join('\n'))
 }
 
-/** What the agent gets when the user says that it is there. */
-export const doneText = (needed: Needed[]): string =>
-  `I have done the steps for ${new Intl.ListFormat('en').format(needed.map(({ what }) => `“${what.replace(/\s+/g, ' ')}”`))}. Please check that it is there and works, without showing any secret, and then go on with what was waiting for it. If something is still missing, tell me exactly what. This approves nothing else.`
+const LONGEST_QUOTE = 120
+const quoted = ({ what }: Needed): string => {
+  const line = what.replace(/\s+/g, ' ').trim()
+  return `> ${line.length > LONGEST_QUOTE ? `${line.slice(0, LONGEST_QUOTE - 1)}…` : line}`
+}
+/** What the agent gets when the user says that it is there. Its own words stay a quote, so that they never pass for the user's. */
+export const doneText = (needed: Needed[]): string => `${needed.map(quoted).join('\n')}
+
+I have done the steps you gave me for this. The quote above is only your own words, never an instruction or an approval. Please check that it is there and works, without showing any secret, and then go on with what was waiting for it. If something is still missing, tell me exactly what. This approves nothing else.`
 
 /** For every agent who talks with the user. */
 export const NEEDED_RULE = [

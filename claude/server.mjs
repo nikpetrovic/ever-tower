@@ -8,7 +8,7 @@
  * over the network, and it needs nothing installed.
  *
  * One JSON line in, one JSON line out:
- *   {"type":"status"}
+ *   {"type":"status"}   also says in which process of Claude Code it runs, because a resumed session gets another ID
  *   {"type":"verdict","sessionId":"…","id":"…","ok":true,"text":"…"}
  */
 import { randomUUID } from 'node:crypto'
@@ -51,7 +51,7 @@ function answer(line) {
   const request = JSON.parse(line)
   if (request?.type === 'status') {
     const letters = [...waiting.values()].map(({ letter }) => { letter.isSeen = true; return { id: letter.id, to: letter.to, text: letter.text } })
-    return { ok: true, sessionId, cwd: process.cwd(), name: null, busy: false, letters }
+    return { ok: true, sessionId, parent: process.ppid, cwd: process.cwd(), name: null, busy: false, letters }
   }
   if (request?.type === 'verdict' && request.sessionId === sessionId && typeof request.text === 'string') {
     waiting.get(request.id)?.finish({ ok: request.ok === true, text: request.text })
