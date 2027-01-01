@@ -1,10 +1,10 @@
 import { useContext, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
 import { findSecrets } from '../shared/mask.ts'
 import { send } from './api.ts'
 import { EMPTY_DRAFT, withText } from './draft.ts'
 import type { Draft } from './draft.ts'
 import { DirectoryContext } from './people.tsx'
+import { SendBox } from './SendBox.tsx'
 import { SIGNAL_TEXT, Undelivered } from './signal.tsx'
 
 /** Writes to the user's own phone. */
@@ -31,16 +31,11 @@ export function PhoneComposer({ chat, draft, onDraft }: { chat: string; draft: D
       box.current?.focus()
     }
   }
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
-    e.preventDefault()
-    if (!e.repeat) void submit()
-  }
   return (
     <form className="composer" aria-label="Write to your phone" onSubmit={(e) => e.preventDefault()}>
       {signal && signal.status !== 'on' && <p className="error" role="status">Signal: {SIGNAL_TEXT[signal.status].toLowerCase()}.</p>}
       <Undelivered />
-      <textarea ref={box} aria-label="Message" rows={4} maxLength={10_000} value={draft.text} placeholder="Write to your phone. Shift+Enter starts a new line." onChange={(e) => onDraft(withText(draft, e.target.value))} onKeyDown={onKeyDown} />
+      <SendBox ref={box} aria-label="Message" rows={4} maxLength={10_000} text={draft.text} placeholder="Write to your phone. Shift+Enter starts a new line." onText={(text) => onDraft(withText(draft, text))} onEnter={() => void submit()} />
       {findSecrets(draft.text).length > 0 && <p className="error" role="status">This looks like it contains a password or key. That part won’t be sent.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">

@@ -7,6 +7,7 @@ import { STATUS_TEXT } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import { send } from './api.ts'
 import { Bar, shownPercent } from './TaskProgress.tsx'
+import { SendBox } from './SendBox.tsx'
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const shown = ({ id, repo, title, goal, notIncluded, doneWhen, lead }: Task) => ({ id, repo, title, goal, notIncluded, doneWhen, lead: Boolean(lead) })
@@ -26,10 +27,14 @@ export function Decision({ task }: { task: Task }) {
       setBusy(false)
     }
   }
+  const onEnter = () => {
+    // Agreeing without a word takes a click, so that a stray Enter never does it.
+    if (!busy && text.trim()) void decide()
+  }
   return (
     <div className="decision">
       <label htmlFor={`decision-${task.id}`}>Your decision</label>
-      <textarea id={`decision-${task.id}`} rows={3} value={text} placeholder="For example: take the first one. Leave it empty if you agree with the result." onChange={(e) => setText(e.target.value)} />
+      <SendBox id={`decision-${task.id}`} rows={3} text={text} placeholder="For example: take the first one. Shift+Enter starts a new line. Leave it empty if you agree with the result." onText={setText} onEnter={onEnter} />
       <button type="button" className="primary" disabled={busy} onClick={() => void decide()}>{text.trim() ? 'Send and continue' : 'Agree and continue'}</button>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
