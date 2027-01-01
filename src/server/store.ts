@@ -68,7 +68,7 @@ export interface Facts {
   sessions: SessionRow[]; subagents: Set<string>; sends: SendRow[]; receipts: ReceiptRow[]
   recaps: RecapRow[]; notes: NoteRow[]; touches: TouchRow[]; closings: ClosingRow[]; /** When the user wrote in a console. */ typed: TouchRow[]; outgoing: OutgoingRow[]
   /** What EverTower passed on in a conversation with a candidate. */
-  meetingLetters: Pick<LetterRow, 'id' | 'chat'>[]
+  meetingLetters: Pick<LetterRow, 'id' | 'chat' | 'to'>[]
 }
 
 /** What went between EverTower and the phone. "phone" was written there, "page" in a conversation with only Signal, "copy" goes with a message of a conversation, "elsewhere" with one for the user from another conversation, "notice" is from EverTower itself. */

@@ -105,11 +105,16 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
   const isSafe = (outcome: SendOutcome, session: string, text: string): boolean => !outcome.ok || outcome.exact
     || (outcome.sent?.length === 1 && outcome.sent[0]!.to === session && typeof outcome.sent[0]!.message === 'string' && isStillMarked(outcome.sent[0]!.message, text))
 
+  /** Both are still in the conversation, and it is still one with a candidate. */
+  const isStillMeeting = (chatId: string, both: Person[]): boolean => {
+    const members = store.conversations().find((c) => c.id === chatId)?.members ?? []
+    return both.some((p) => p.candidate) && both.every((p) => !p.former && members.includes(p.id))
+  }
   const deliver = async (letter: LetterRow): Promise<boolean> => {
     const people = store.people()
     const [from, to] = [people.find((p) => p.id === letter.from), people.find((p) => p.id === letter.to)]
     const session = sessionFor(letter.to)
-    if (!from || !to || (letter.chat ? to.former : !isColleague(to) || !mayTalk(to))) {
+    if (!from || !to || (letter.chat ? !isStillMeeting(letter.chat, [from, to]) : !isColleague(to) || !mayTalk(to))) {
       store.setLetter(letter.id, 'failed')
       return true
     }

@@ -29,7 +29,7 @@ export const holdId = ({ id }: Pick<OutgoingRow, 'id'>, editingAt: string): stri
 
 interface Deps { store: Store
   /** What was said in a conversation with a candidate that someone there hasn't seen. */
-  saidIn?: (chat: string, person: string) => { text: string; items: string[] } | null
+  saidIn?: (chat: string, person: string, onlyYours: boolean) => { text: string; items: string[] } | null
   /** Whose session it is. */
   personOf?: PersonOf; workflows?: Pick<Workflows, 'textFor' | 'dueFor'>; /** For the reports of auditors, with a folder for each project. */ reportsDir?: string; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; copilot?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; /** Whether something keeps an agent from writing to the others. */ cantWrite?: (personId: string) => boolean; /** Whether the user has connected their phone. */ hasPhone?: () => boolean; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
@@ -107,6 +107,12 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
     return held !== undefined && store.readerOf(held) !== undefined
   }
   const pass = (row: OutgoingRow, session: string): Promise<SendOutcome> => passText(row.to, session, { id: row.id, text: sentText(row), urgent: row.urgent || isUrgentHold(row) })
+  /** Whether the words of other agents may come along with a message of the user. pi asks nobody before it acts, and only limits what comes from agents. */
+  const mayHearOthers = ({ personId, session }: Receiver): boolean => {
+    const person = store.people().find((p) => p.id === personId)
+    const console = states().find((s) => s.personId === personId)?.consoles?.find((c) => c.name === session)
+    return !store.isMailPaused() && (person?.candidate === true || (console ?? person)?.tool !== 'pi')
+  }
   const passText = async (to: string, session: string, message: PiMessage): Promise<SendOutcome> => {
     // The session decides, not the person: an older one may be in another tool.
     const console = states().find((s) => s.personId === to)?.consoles?.find((c) => c.name === session)
@@ -294,7 +300,7 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
         const known = before && knownText(before)
         return known && startOf(known)
       }
-      const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at), due: dueFor(receiver, urgent), said: chat && !urgent ? saidIn(chat.id, receiver.personId) : null, start: replaces(receiver) })).map(({ receiver, intro, due: tasks, said, start }) => ({ receiver, intro, start, said, due: [said && alsoSaid(said.text), tasks].filter(Boolean).join('\n\n') })).map(({ receiver, intro, due, said, start }) => ({
+      const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at), due: dueFor(receiver, urgent), said: chat && !urgent ? saidIn(chat.id, receiver.personId, !mayHearOthers(receiver)) : null, start: replaces(receiver) })).map(({ receiver, intro, due: tasks, said, start }) => ({ receiver, intro, start, said, due: [said && alsoSaid(said.text), tasks].filter(Boolean).join('\n\n') })).map(({ receiver, intro, due, said, start }) => ({
         receiver, said: said?.items, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat: chat.id }), ...(((chat && hasSignal(chat)) || isFromPhone(id)) && { phone: true }), ...(isShared && { also: othersIn([...to, ...later.map((r) => ({ personId: r.to, session: '' }))], receiver.personId) }), ...(start && { replaces: start }), ...(due && { due }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
       }))
       const isNew = planned.filter(({ row }) => !store.hasOutgoing(row.id))

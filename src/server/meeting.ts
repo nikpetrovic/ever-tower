@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ASK_FOR_AGREEMENT } from '../shared/agreement.ts'
 import { isChat } from '../shared/chat.ts'
-import { asked, askToIntroduce, saidText } from '../shared/meeting.ts'
+import { asked, askToIntroduce, LEFT_OUT, saidText } from '../shared/meeting.ts'
 import { INTRODUCE } from '../shared/letter.ts'
 import type { Said } from '../shared/meeting.ts'
 import { isReaction } from '../shared/reactions.ts'
@@ -35,8 +35,9 @@ export function setGuests(store: Store, candidate: Pick<Person, 'id'>, guests: s
 const isFrom = (i: Item, id: string) => i.from.type === 'person' && i.from.personId === id
 const messageOf = (i: Item) => i.id.split(':')[0]!
 
-/** What was said in the conversation with a candidate that someone there hasn't seen. Null for nothing, and in any other conversation. */
-export function saidIn({ store, people = store.people, items }: Sources, chatId: string, person: string): { text: string; items: string[] } | null {
+/** What was said in the conversation with a candidate that someone there hasn't seen. Null for nothing, and in any other conversation.
+ *  With `onlyYours`, the words of other agents are left out, and stay unseen. */
+export function saidIn({ store, people = store.people, items }: Sources, chatId: string, person: string, onlyYours = false): { text: string; items: string[] } | null {
   const everyone = people()
   const chat = store.conversations().find((c) => c.id === chatId)
   if (!chat || chat.members === 'all' || chat.members.length < 2 || !everyone.some((p) => p.candidate && chat.members.includes(p.id))) return null
@@ -45,15 +46,17 @@ export function saidIn({ store, people = store.people, items }: Sources, chatId:
   const wasTold = new Set(all.filter((i) => i.to?.type === 'person' && i.to.personId === person).map(messageOf))
   const isNew = (i: Item) => !seen.has(i.id) && (i.from.type === 'you'
     ? !wasTold.has(messageOf(i)) && !i.id.startsWith(INTRODUCE) && i.text !== ASK_FOR_AGREEMENT && i.outgoing?.state !== 'failed'
-    : i.to?.type === 'you' && !isFrom(i, person) && !isReaction(i.text))
+    : i.to?.type === 'you' && i.from.type === 'person' && chat.members.includes(i.from.personId) && !isFrom(i, person) && !isReaction(i.text))
   const nameOf = (i: Item) => everyone.find((p) => i.to?.type === 'person' && p.id === i.to.personId)?.name ?? 'someone else'
-  const fresh = all.filter(isNew).toSorted((a, b) => a.at.localeCompare(b.at))
+  const unseen = all.filter(isNew).toSorted((a, b) => a.at.localeCompare(b.at))
+  const fresh = onlyYours ? unseen.filter((i) => i.from.type === 'you') : unseen
   const said = [...Map.groupBy(fresh, (i) => (i.from.type === 'you' ? messageOf(i) : i.id)).values()].flatMap((copies): Said[] => {
     const first = copies[0]!
     const by = everyone.find((p) => isFrom(first, p.id))
     return first.from.type === 'you' ? [{ by: null, to: copies.map(nameOf), text: first.text }] : by ? [{ by, to: [], text: first.text }] : []
   })
-  return said.length > 0 ? { text: saidText(said), items: fresh.map((i) => i.id) } : null
+  const isLess = fresh.length < unseen.length
+  return said.length > 0 || isLess ? { text: [said.length > 0 && saidText(said), isLess && LEFT_OUT].filter(Boolean).join('\n\n'), items: fresh.map((i) => i.id) } : null
 }
 
 /** Colleagues introduce the work to a candidate. EverTower brings what they say, and the questions between them. */

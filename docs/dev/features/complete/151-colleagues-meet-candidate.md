@@ -15,6 +15,9 @@ The user wants agents they have already discussed something with to take part in
 
 - Everything that is passed on is quoted, names its author and says that it isn't the user's. It uses the way of messages between agents (`src/server/post.ts`), so the switch that pauses those counts here too.
 - Likely keys are covered.
+- Only the first answer of a colleague to each message in this conversation belongs to it. What they say later is about their own work, and is neither shown there nor passed on (153).
+- A waiting message is dropped when one of the two has left the conversation, or the candidate is employed (153).
+- While messages between agents are paused, and for colleagues in pi, only the user's own words come along with a message of the user. pi asks nobody before it acts, and limits only what comes from agents by itself (153).
 - The candidate still only reads. Colleagues are told not to start or change work.
 - At most 6 questions of the candidate go to colleagues before the user writes again. What colleagues answer to the user isn't passed on by itself, only with the next message.
 - EverTower's own question doesn't count as an answer to something the colleague has asked the user.
