@@ -5,6 +5,7 @@ import type { Item } from '../shared/types.ts'
 
 const LABELS: Record<Label | 'urgent', { words: string; hint?: string; icon: ReactNode }> = {
   forYou: { words: 'For you', icon: <path d="M8 1.6l1.9 4 4.4.6-3.2 3 .8 4.4L8 11.5l-3.9 2.1.8-4.4-3.2-3 4.4-.6z" fill="currentColor" /> },
+  needed: { words: 'Something is missing', hint: 'Only you can provide it', icon: <><circle cx="5.2" cy="8" r="2.7" /><path d="M7.9 8h6M11.6 8v2.6M13.9 8v1.8" /></> },
   question: { words: 'Question', icon: <><path d="M5 5.6a3 3 0 1 1 4.4 2.6C8.4 8.8 8 9.3 8 10.4" /><path d="M8 13.3v.1" /></> },
   done: { words: 'Done', hint: 'Nothing left to do here', icon: <path d="M2.8 8.6l3.4 3.4 7-7.6" /> },
   answered: { words: 'Answered', hint: 'You have written to this session since', icon: <path d="M2.8 8.6l3.4 3.4 7-7.6" /> },

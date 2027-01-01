@@ -137,6 +137,12 @@ it('names the questions that hold a queue, oldest first, and goes on once they a
   q.look()
   expect(status()).toEqual({ first: 'working' })
 })
+it('names every reason at once', () => {
+  sam('idle', ['a', 'b'])
+  items = [said(SAM, 1, 'Shall I?', { forYou: 'open' })]
+  store.addTask(task('first'))
+  expect(queue().state().holdUps['ever-news']).toMatchObject({ kind: 'sessions', more: [{ kind: 'asking', questions: [`${SAM}-1`] }] })
+})
 it.each([
   ['closed', () => sam('offline', [])],
   ['sessions', () => sam('idle', ['a', 'b'])],

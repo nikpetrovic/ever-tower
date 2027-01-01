@@ -34,9 +34,27 @@ describe('closing replies', () => {
     expect(states()).toEqual([])
   })
   it('stay open with a question until you type in that console', () => {
-    feed(fx.closing('Which colour?', worker(0)), fx.userTurn('Hi', { ...worker(1, 'other') }))
+    feed(fx.userTurn('Hi', worker(0)), fx.closing('Which colour?', worker(1)))
     expect(states()).toEqual(['open'])
     feed(fx.userTurn('Blue', worker(2)))
+    expect(states()).toEqual(['done'])
+  })
+  it('are settled once you have written to the same agent in another session, but not to another agent', () => {
+    feed(fx.closing('Should I merge it?', worker(0)), fx.userTurn('Hi', { sessionId: 'aw', cwd: '/x/ever-admin', at: at(1) }))
+    expect(states()).toEqual(['open'])
+    feed(fx.userTurn('Go on with the next one', worker(2, 'other')))
+    expect(states()).toEqual(['done'])
+  })
+  it('are settled by a message from EverTower to another session of the same agent', () => {
+    feed(fx.closing('Which colour?', worker(0)), fx.closing('Ready.', worker(1, 'other')))
+    store.addOutgoing({ id: 'r1', at: at(2), to: 'news-worker', text: 'Go on', urgent: false, answers: null, state: 'sent', reason: null, msgId: 'm1' })
+    feed(fx.received('Go on', { ...worker(2, 'other'), msgId: 'm1', name: 'EverTower', from: 'uds:/tmp/cc-socks/9.sock' }))
+    expect(states()).toEqual(['done', null])
+  })
+  it('stay open when they say what only you can provide, without any question', () => {
+    feed(fx.closing('Built.\n\n```needed\nwhat: The key of the dev server\nsteps:\n1. Open the file\n```', worker(0)))
+    expect(states()).toEqual(['open'])
+    feed(fx.userTurn('It is there', worker(1)))
     expect(states()).toEqual(['done'])
   })
   it('are answered by what you type while the agent is busy', () => {

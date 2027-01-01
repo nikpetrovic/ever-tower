@@ -11,6 +11,7 @@ import { memberFor } from './roster.ts'
 import { HOLD, holdId } from './outbox.ts'
 import type { OwnedSession } from './roster.ts'
 import { asksOf, needsApproval } from '../shared/asks.ts'
+import { neededIn } from '../shared/needed.ts'
 import type { Tool } from '../shared/tools.ts'
 import { sentText } from '../shared/broadcast.ts'
 import { isReaction } from '../shared/reactions.ts'
@@ -329,7 +330,7 @@ function forYouState(n: NoteRow, notes: NoteRow[], current: InboxNote[] | null):
   return !now && newer ? 'replaced' : 'done'
 }
 
-function noteItem(n: NoteRow, facts: Facts, settling: OutgoingRow[], d: Directory, current: InboxNote[] | null): Item[] {
+function noteItem(n: NoteRow, facts: Facts, settling: OutgoingRow[], d: Directory, current: InboxNote[] | null, lastWrittenTo: LastWrittenTo): Item[] {
   const worker = d.workerIn(n.repo, n.at)
   const liaison = d.liaisonIn(n.repo, n.at)
   if (!liaison) return []
@@ -340,6 +341,11 @@ function noteItem(n: NoteRow, facts: Facts, settling: OutgoingRow[], d: Director
   const writer = worker && writers.has(worker) ? worker : [...writers].find((w) => d.isWorkerIn(w, n.repo))
   const author = writer && !writers.has(liaison) ? writer : liaison
   const isAnswered = settling.some((o) => o.answers === n.id && o.to === author)
+  const state = () => {
+    const found = forYouState(n, facts.notes, current)
+    // Of an old note only the day is known. What was written on that day may have come before it.
+    return found === 'open' && lastWrittenTo(author) > time(n.at) + (n.dateOnly ? DAY_MS : 0) ? 'done' : found
+  }
   // A note that moved to "Needs the user" is for the user from then on. A liaison's goes to its worker, who asks the user.
   const isForUser = (author !== liaison || !worker) && (n.section === 'user' || current?.some((c) => c.section === 'user' && c.text === n.text))
   const reader = author !== liaison ? liaison : worker
@@ -347,7 +353,7 @@ function noteItem(n: NoteRow, facts: Facts, settling: OutgoingRow[], d: Director
   return [{
     id: n.id, kind: 'within', via: 'note', at: n.at, dateOnly: n.dateOnly, from: { type: 'person', personId: author },
     to: isForUser ? { type: 'you' } : { type: 'person', personId: reader! },
-    text: n.text, summary: null, delivery: null, edited: n.edited, isInfo: n.section === 'info' && !isForUser, forYou: isForUser ? (isAnswered ? 'done' : forYouState(n, facts.notes, current)) : null, outgoing: null,
+    text: n.text, summary: null, delivery: null, edited: n.edited, isInfo: n.section === 'info' && !isForUser, forYou: isForUser ? (isAnswered ? 'done' : state()) : null, outgoing: null,
   }]
 }
 
@@ -365,8 +371,17 @@ function updateItems(facts: Facts, d: Directory, config: Config): Item[] {
 
 const otherTool = (tool: Tool) => (tool === 'claude' ? {} : { tool })
 
+const DAY_MS = 24 * 60 * 60 * 1000
+/** When the user last wrote to an agent, in any of its sessions but the given one. */
+type LastWrittenTo = (personId: string, exceptSession?: string) => number
+function writtenTo({ typed }: Facts, replies: Map<ReceiptRow, OutgoingRow>, d: Directory): LastWrittenTo {
+  const all = [...typed, ...[...replies].filter(([, o]) => isPersonal(o) && !o.removes).map(([r]) => r)]
+  const last = new Map([...Map.groupBy(all, (r) => r.sessionId)].map(([id, own]) => [id, { personId: d.personForSession(id), at: Math.max(...own.map((r) => time(r.at))) }]))
+  return (personId, exceptSession) => Math.max(-Infinity, ...[...last].filter(([id, l]) => l.personId === personId && id !== exceptSession).map(([, l]) => l.at))
+}
+
 /** What agents write to the user in their consoles. A question waits until the user reacts there or here, or the same session asks again. */
-function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<ReceiptRow, OutgoingRow>, d: Directory, speaks: ReturnType<typeof speaksToYou>, { chatAt, isSettled }: Chats): Item[] {
+function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<ReceiptRow, OutgoingRow>, d: Directory, speaks: ReturnType<typeof speaksToYou>, { chatAt, isSettled }: Chats, lastWrittenTo: LastWrittenTo): Item[] {
   // Every turn ends with one, also when only another agent wrote. A liaison's are then for nobody.
   const isToYou = (c: ClosingRow) => speaks(c.sessionId, c.at)
   const lastIn = (all: { sessionId: string; at: string }[]) => {
@@ -376,11 +391,14 @@ function closingItems(facts: Facts, settling: OutgoingRow[], replies: Map<Receip
   const lastTyped = lastIn(facts.typed)
   const lastFromHere = lastIn([...replies].filter(([, o]) => isPersonal(o)).map(([r]) => r))
   const lastClosing = lastIn(facts.closings)
-  const asking = facts.closings.filter((c) => asksOf(c.text).length > 0 && isToYou(c))
+  const asking = facts.closings.filter((c) => (asksOf(c.text).length > 0 || neededIn(c.text).length > 0) && isToYou(c))
   const newestQuestion = new Map(asking.map((c) => [c.sessionId, c]))
   const answered = new Set(settling.map((o) => o.answers))
   const stateOf = (c: ClosingRow): Item['forYou'] => {
     if (lastTyped(c) > time(c.at) || isSettled(c.sessionId, c.at)) return 'done'
+    // The user has gone on with this agent elsewhere, so nothing waits here any more. It approves nothing.
+    const personId = d.personForSession(c.sessionId)
+    if (personId && lastWrittenTo(personId, c.sessionId) > time(c.at)) return 'done'
     // An answer from here approves nothing. Without one in the console, the agent's next reply says what is still open.
     const isEnough = lastClosing(c) > time(c.at) || !needsApproval(c.text)
     if ((answered.has(c.recordId) || lastFromHere(c) > time(c.at)) && isEnough) return 'done'
@@ -450,6 +468,7 @@ export function createJoiner(store: Store) {
     const settling = facts.outgoing.filter((o) => counts(o) && (read.has(o) || o.state === 'sending' || o.state === 'sent'))
     const answering = new Map([...replies].filter(([, o]) => counts(o)))
     const chatAt = chatsOf(facts, replies)
+    const lastWrittenTo = writtenTo(facts, answering, d)
     const chats = { chatAt, isSettled: settledInChat(facts, answering, chatAt) }
     const others = { ...facts, receipts: facts.receipts.filter((r) => !replies.has(r)), sends: facts.sends.filter((s) => !answers.has(s)) }
     const asides = store.asides()
@@ -457,7 +476,7 @@ export function createJoiner(store: Store) {
     // Nobody is left who could take the answer. A note stays: it is in the project, for whoever works there now.
     const withoutFormer = (i: Item): Item => (i.forYou === 'open' && i.via !== 'note' && d.isFormer(i.from) ? { ...i, forYou: 'done' } : i)
     const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
-    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, read, d), ...answerItems(settling, answers, d, chats), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks, chats)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(withoutFormer).map(putAside)
+    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, read, d), ...answerItems(settling, answers, d, chats), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null, lastWrittenTo)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks, chats, lastWrittenTo)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(withoutFormer).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
   }
   const writtenAt = (note: InboxNote): string | undefined => {

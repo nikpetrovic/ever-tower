@@ -134,6 +134,17 @@ describe('a note you answered', () => {
   })
 })
 
+describe('a note whose author you have written to since', () => {
+  it('is settled, also without naming the note', () => {
+    byWorker()
+    joiner.applyNote('ever-news', { section: 'user', text: 'Pick a colour', date: null, edited: false }, at(0), false)
+    feed(arrives('Go on with the next one', { msgId: 'm1', session: 'nw' }))
+    expect(items().find((i) => i.via === 'note')).toMatchObject({ forYou: 'open' })
+    add({ to: 'news-worker', at: at(1), state: 'sent', msgId: 'm1', text: 'Go on with the next one' })
+    expect(items().find((i) => i.via === 'note')).toMatchObject({ forYou: 'done' })
+  })
+})
+
 describe('an answer that went to several people', () => {
   const note = { section: 'user' as const, text: 'Pick a colour', date: null, edited: false }
   const answered = (o: Partial<OutgoingRow>) => {

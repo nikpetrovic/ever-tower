@@ -3,6 +3,7 @@ import type { Item, Person } from '../shared/types.ts'
 import { EMPTY_DRAFT, receiverFor } from './draft.ts'
 import type { Draft } from './draft.ts'
 import { DirectoryContext } from './people.tsx'
+import { NeededDone } from './NeededDone.tsx'
 import { SendBox } from './SendBox.tsx'
 import { useSend } from './useSend.ts'
 
@@ -25,6 +26,7 @@ export function TaskAnswer({ worker, items, question }: { worker: Person; items:
   if (why) return <p className="hint">{why}</p>
   return (
     <div className="decision">
+      {asked && !question && <NeededDone item={asked} />}
       <label htmlFor={`answer-${question?.id ?? worker.id}`}>Your answer to {worker.name}</label>
       <SendBox id={`answer-${question?.id ?? worker.id}`} rows={3} maxLength={10_000} text={draft.text} placeholder="Shift+Enter starts a new line." onText={(text) => setDraft({ ...draft, text })} onEnter={submit} />
       <button type="button" className="primary" disabled={!isReady} onClick={submit}>{busy ? 'Sending…' : 'Send'}</button>

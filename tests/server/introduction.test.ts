@@ -36,6 +36,12 @@ describe('the introduction', () => {
     expect(about('news-liaison')).toContain('Never contact me on your own')
     expect(about('news-worker')).not.toContain('Never contact me')
   })
+  it('tells everyone who talks with the user how to ask for what only the user can provide', () => {
+    const { people } = testConfig
+    const about = (id: string) => introductionFor(people.find((p) => p.id === id)!, people)
+    expect(about('news-worker')).toContain('```needed')
+    expect(about(nora)).not.toContain('```needed')
+  })
   it('tells only an auditor where the reports belong', () => {
     const { people } = testConfig
     const worker = people.find((p) => p.id === 'news-worker')!

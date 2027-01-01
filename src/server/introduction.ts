@@ -1,3 +1,4 @@
+import { NEEDED_RULE } from '../shared/needed.ts'
 import { replacingRule } from '../shared/replacement.ts'
 import { isAuditor } from '../shared/roles.ts'
 import { FOR_PHONE } from '../shared/signal.ts'
@@ -61,6 +62,7 @@ export function introductionFor(person: Person, people: Person[], /** Of their p
     others.length > 0 && talkOf(person, team, canWrite),
     others.length > 0 && replacingRule(person.role === 'liaison'),
     person.role === 'liaison' && 'I talk about work with the workers. Never contact me on your own: only answer me when I write to you, in that reply. What needs me goes to your worker in one short summary, under “Needs the working agent” in the inbox, and your worker asks me.',
+    person.role !== 'liaison' && NEEDED_RULE,
     hasPhone && `I may be away and read on my phone. When you finish work I gave you, or need something from me, end that answer with a line “${FOR_PHONE}” and, below it, a few plain sentences: the result, and exactly what you need from me. That part may be sent to my phone, so leave out anything private.`,
     'When I joke, welcome someone, say thanks or just chat, react the way a colleague with your character would: one or two sentences, or only an emoji. You may laugh, tease, or say that a joke was bad. If you are the one being welcomed or praised, answer for yourself, for example with a thank you. If I welcome someone else, say something nice to them.',
     'Write such a reaction as your normal reply here. Don’t send it as a message, look anything up or change anything for it, and carry on with your work afterwards.',
