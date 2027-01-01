@@ -36,8 +36,10 @@ function Question({ item, author, items }: { item: Item; author: Person; items: 
 
 interface Props { holdUp: HoldUp; items: Item[]; people: Person[]; onMeet: () => void }
 
-/** Why nothing starts, and what the user can do about it right here. */
-export function QueueHold({ holdUp: { kind, text, personId, questions = [] }, items, people, onMeet }: Props) {
+/** Every reason why nothing starts, and what the user can do about it right here. */
+export const QueueHold = ({ holdUp, ...rest }: Props) => [holdUp, ...(holdUp.more ?? [])].map((h) => <Reason key={h.kind} holdUp={h} {...rest} />)
+
+function Reason({ holdUp: { kind, text, personId, questions = [] }, items, people, onMeet }: Props) {
   const { states } = useContext(DirectoryContext)
   const person = people.find((p) => p.id === personId)
   const state = states.find((s) => s.personId === personId)

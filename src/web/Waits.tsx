@@ -8,10 +8,10 @@ export function Waits({ waits, onGo }: { waits: Wait[]; onGo: (target: WaitTarge
     <section className="waits" aria-label="Who is waiting">
       <h2>Who is waiting</h2>
       <ul>
-        {waits.map(({ person, project, isForUser, text, button, target }) => (
+        {waits.map(({ person, project, isForUser, isMissing, text, button, target }) => (
           <li key={`${person?.id ?? project} ${text}`} className={isForUser ? 'for-you' : undefined}>
             {person ? <PersonButton person={person} size={36} /> : <span className="face stranger" style={{ width: 36, height: 36 }} aria-hidden="true">?</span>}
-            <span><b>{person?.name ?? project}</b>{isForUser && <small className="pill needsYou">Waits for you</small>}<br />{text}</span>
+            <span><b>{person?.name ?? project}</b>{isForUser && <small className={`pill ${isMissing ? 'missing' : 'needsYou'}`}>{isMissing ? 'Something is missing' : 'Waits for you'}</small>}<br />{text}</span>
             <button type="button" className="button" onClick={() => onGo(target)}>{button}</button>
           </li>
         ))}

@@ -1,7 +1,8 @@
 import { gist } from './short.ts'
+import { neededIn } from './needed.ts'
 import type { Item } from './types.ts'
 
-export type Label = 'forYou' | 'answered' | 'question' | 'done' | 'aside' | 'replaced' | 'info' | 'note' | 'editedNote' | 'update'
+export type Label = 'forYou' | 'needed' | 'answered' | 'question' | 'done' | 'aside' | 'replaced' | 'info' | 'note' | 'editedNote' | 'update'
 
 /** Marked as finished, at the start or anywhere later as DONE. */
 export const isDone = (text: string): boolean => /^\[done\b/i.test(text) || /\bDONE\b/.test(text)
@@ -18,7 +19,7 @@ export function labelsOf(item: Item): Label[] {
   if (item.aside) return ['aside']
   if (item.kind === 'update') return ['update']
   if (item.kind === 'closing') {
-    const closing = { open: ['forYou', 'question'], done: ['answered'], replaced: ['replaced'] } as const
+    const closing = { open: ['forYou', neededIn(item.text).length > 0 ? 'needed' : 'question'], done: ['answered'], replaced: ['replaced'] } as const
     return item.forYou ? [...closing[item.forYou]] : ['info']
   }
   if (item.forYou === 'done' || item.forYou === 'replaced') return [item.forYou]

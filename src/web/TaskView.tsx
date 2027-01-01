@@ -6,6 +6,7 @@ import { STATUS_TEXT } from '../shared/tasks.ts'
 import type { Task } from '../shared/tasks.ts'
 import type { Person } from '../shared/types.ts'
 import { send } from './api.ts'
+import { neededBlocks, withoutNeeded } from '../shared/needed.ts'
 import { MessageText } from './MessageText.tsx'
 import { Face } from './people.tsx'
 import { contentOf } from './TaskEditor.tsx'
@@ -52,7 +53,7 @@ export function TaskView({ task, all, progress, worker, isFirst, author, isKnown
         <span className={`pill ${status}`}>{STATUS_TEXT[status]}</span>
       </header>
       <TaskProgress task={task} progress={progress} worker={worker?.name ?? (task.lead ? 'The research lead' : 'The worker')} />
-      {task.report && (status === 'needsYou' || needsDecision(task, all)) && <div className="task-report">{part(status === 'needsYou' ? `What the ${task.lead ? 'lead' : 'worker'} said last` : 'Result', task.report)}</div>}
+      {task.report && (status === 'needsYou' || needsDecision(task, all)) && <div className="task-report">{part(status === 'needsYou' ? `What the ${task.lead ? 'lead' : 'worker'} said last` : 'Result', status === 'needsYou' ? withoutNeeded(task.report) : task.report)}{status === 'needsYou' && neededBlocks(task.report) !== '' && <MessageText text={neededBlocks(task.report)} />}</div>}
       {status === 'needsYou' && answer}
       {status === 'waiting' && waits && <p className="role">{waits}</p>}
       {request && !onRequest && status === 'draft' && before.length > 0 && <p className="role">Starts after {before.map((b) => `“${b.title}”`).join(' and ')}</p>}

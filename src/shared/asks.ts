@@ -1,3 +1,4 @@
+import { neededIn } from './needed.ts'
 import type { Console, Item, Person, PersonState } from './types.ts'
 
 const segmenter = new Intl.Segmenter('en', { granularity: 'sentence' })
@@ -93,7 +94,8 @@ export function placeOf(item: Item, state: PersonState | undefined, tool?: Perso
 
   const context = askingPart(item)
   const questions = questionsIn(context)
-  const asks = questions.length > 0 ? questions : [item.text]
+  // What only the user can provide asks for nothing else, whatever the rest of the message says.
+  const asks = questions.length > 0 ? questions : neededIn(item.text).length > 0 ? [] : [item.text]
   const approvals = asks.map((a) => (tool ? [] : approvalsIn(a, context)))
   const actions = [...new Set(approvals.flat())]
   const needsConsole = asks.map((a, i) => approvals[i]!.length > 0 || ELSEWHERE.test(a))

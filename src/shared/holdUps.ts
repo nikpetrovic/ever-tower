@@ -5,7 +5,7 @@ import type { Task } from './tasks.ts'
 export type HoldUpKind = 'asking' | 'closed' | 'sessions' | 'role' | 'none' | 'task' | 'busy' | 'before' | 'decision'
 /** Where a chain of waiting tasks begins, when the user can do something there. */
 export interface Cause { repo: string; text: string; task?: string }
-export interface HoldUp { kind: HoldUpKind; text: string; personId?: string; /** The open messages, oldest first. */ questions?: string[]; cause?: Cause }
+export interface HoldUp { kind: HoldUpKind; text: string; personId?: string; /** The open messages, oldest first. */ questions?: string[]; cause?: Cause; /** What else has to end before anything starts. */ more?: HoldUp[] }
 
 /** Only the user can end these. The rest ends by itself, or is counted with its task. */
 const FOR_USER: readonly HoldUpKind[] = ['asking', 'closed', 'sessions', 'role', 'none']

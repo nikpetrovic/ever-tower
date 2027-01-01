@@ -1,5 +1,6 @@
 import { askingPart, asksApproval, asksIn, placeOf, toolOf } from './asks.ts'
 import { isYesNo } from './answers.ts'
+import { neededIn } from './needed.ts'
 import type { Item, Person, PersonState } from './types.ts'
 
 const WANTS_SECRET = /\b(?:password|passphrase|passcode|credential|secret|(?:api|access|private|license)[\s_-]?key|(?:access|api|auth\w*)[\s_-]?token)s?\b/i
@@ -9,7 +10,7 @@ export const wantsSecret = (item: Item): boolean => WANTS_SECRET.test(askingPart
 
 /** Whether a reply can be suggested: the message waits for an answer that can be given here, and wants no password. Nobody should say yes too easily, so not for an approval either. */
 export const canSuggest = (item: Item, state: PersonState | undefined, author: Person | undefined): boolean =>
-  item.from.type === 'person' && placeOf(item, state, toolOf(item, author))?.place === 'here' && !wantsSecret(item) && !asksApproval(item)
+  item.from.type === 'person' && placeOf(item, state, toolOf(item, author))?.place === 'here' && neededIn(item.text).length === 0 && !wantsSecret(item) && !asksApproval(item)
 
 /** A reply without any help, for questions with yes or no. */
 export function fixedReply(item: Item): string | null {

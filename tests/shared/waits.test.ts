@@ -40,6 +40,20 @@ describe('who waits for what', () => {
       .toMatchObject([{ isForUser: true, text: 'sam has several open sessions. Close all but one. “build” starts after that.', button: 'See what to do' }])
     expect(find({ tasks, people: [alex], holdUps: { 'ever-news': { kind: 'none', text: 'ever-news has no worker yet.' } } })).toMatchObject([{ person: null, project: 'ever-news', isForUser: true }])
   })
+  it('names every reason of a queue at once', () => {
+    const more: HoldUp[] = [{ kind: 'asking', text: 'sam is waiting for an answer from you.', questions: ['q1'] }]
+    expect(find({ tasks: [task('build')], holdUps: hold({ kind: 'sessions', text: 'sam has several open sessions. Close all but one.', more }) }))
+      .toMatchObject([{ text: 'sam has several open sessions. Close all but one. Has a question for you. “build” starts after that.', button: 'See what to do' }])
+  })
+  it('says what is missing, in a queue, in a task, and without any task', () => {
+    const text = 'Built.\n\n```needed\nwhat: The server key\nsteps:\n1. Open the file\n```'
+    const items = [{ ...question('q1', 'sam'), text }]
+    expect(find({ items })).toMatchObject([{ text: 'Needs something only you can provide: The server key.', button: 'See what to do', isMissing: true, target: { item: 'q1' } }])
+    expect(find({ items, tasks: [task('build')], holdUps: hold({ kind: 'asking', text: 'T', questions: ['q1'] }) }))
+      .toMatchObject([{ text: 'Needs something only you can provide: The server key. “build” starts after that.', button: 'See what to do', isMissing: true }])
+    expect(find({ items, tasks: [task('now', { status: 'needsYou', startedAt: '2027-01-01T11:00:00.000Z', report: text })] }))
+      .toMatchObject([{ text: 'Can’t go on with “now”. Needs something only you can provide: The server key.', button: 'See what to do', isMissing: true }])
+  })
   it('shows a task that needs the user, and nobody who is simply at work', () => {
     const tasks = [task('now', { status: 'working', startedAt: '2027-01-01T11:00:00.000Z' }), task('next')]
     expect(find({ tasks, holdUps: hold({ kind: 'task', text: 'sam has another task.' }) })).toEqual([])

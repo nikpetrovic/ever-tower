@@ -90,12 +90,17 @@ export function createQueue({ store, items, states, send, now = () => new Date()
     const because = (kind: HoldUp['kind'], text: string, more: Partial<HoldUp> = {}): HoldUp => ({ kind, text, personId: worker.id, ...more })
     if (store.tasks().some((t) => isSameQueue(t, place) && (t.status === 'working' || t.status === 'needsYou'))) return because('task', `${worker.name} has another task.`)
     const state = states().find((s) => s.personId === worker.id)
-    if (!state || state.sessions.length === 0) return because('closed', `${worker.name} isn’t running.`)
-    if (state.roleProblem) return because('role', `The role of ${worker.name} isn’t active at the moment.`)
-    if (state.sessions.length > 1) return because('sessions', `${worker.name} has several open sessions. Close all but one.`)
+    const isOpen = state !== undefined && state.sessions.length > 0
     const questions = questionsOf(worker)
-    if (questions.length > 0) return because('asking', `${worker.name} is waiting for an answer from you.`, { questions })
-    return state.status === 'idle' ? null : because('busy', `${worker.name} is still busy.`)
+    // All of them at once, so that the user doesn't end one only to find the next.
+    const [first, ...more] = [
+      !isOpen && because('closed', `${worker.name} isn’t running.`),
+      isOpen && state.roleProblem && because('role', `The role of ${worker.name} isn’t active at the moment.`),
+      isOpen && state.sessions.length > 1 && because('sessions', `${worker.name} has several open sessions. Close all but one.`),
+      questions.length > 0 && because('asking', `${worker.name} is waiting for an answer from you.`, { questions }),
+    ].filter((h) => h !== false && h !== undefined)
+    if (first) return { ...first, ...(more.length > 0 && { more }) }
+    return state!.status === 'idle' ? null : because('busy', `${worker.name} is still busy.`)
   }
 
   /** Where a chain of waiting tasks begins. Undefined when it goes on without the user. */
