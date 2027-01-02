@@ -114,6 +114,16 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
     if (store.isMailPaused()) return 'no'
     return person?.candidate === true || (console ?? person)?.tool !== 'pi' ? 'yes' : 'limited'
   }
+  /** What EverTower itself brings to a session goes one after another, so that nothing overtakes the limit that comes with an agent's words. */
+  const bringing = new Map<string, Promise<unknown>>()
+  const alone = <T>({ personId, session }: Receiver, work: () => Promise<T>): Promise<T> => {
+    const key = sessionKey(personId, session)
+    const turn = (bringing.get(key) ?? Promise.resolve()).then(work, work)
+    bringing.set(key, turn)
+    const end = () => { if (bringing.get(key) === turn) bringing.delete(key) }
+    turn.then(end, end)
+    return turn
+  }
   const passText = async (to: string, session: string, message: PiMessage): Promise<SendOutcome> => {
     // The session decides, not the person: an older one may be in another tool.
     const console = states().find((s) => s.personId === to)?.consoles?.find((c) => c.name === session)
@@ -123,10 +133,11 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
     const sessionId = console?.sessionId
     if (!link || !sessionId) return { ok: false, reason: `This ${TOOL_NAMES[tool]} session is no longer open.`, unknown: false }
     if (tool !== 'pi' || !message.colleague) return link.send(sessionId, message)
-    // The time before it is sent: only what the user writes after that lifts the limit.
-    const at = new Date().toISOString()
+    // Saved before it is sent: only what the user writes after that lifts the limit.
+    const before = store.limitedAt(sessionId)
+    store.setLimited(sessionId, new Date().toISOString())
     const outcome = await link.send(sessionId, message)
-    if (outcome.ok || outcome.unknown) store.setLimited(sessionId, at)
+    if (!outcome.ok && !outcome.unknown) store.setLimited(sessionId, before)
     return outcome
   }
   const open = async (row: OutgoingRow, sleeper: string): Promise<Woken> => {
@@ -212,9 +223,11 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
     /** A message from another agent. */
     async passOn(to: Receiver, { id, text }: { id: string; text: string }): Promise<SendOutcome> {
       checkReceiver(to)
-      return passText(to.personId, to.session, { id, text, urgent: false, colleague: true })
+      return alone(to, () => passText(to.personId, to.session, { id, text, urgent: false, colleague: true }))
     },
     hearsOthers,
+    /** For `staysLimited` and the `carry` after it, which belong together. */
+    alone,
     /** Whether a session in pi was limited after all of this was written, so that it can't lift the limit. */
     staysLimited({ personId, session }: Receiver, rows: Pick<OutgoingRow, 'at'>[]): boolean {
       const at = store.limitedAt(sessionKey(personId, session))
