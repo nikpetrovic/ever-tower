@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react'
 import { doneText, neededIn } from '../shared/needed.ts'
 import type { Item } from '../shared/types.ts'
-import { EMPTY_DRAFT, receiverFor } from './draft.ts'
+import { EMPTY_DRAFT, receiverFor, sessionOf } from './draft.ts'
 import type { Draft } from './draft.ts'
 import { DirectoryContext } from './people.tsx'
 import { useSend } from './useSend.ts'
@@ -12,7 +12,7 @@ export function NeededDone({ item }: { item: Item }) {
   const needed = neededIn(item.text)
   const { from } = item
   const author = from.type === 'person' ? people.find((p) => p.id === from.personId) : undefined
-  const session = states.find((s) => s.personId === author?.id)?.consoles?.find((c) => c.sessionId === item.sessionId)?.name
+  const session = sessionOf(item, states)
   const [lastTry, setLastTry] = useState<Draft['lastTry']>(null)
   const [sent, setSent] = useState(false)
   const draft: Draft = { ...EMPTY_DRAFT, lastTry, text: doneText(needed), answers: { itemId: item.id, personId: author?.id ?? '', quote: '' }, sessions: author && session ? { [author.id]: session } : {} }

@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react'
 import type { Item, Person } from '../shared/types.ts'
-import { EMPTY_DRAFT, receiverFor } from './draft.ts'
+import { EMPTY_DRAFT, receiverFor, sessionOf } from './draft.ts'
 import type { Draft } from './draft.ts'
 import { quoteOf } from '../shared/tags.ts'
 import { DirectoryContext } from './people.tsx'
@@ -13,7 +13,7 @@ export function useWriteTo(worker: Person, about: Item | undefined, /** The mess
   const [inner, setInner] = useState<Draft>(EMPTY_DRAFT)
   const draft = own?.draft ?? inner
   const setDraft = own?.onDraft ?? setInner
-  const session = states.find((s) => s.personId === worker.id)?.consoles?.find((c) => c.sessionId !== undefined && c.sessionId === about?.sessionId)?.name
+  const session = about && sessionOf(about, states)
   const quote = own && answers ? quoteOf(answers) : ''
   const full: Draft = draft.edits ? draft : { ...draft, text: quote + draft.text, answers: answers ? { itemId: answers.id, personId: worker.id, quote } : null, sessions: { ...(own && draft.sessions), ...(session && { [worker.id]: session }) } }
   const { busy, error, send } = useSend(full, people, ({ lastTry }) => setDraft({ ...draft, lastTry }), { isChat: true, ...(about?.chat && { chat: about.chat }) })

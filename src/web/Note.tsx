@@ -7,7 +7,7 @@ import type { Item } from '../shared/types.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { send } from './api.ts'
 import { EditMessage } from './EditMessage.tsx'
-import { withAnswer, withOldMessage } from './draft.ts'
+import { sessionOf, withAnswer, withOldMessage } from './draft.ts'
 import type { Draft } from './draft.ts'
 import { Labels } from './Labels.tsx'
 import { MessageBody } from './MessageBody.tsx'
@@ -48,7 +48,6 @@ export function useNotes({ feed, draft, onDraft, onShow, chatSize }: Options) {
   const { people, everyone, states } = useContext(DirectoryContext)
   const [failed, setFailed] = useState(false)
   const lastClick = useRef(0)
-  const sessionOf = (i: Item) => (i.sessionId ? states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === i.sessionId)?.name : undefined)
   const isAnswered = (i: Item) => feed.some((x) => x.outgoing?.answers === i.id && x.outgoing.state !== 'failed')
   /** Only for those who didn't get it. */
   const again = (i: Item): Draft => {
@@ -69,8 +68,8 @@ export function useNotes({ feed, draft, onDraft, onShow, chatSize }: Options) {
   const setAside = (i: Item, aside: boolean) =>
     send(aside ? 'PUT' : 'DELETE', `/api/items/${encodeURIComponent(i.id)}/aside`).then(() => setFailed(false), () => setFailed(true))
   const note = (i: Item) => (
-    <Note key={i.id} item={i} size={chatSize ?? Infinity} answers={(shown) => !draft.edits && <ReadyAnswers item={i} shown={shown} session={sessionOf(i)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
-      {!draft.edits && canAnswer(i) && placeFor(i)?.place !== 'console' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i)))}>Answer</button>}
+    <Note key={i.id} item={i} size={chatSize ?? Infinity} answers={(shown) => !draft.edits && <ReadyAnswers item={i} shown={shown} session={sessionOf(i, states)} isAnswered={isAnswered(i)} draft={draft} onDraft={onDraft} lastClick={lastClick} />} actions={<>
+      {!draft.edits && canAnswer(i) && placeFor(i)?.place !== 'console' && <button type="button" onClick={() => onDraft(withAnswer(draft, i, sessionOf(i, states)))}>Answer</button>}
       {i.forYou === 'open' && <button type="button" onClick={() => void setAside(i, true)}>Not needed</button>}
       {i.aside && <button type="button" onClick={() => void setAside(i, false)}>Still needed</button>}
       <EditMessage item={i} feed={feed} draft={draft} onDraft={onDraft} chatSize={chatSize} />

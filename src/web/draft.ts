@@ -21,6 +21,10 @@ export const EMPTY_DRAFT: Draft = { text: '', answers: null, urgent: false, sess
 
 export interface DraftReceiver { person: Person; sessions: string[]; session: string | null; /** The chosen session, when it is no longer open. */ closed: string | null; /** Nobody is awake: sending opens this session again. */ asleep?: Asleep; /** Why nothing can be sent to them. */ blocked?: string; /** The session is the one the user has chosen for all messages. */ isSettled?: true; /** The session the user had chosen for all messages is closed. */ lost?: string; /** The user hasn't chosen the session. */ isDefault?: true }
 
+/** The open session a message came from, which gets the answer. */
+export const sessionOf = ({ sessionId }: Pick<Item, 'sessionId'>, states: PersonState[]): string | undefined =>
+  (sessionId ? states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === sessionId)?.name : undefined)
+
 /** What the server needs to know about a receiver. */
 export const addressOf = ({ person, session, asleep }: DraftReceiver): { personId: string; session: string; wake?: string } =>
   ({ personId: person.id, session: session!, ...(asleep && { wake: asleep.sessionId }) })

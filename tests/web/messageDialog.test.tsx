@@ -73,6 +73,14 @@ it('asks which session gets it when there are several', async () => {
   expect(box().getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true)
   expect(box().queryByText(/Answer in your conversation/)).toBeNull()
 })
+it('sends a one-click answer to the session that asked, not to the chosen one', async () => {
+  const two = open('admin-worker', 'One', 'Two')
+  const state: PersonState = { ...two, consoles: two.consoles!.map((c, i) => ({ ...c, sessionId: `s${i + 1}` })), chosen: { name: 'One', isOpen: true } }
+  show([closing('admin-worker', 'Should it be blue?', { id: 'c1', forYou: 'open', sessionId: 's2' })], [state])
+  await answer()
+  await userEvent.click(await box().findByRole('button', { name: 'Yes' }))
+  await waitFor(() => expect(sent()).toMatchObject({ to: [{ personId: 'admin-worker', session: 'Two' }], answers: 'c1' }))
+})
 it('warns of a password before it is sent', async () => {
   show([info])
   await answer()
