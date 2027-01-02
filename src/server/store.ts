@@ -411,6 +411,10 @@ export function openStore(file: string, config: Config) {
       run('UPDATE letters SET state = ? WHERE id = ?', state, id)
       if (state === 'failed') run('UPDATE sends SET ok = 0 WHERE id = ?', id)
     },
+    /** One that failed gets a new chance. */
+    retryLetter(id: string): void {
+      if (run("UPDATE letters SET state = 'waiting', tries = 0 WHERE id = ? AND state = 'failed'", id)) run('UPDATE sends SET ok = NULL WHERE id = ?', id)
+    },
     /** For the start: nobody knows whether these have arrived. */
     forgetPosting: () => run("UPDATE letters SET state = 'unknown' WHERE state = 'sending'"),
     /** In both directions. */

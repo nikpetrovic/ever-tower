@@ -37,7 +37,7 @@ beforeEach(() => {
   courier = vi.fn(async () => ({ ok: true, msgId: 'm1', exact: true }))
   const outbox = createOutbox({ store, courier, states: collector.states, onChange: collector.outgoingChanged })
   suggester = vi.fn<Suggester>(async () => 'Use blue.')
-  app = buildServer({ config, store, collector, outbox, suggester, post: { state: () => ({ paused, limited: [], cant: {} }), pause: (next) => { paused = next }, subscribe: () => () => {} } })
+  app = buildServer({ config, store, collector, outbox, suggester, post: { state: () => ({ paused, limited: [], cant: {} }), pause: (next) => { paused = next }, subscribe: () => () => {}, passReply: () => 'Nobody is addressed' } })
 })
 afterEach(() => app.close())
 
@@ -46,6 +46,10 @@ describe('server', () => {
     const s = await state()
     expect(s.people).toHaveLength(4)
     expect(s).toMatchObject({ items: [], warnings: [], conversations: { length: 5 }, states: { length: 4 } })
+  })
+  it('passes a reply on only when there is one, and says why it can’t', async () => {
+    expect((await call('POST', '/api/items/nothing/pass', { to: 'news-worker' })).statusCode).toBe(404)
+    expect((await call('POST', '/api/items/nothing/pass', {})).statusCode).toBe(400)
   })
   it('rejects a foreign Host or Origin', async () => {
     expect((await call('GET', '/api/state', undefined, { host: 'evil.example' })).statusCode).toBe(403)

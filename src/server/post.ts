@@ -1,10 +1,12 @@
-import { isStillMarked, letterText } from '../shared/letter.ts'
+import { isStillMarked, letterText, LONGEST_LETTER } from '../shared/letter.ts'
 import { meetingText } from '../shared/meeting.ts'
+import { shorten } from '../shared/short.ts'
+import { isPassed, passedId } from './missed.ts'
 import type { MailState } from '../shared/letter.ts'
 import { withoutSecrets } from '../shared/mask.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Tool } from '../shared/tools.ts'
-import type { Person, PersonState, TowerEvent } from '../shared/types.ts'
+import type { Item, Person, PersonState, TowerEvent } from '../shared/types.ts'
 import { reachableSession } from './catchUp.ts'
 import type { SendOutcome } from './courier.ts'
 import type { AddOnSession, Verdict } from './piLink.ts'
@@ -114,12 +116,12 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
     const people = store.people()
     const [from, to] = [people.find((p) => p.id === letter.from), people.find((p) => p.id === letter.to)]
     const session = sessionFor(letter.to)
-    if (!from || !to || (letter.chat ? !isStillMeeting(letter.chat, [from, to]) : !isColleague(to) || !mayTalk(to))) {
+    if (!from || !to || (letter.chat ? !isStillMeeting(letter.chat, [from, to]) : !isColleague(to) || (!mayTalk(to) && !isPassed(letter.id)))) {
       store.setLetter(letter.id, 'failed')
       return true
     }
     if (session === null) return false
-    const text = letter.chat ? meetingText(from, to, letter.text) : letterText(from, letter.text)
+    const text = letter.chat ? meetingText(from, to, letter.text) : letterText(from, letter.text, mayTalk(from))
     store.beginLetter(letter.id, text)
     const outcome = await pass({ personId: to.id, session }, { id: letter.id, text }).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: false }))
     if (!isSafe(outcome, session, text)) {
@@ -197,6 +199,19 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
         }
       }
       look()
+    },
+    /** Passes a reply on to a colleague it addresses, because the user wants it. Gives the reason when that isn't possible. */
+    passReply({ id, from, text, sessionId = '', missed = [], passed = [] }: Item, to: string): string | null {
+      if (passed.some((p) => p.personId === to)) return null
+      if (from.type !== 'person' || !missed.includes(to)) return 'This message isn’t addressed to them.'
+      if (store.isMailPaused()) return 'Messages between agents are paused. Switch them on in Settings first.'
+      const letter = passedId(id, to)
+      if (store.letter(letter)) store.retryLetter(letter)
+      else store.addLetter({ id: letter, session: sessionId, from: from.personId, to, at: new Date(now()).toISOString(), text: shorten(withoutSecrets(text), LONGEST_LETTER) })
+      failedAt.delete(to)
+      onChange()
+      look()
+      return null
     },
     look,
     state,

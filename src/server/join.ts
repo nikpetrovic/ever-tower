@@ -1,4 +1,5 @@
 import { asked as askedHere } from '../shared/meeting.ts'
+import { withMissed } from './missed.ts'
 import { isCatchUp } from '../shared/catchUp.ts'
 import { isSameRole } from '../shared/roles.ts'
 import { isFromPhone } from '../shared/signal.ts'
@@ -503,8 +504,9 @@ export function createJoiner(store: Store) {
     // Nobody is left who could take the answer. A note stays: it is in the project, for whoever works there now.
     const withoutFormer = (i: Item): Item => (i.forYou === 'open' && i.via !== 'note' && d.isFormer(i.from) ? { ...i, forYou: 'done' } : i)
     const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
-    return withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, read, d), ...answerItems(settling, answers, d, chats), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null, lastWrittenTo)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks, chats, lastWrittenTo)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(withoutFormer).map(putAside)
+    const items = withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, read, d), ...answerItems(settling, answers, d, chats), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null, lastWrittenTo)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks, chats, lastWrittenTo)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(withoutFormer).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
+    return withMissed(items, store.people(), facts, store.meetingLetters())
   }
   const writtenAt = (note: InboxNote): string | undefined => {
     const text = simplify(start(note.text)).trim()

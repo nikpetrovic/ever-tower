@@ -5,6 +5,7 @@ import type { Item } from '../shared/types.ts'
 import { neededBlocks, withoutNeeded } from '../shared/needed.ts'
 import { NeededDone } from './NeededDone.tsx'
 import { MessageText } from './MessageText.tsx'
+import { Missed } from './Missed.tsx'
 import { Reactions } from './Reactions.tsx'
 import { useReading } from './reading.ts'
 
@@ -33,7 +34,7 @@ function Body({ item, actions, startsOpen = false, answers, card }: Props & { ca
   const parts = partsOf(item)
   const isWhole = open || short === null || parts?.hasMore === false
   const reading = useReading(item, answers && isWhole && item.forYou === 'open' ? item.text : null)
-  if (short === null && !actions && !card) return <><MessageText text={noteText(item)} /><Reactions item={item} /></>
+  if (short === null && !actions && !card) return <><MessageText text={noteText(item)} /><Reactions item={item} /><Missed item={item} /></>
   const more = <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</button>
   return (
     <div className="body" ref={reading.all} data-part="all">
@@ -43,6 +44,7 @@ function Body({ item, actions, startsOpen = false, answers, card }: Props & { ca
       <span ref={reading.end} data-part="end" />
       {card}
       <Reactions item={item} />
+      <Missed item={item} />
       <div className="body-actions">
         {short !== null && (open || !parts) && more}
         {actions}

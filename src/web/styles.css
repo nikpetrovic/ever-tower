@@ -793,6 +793,9 @@ input:disabled { background: var(--panel); color: var(--soft); }
 .needed-card h5 { margin: 12px 0 2px; font-size: 14px; }
 .needed-card ol { display: grid; gap: 4px; margin: 0; padding-left: 24px; }
 .needed-card > p { margin: 12px 0 0; color: var(--soft); font-size: 13.5px; }
+.missed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0; padding: 10px 14px; border-left: 3px solid #c98a1b; border-radius: 6px; background: #fff6e3; }
+.missed p { flex: 1 1 240px; margin: 0; }
+.passed { margin: 8px 0; color: var(--soft); font-size: 14px; }
 .needed-done { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; }
 .needed-done button { padding: 8px 18px; border: 0; border-radius: 8px; background: #1c5e30; color: #fff; font-weight: 700; }
 .needed-done button:hover { filter: brightness(1.12); }

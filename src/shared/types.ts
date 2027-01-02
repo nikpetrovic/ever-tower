@@ -197,6 +197,10 @@ export interface Item {
   isInfo?: boolean
   /** For notes, answers and questions to the user: still waiting, finished, or replaced by a newer version. Null for everything else. */
   forYou: 'open' | 'done' | 'replaced' | null
+  /** Colleagues whom a closing reply addresses, and who got nothing of it from EverTower. */
+  missed?: string[]
+  /** Those to whom the user had it passed on. */
+  passed?: { personId: string; isRead: boolean }[]
   /** The user has put it aside without an answer. */
   aside?: true
   /** The conversation it was written in, for the user's messages there and the replies to them. */
