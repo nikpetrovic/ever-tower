@@ -1045,3 +1045,11 @@ p.queue-hold { display: block; }
 .session-said { display: flex; align-items: baseline; gap: 6px; margin: 2px 0; color: var(--soft); font-size: 14px; }
 .closed-session code { padding: 1px 4px; border-radius: 4px; background: #1b2f4214; font-family: var(--console-font); font-size: .9em; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .session-list li { flex-direction: column; align-items: stretch; } }
+
+/* One message, with a place to answer it */
+.dialog.message-dialog { position: relative; width: min(680px, 100%); }
+.message-dialog .close { position: absolute; top: 12px; right: 14px; }
+.message-head { display: flex; align-items: center; gap: 12px; margin: 0 32px 12px 0; }
+.message-dialog .decision { margin-top: 14px; }
+.message-dialog .decision label { margin: 0; }
+.decision.calm { border-color: var(--line); background: var(--panel); }

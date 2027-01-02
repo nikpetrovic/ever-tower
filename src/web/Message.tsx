@@ -5,7 +5,7 @@ import { Labels } from './Labels.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { OutgoingState } from './OutgoingState.tsx'
 import { PartyFace, useParty } from './people.tsx'
-import { RemoveMessage } from './RemoveMessage.tsx'
+import { useMessageActions } from './useMessageActions.tsx'
 
 /** As many as styles.css has. */
 const REPO_COLOURS = 5
@@ -43,12 +43,13 @@ export function Who({ item }: { item: Item }) {
 }
 
 export const Message = memo(function Message({ item, repos }: { item: Item; repos: string[] }) {
+  const actions = useMessageActions(item)
   return (
     <article className={`message ${useItemClass(item, repos)}`}>
       <PartyFace party={item.from} size={36} />
       <Time item={item} />
       <Who item={item} />
-      <MessageBody item={item} actions={item.outgoing && <RemoveMessage item={item} />} />
+      <MessageBody item={item} actions={actions} />
     </article>
   )
 })

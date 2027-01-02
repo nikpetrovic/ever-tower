@@ -10,8 +10,8 @@ import { Time, useItemClass, Who } from './Message.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { MessageList } from './MessageList.tsx'
 import { activityOf, DirectoryContext } from './people.tsx'
-import { RemoveMessage } from './RemoveMessage.tsx'
 import { useLaneDrag } from './useLaneDrag.ts'
+import { useMessageActions } from './useMessageActions.tsx'
 import { useStored } from './useStored.ts'
 
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
@@ -23,6 +23,7 @@ const latestInOthers = (items: Item[], order: LaneOrder) => items.findLast((i) =
 
 function Hop({ item, order, repos }: { item: Item; order: LaneOrder; repos: string[] }) {
   const { from, to, arrow } = laneSpan(item, order)
+  const actions = useMessageActions(item)
   const rails = order.others ? [...order.ids, 'others'] : order.ids
   return (
     <div className="lane-row">
@@ -30,7 +31,7 @@ function Hop({ item, order, repos }: { item: Item; order: LaneOrder; repos: stri
       <article data-others={(order.others && to === order.ids.length) || undefined} className={`hop ${useItemClass(item, repos)}`} style={{ gridColumn: `${from + 1} / ${to + 2}` }}>
         <div className="hop-head"><Who item={item} /><Time item={item} /></div>
         {arrow && <div className={`arrow ${arrow}`} />}
-        <MessageBody item={item} actions={item.outgoing && <RemoveMessage item={item} />} />
+        <MessageBody item={item} actions={actions} />
       </article>
     </div>
   )

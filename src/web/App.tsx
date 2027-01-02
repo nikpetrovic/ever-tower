@@ -25,6 +25,7 @@ import { parseChoice, showEveryone } from './lanes.ts'
 import { Logo } from './Logo.tsx'
 import { Message } from './Message.tsx'
 import { AtWork } from './AtWork.tsx'
+import { MessageDialog } from './MessageDialog.tsx'
 import { MessageList } from './MessageList.tsx'
 import { DirectoryContext, PersonButton } from './people.tsx'
 import { Profile } from './Profile.tsx'
@@ -172,7 +173,11 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const suggests = suggestions === 'on'
   const [sessionsOf, setSessionsOf] = useState<string | null>(null)
   const closeSessions = useCallback(() => setSessionsOf(null), [])
-  const directory = useMemo(() => ({ people, everyone, states, yourPhoto, openPerson, chooseSession, showSessions: setSessionsOf, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
+  const [messageId, setMessageId] = useState<string | null>(null)
+  const closeMessage = useCallback(() => setMessageId(null), [])
+  const openedMessage = allItems.find((i) => i.id === messageId)
+  const messageKey = `message ${messageId}`
+  const directory = useMemo(() => ({ openMessage: setMessageId, people, everyone, states, yourPhoto, openPerson, chooseSession, showSessions: setSessionsOf, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
   const reading = useReadMessages()
   useUsing(state.signal)
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
@@ -280,7 +285,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         </div>}
         {isOnTasks && <main>
           <Notices connected={connected} warnings={warnings} />{changes}
-          <TasksPage place={tasksPlace} onPlace={setTasksPlace} queue={state.queue!} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} items={items} onSaved={reload} onShow={showInList} onMeet={() => setMeeting({})} chats={taskChats} />
+          <TasksPage place={tasksPlace} onPlace={setTasksPlace} queue={state.queue!} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} items={items} onSaved={reload} onShow={setMessageId} onMeet={() => setMeeting({})} chats={taskChats} />
         </main>}
         {isOnSettings && <main>
           <Notices connected={connected} warnings={warnings} />{changes}
@@ -321,6 +326,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {isOnTasks && partner && openChat && <TaskChatPane person={partner} people={people} chats={taskChats}>{chatView}</TaskChatPane>}
         {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
         {everyone.filter((p) => p.id === sessionsOf).map((p) => <DuplicatesDialog key={p.id} person={p} onClose={closeSessions} />)}
+        {openedMessage && <MessageDialog key={openedMessage.id} item={openedMessage} feed={allItems} draft={drafts[messageKey] ?? EMPTY_DRAFT} onDraft={(next) => setDrafts((all) => ({ ...all, [messageKey]: next }))} onClose={closeMessage} onShowInList={(id) => { closeMessage(); showInList(id) }} />}
         {replacing && <ReplaceDialog person={replacing} people={people} states={states} onClose={closeReplacing} onSaved={reload} />}
         {profile && <Profile key={profile.id} person={profile} onReplace={state.replacements && (() => setReplacing(profile))} cantWrite={state.mail?.cant[profile.id]} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onChat={startChat} workflows={state.workflows} onWorkflows={openWorkflows} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
       </div>
