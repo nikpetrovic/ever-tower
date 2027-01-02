@@ -30,10 +30,18 @@ interface Props {
   onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; mail?: MailState | undefined; onSignal: () => void; places?: Place[] | undefined; isOnSettings?: boolean; onSettings: () => void
 }
 
-function WorkingIn({ person }: { person: Person }) {
+/** What someone works on, or else their role, as at the top of the lanes. Always one line. */
+function About({ person }: { person: Person }) {
   const { status, sessions } = useActivity(person.id)
+  const text = (status === 'working' && describing(person, sessions).join(', ')) || jobOf(person)
+  return <small className="about" title={text}>{text}</small>
+}
+
+/** Always there, so that nothing below moves when someone starts to work. */
+function StatusLine({ person }: { person: Person }) {
+  const { status } = useActivity(person.id)
   const changes = useStatusChanges(status, person.id)
-  return status === 'working' && <span className="working-in"><StatusTag status={status} changes={changes} />{describing(person, sessions).map((name, i) => <small key={i}>{name}</small>)}</span>
+  return <span className="status-line"><StatusTag status={status} changes={changes} /></span>
 }
 
 const Badge = ({ count = 0 }: { count?: number }) => count > 0 && <>{' '}<span className="badge" title={`${count} new`}>{count}</span></>
@@ -121,12 +129,14 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
         <Part title="Agents">
           {people.length === 0 && <p className="hint">Nobody yet</p>}
           {people.map((p) => (
-            <div key={p.id} className="closable">
-              <button type="button" className="entry" onClick={() => onPerson(p.id)}>
-                <Face person={p} size={34} />
-                <span>{p.name}<small>{jobOf(p)}</small><Reincarnated person={p} />{states.some((s) => s.personId === p.id && s.lost) && <Lost />}{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<WorkingIn person={p} /></span>
-              </button>
-              <ChatButton person={p} onChat={onChat} isSmall />
+            <div key={p.id}>
+              <div className="agent">
+                <button type="button" className="entry" onClick={() => onPerson(p.id)}>
+                  <Face person={p} size={34} />
+                  <span>{p.name}<About person={p} /><Reincarnated person={p} />{states.some((s) => s.personId === p.id && s.lost) && <Lost />}{states.some((s) => s.personId === p.id && s.roleProblem) && <RoleOff />}{states.some((s) => s.personId === p.id && s.roleUpdate && !s.roleProblem) && <RoleChanged />}<StatusLine person={p} /></span>
+                </button>
+                <ChatButton person={p} onChat={onChat} isSmall />
+              </div>
               <ManySessions person={p} />
             </div>
           ))}
@@ -147,7 +157,7 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
             return chat && (
               <button key={p.id} type="button" className="entry" aria-current={chat.id === current || undefined} onClick={() => onChoose(chat.id)}>
                 <Face person={p} size={34} />
-                <span>{p.name}<small>{jobOf(p)}</small><WorkingIn person={p} /></span><Badge count={unread[chat.id]} />
+                <span>{p.name}<About person={p} /><StatusLine person={p} /></span><Badge count={unread[chat.id]} />
               </button>
             )
           })}
@@ -159,7 +169,7 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
           {running.map((r) => (
             <button key={r.sessionId} type="button" className="entry" onClick={() => onAgent(r)}>
               <span className="face stranger" style={{ width: 34, height: 34 }} aria-hidden="true">+</span>
-              <span>{r.name}<small>{r.project}{r.tool && ` (${TOOL_NAMES[r.tool]})`}</small>{r.status === 'working' && <span className="working-in"><StatusTag status={r.status} /></span>}</span>
+              <span>{r.name}<small>{r.project}{r.tool && ` (${TOOL_NAMES[r.tool]})`}</small><span className="status-line"><StatusTag status={r.status} /></span></span>
             </button>
           ))}
         </Part>

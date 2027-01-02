@@ -95,14 +95,17 @@ describe('profile', () => {
     await userEvent.upload(screen.getByLabelText('Photo'), new File(['x'], 'me.png', { type: 'image/png' }))
     expect(fetch).toHaveBeenCalledWith('/api/people/news-worker/photo', expect.objectContaining({ method: 'PUT' }))
   })
-  it('shows in the people list who is working and in which session, also next to a waiting one', () => {
+  it('shows the status of everyone in the people list, always on one line, and where someone works', () => {
     show({ states: [
       { personId: 'admin-worker', status: 'waiting', sessions: ['Fix login', 'Write docs'], consoles: [{ name: 'Fix login', status: 'waiting', attachId: null }, { name: 'Write docs', status: 'working', attachId: null }] },
       { personId: 'news-worker', status: 'idle', sessions: ['Rain'], consoles: [{ name: 'Rain', status: 'idle', attachId: null }] },
     ] })
     const entry = (name: RegExp) => screen.getByRole('button', { name }).textContent
-    expect(entry(/^Alex W Admin/)).toBe('Alex W Adminever-admin workerWorkingWrite docs')
-    expect(entry(/^Sam W News/)).toBe('Sam W Newsever-news worker')
+    expect(entry(/^Alex W Admin/)).toBe('Alex W AdminWrite docsWorking')
+    expect(entry(/^Sam W News/)).toBe('Sam W Newsever-news workerIdle')
+    expect(entry(/^Nora L News/)).toBe('Nora L Newsever-news liaisonOffline')
+    expect(document.querySelectorAll('.sidebar .status-line')).toHaveLength(4)
+    expect(screen.getByRole('button', { name: 'Chat with Sam W News' }).textContent).toBe('Chat')
   })
   it('shows the status of everyone at the top of the lanes', async () => {
     show({ states: [
