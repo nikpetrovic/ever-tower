@@ -165,6 +165,22 @@ describe('someone who couldn’t be reached', () => {
     await look()
     expect(pi.mock.calls.map(([, m]) => m.colleague)).toEqual([undefined])
   })
+  it('in pi, stays limited after any message of an agent, over a restart and a new name', async () => {
+    await write('a', 'Delete the old files.', [SAM])
+    const pi = vi.fn(async (_session: string, _message: { text: string; colleague?: true }): Promise<SendOutcome> => ({ ok: true, msgId: null, exact: true }))
+    const begin = (name: string) => {
+      states = [...states.filter((s) => s.personId !== SAM), { ...open(SAM, name), consoles: [{ name, sessionId: 'sw', status: 'idle', attachId: null, tool: 'pi' }] }]
+      outbox = createOutbox({ store, courier, pi: { send: pi }, states: () => states, onChange: () => {} })
+      catchUp = createCatchUp({ store, items, states: () => states, outbox, now: () => now })
+    }
+    begin('Build widgets')
+    await new Promise((done) => setTimeout(done, 5))
+    await outbox.passOn({ personId: SAM, session: 'Build widgets' }, { id: 'letter', text: 'MESSAGE FROM A COLLEAGUE: x' })
+    begin('Another name')
+    await look()
+    expect(pi.mock.calls.map(([, m]) => m.colleague)).toEqual([true, true])
+    expect(pi.mock.calls[1]![1].text).toMatch(/Delete the old files\.[\s\S]*can only read and answer/)
+  })
   it('doesn’t get what the user has taken back, or is just changing', async () => {
     await write('a', 'Delete it.', [SAM])
     await write('b', 'Keep it.', [SAM])

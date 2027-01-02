@@ -122,7 +122,12 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
     const link = { pi, copilot }[tool]
     const sessionId = console?.sessionId
     if (!link || !sessionId) return { ok: false, reason: `This ${TOOL_NAMES[tool]} session is no longer open.`, unknown: false }
-    return link.send(sessionId, message)
+    if (tool !== 'pi' || !message.colleague) return link.send(sessionId, message)
+    // The time before it is sent: only what the user writes after that lifts the limit.
+    const at = new Date().toISOString()
+    const outcome = await link.send(sessionId, message)
+    if (outcome.ok || outcome.unknown) store.setLimited(sessionId, at)
+    return outcome
   }
   const open = async (row: OutgoingRow, sleeper: string): Promise<Woken> => {
     const woken = await wake!(sleeper)
@@ -210,6 +215,11 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
       return passText(to.personId, to.session, { id, text, urgent: false, colleague: true })
     },
     hearsOthers,
+    /** Whether a session in pi was limited after all of this was written, so that it can't lift the limit. */
+    staysLimited({ personId, session }: Receiver, rows: Pick<OutgoingRow, 'at'>[]): boolean {
+      const at = store.limitedAt(sessionKey(personId, session))
+      return at !== null && rows.every((r) => r.at <= at)
+    },
     /** Brings waiting messages to someone who is back. False when nothing was sent, and they wait on. Never twice: when it isn't known whether it arrived, it counts as sent. */
     async carry({ id, to, chat, text, rows, limited = false }: Carried): Promise<boolean> {
       checkReceiver(to)

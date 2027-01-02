@@ -148,6 +148,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS covers (person TEXT PRIMARY KEY, projects TEXT);
   CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, repo TEXT, title TEXT, goal TEXT, not_included TEXT, done_when TEXT, status TEXT, position INTEGER, at TEXT, author TEXT, workflow TEXT, started_at TEXT, ended_at TEXT, report TEXT, deleted INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS guests (candidate TEXT, person TEXT, state TEXT, at TEXT, tries INTEGER, PRIMARY KEY (candidate, person));
+  CREATE TABLE IF NOT EXISTS limited (session TEXT PRIMARY KEY, at TEXT);
   CREATE TABLE IF NOT EXISTS passed (item TEXT, person TEXT, PRIMARY KEY (item, person));
   CREATE TABLE IF NOT EXISTS rests (item TEXT PRIMARY KEY);
   CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, repo TEXT, name TEXT, is_default INTEGER, steps TEXT, at TEXT);
@@ -386,6 +387,9 @@ export function openStore(file: string, config: Config) {
     setGuest: (candidate: string, person: string, state: GuestRow['state'], at: string, tries: number): void => { run('UPDATE guests SET state = ?, at = ?, tries = ? WHERE candidate = ? AND person = ?', state, at, tries, candidate, person) },
     /** What someone has got of a conversation with a candidate, besides what was written to them. */
     passedTo: (person: string): Set<string> => new Set(all<{ item: string }>('SELECT item FROM passed WHERE person = ?', person).map((r) => r.item)),
+    /** When a session in pi last got words of another agent, and so can only read and answer until the user writes. */
+    limitedAt: (session: string): string | null => all<{ at: string }>('SELECT at FROM limited WHERE session = ?', session)[0]?.at ?? null,
+    setLimited: (session: string, at: string): void => { run('INSERT INTO limited VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET at = excluded.at', session, at) },
     setPassed: (items: string[], person: string): void => items.forEach((item) => { run('INSERT OR IGNORE INTO passed VALUES (?, ?)', item, person) }),
     letter: (id: string): LetterRow | undefined => get<LetterRow>(`${SELECT_LETTER} WHERE id = ?`, id),
     waitingLetters: (): LetterRow[] => all<LetterRow>(`${SELECT_LETTER} WHERE state = 'waiting' ORDER BY rowid`),
