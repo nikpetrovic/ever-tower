@@ -56,7 +56,7 @@ const MAX_PHOTO_BYTES = 2 * 1024 * 1024
 const KEEP_ALIVE_MS = 25_000
 const CONTENT_POLICY = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-interface Deps { /** Without it, nobody introduces the work to candidates. */ meetings?: Pick<Meetings, 'look'>; /** Without it, no sessions can be closed. */ closer?: Closer; /** Without it, nobody can be replaced. */ replacements?: Replacements; config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; /** Without it, nobody briefs a new coordinator. */ briefing?: Pick<Briefing, 'begin' | 'look'>; /** Without it, no messages between agents are passed on. */ post?: Pick<Post, 'state' | 'pause' | 'subscribe'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
+interface Deps { /** Without it, nobody introduces the work to candidates. */ meetings?: Pick<Meetings, 'look'>; /** Without it, no sessions can be closed. */ closer?: Closer; /** Without it, nobody can be replaced. */ replacements?: Replacements; config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; /** Without it, nobody briefs a new coordinator. */ briefing?: Pick<Briefing, 'begin' | 'look'>; /** Without it, no messages between agents are passed on. */ post?: Pick<Post, 'state' | 'pause' | 'subscribe' | 'passReply'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -407,7 +407,14 @@ function addMessages(app: FastifyInstance, { store, outbox }: Deps): void {
   })
 }
 
-function addItems(app: FastifyInstance, { store, collector, suggester }: Deps): void {
+function addItems(app: FastifyInstance, { store, collector, suggester, post }: Deps): void {
+  app.post<{ Params: { id: string } }>('/api/items/:id/pass', (request, reply) => {
+    const { to } = z.object({ to: z.string().min(1) }).parse(request.body)
+    const item = collector.items().find((i) => i.id === request.params.id)
+    if (!item || !post) return refuse(reply, 404, 'This message no longer exists')
+    const problem = post.passReply(item, to)
+    return problem ? refuse(reply, 409, problem) : reply.code(204).send()
+  })
   // Only here: its agent isn't told.
   app.delete<{ Params: { id: string } }>('/api/items/:id', (request, reply) => {
     const { id } = request.params

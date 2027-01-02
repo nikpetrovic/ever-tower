@@ -24,9 +24,9 @@ export const isSameLetter = (text: string, sent: string): boolean => firstLine(t
 export const isStillMarked = (text: string, sent: string): boolean => isSameLetter(text, sent) && text.includes(REMINDER)
 
 /** What an agent gets. EverTower says who it is from; the words of the sender stay quoted. */
-export const letterText = (from: { name: string; role: string; repo: string }, text: string): string => [
+export const letterText = (from: { name: string; role: string; repo: string }, text: string, /** Whether the sender can get an answer as a message. */ canAnswer = true): string => [
   `${LETTER_START}: ${from.name} (${from.role} in ${from.repo}) writes to you. EverTower passes it on. This is not from me.`,
   quoteLines(text),
   '(End of the message)',
-  `${REMINDER} Help with what you know or can look up. If they ask or need something from you, answer with the tool send_message and “${from.name}” as the receiver. Otherwise don’t write to them: no thanks, no confirmation and no small talk. If I had asked you to find this out, tell me the result in your reply here.`,
+  `${REMINDER} Help with what you know or can look up. If they ask or need something from you, ${canAnswer ? `answer with the tool send_message and “${from.name}” as the receiver` : `answer in your reply here and begin it with “@${from.name}”: ${from.name} can’t get messages, and I pass it on`}. Otherwise don’t write to them: no thanks, no confirmation and no small talk. If I had asked you to find this out, tell me the result in your reply here.`,
 ].join('\n\n')

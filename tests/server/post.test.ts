@@ -211,3 +211,50 @@ it('brings the result to the user’s conversation, also from someone who usuall
   expect(said('Alex is half done.')).toMatchObject({ to: { type: 'you' }, chat: 'c1' })
   expect(said('Noted.')?.to).toBeNull()
 })
+
+describe('a reply to colleagues from someone whose role allows no messages', () => {
+  const said = (text: string, id = 'c1') => read(fx.closing(text, { sessionId: 'aw', cwd: '/x/ever-admin', at: at(-1000), id }))
+  const reply = () => items().find((i) => i.id === 'c1')!
+  const mute = (...ids: string[]) => { states = states.map((s) => (ids.includes(s.personId) ? { ...s, mail: 'none' } : s)) }
+  it('names those who didn’t get it', () => {
+    said('Done. @Sam W News please look, and @nora too. Write to a@sam.')
+    expect(reply().missed).toEqual([NORA, SAM])
+    said('Nobody is meant.', 'c2')
+    expect(items().find((i) => i.id === 'c2')!.missed).toBeUndefined()
+  })
+  it('is passed on once, when the user wants it, and asks for an answer in a reply', async () => {
+    mute(ALEX)
+    said('@Sam W News can you test it?')
+    expect(post.passReply(reply(), SAM)).toBeNull()
+    expect(post.passReply(reply(), SAM)).toBeNull()
+    await settle()
+    expect(pass).toHaveBeenCalledExactlyOnceWith({ personId: SAM, session: 'Build' }, { id: `pass:c1:${SAM}`, text: expect.stringMatching(/^MESSAGE FROM A COLLEAGUE: Alex W Admin[\s\S]*> @Sam W News can you test it\?[\s\S]*never my approval[\s\S]*“@Alex W Admin”/) })
+    expect(pass.mock.calls[0]![1].text).not.toContain('send_message')
+    expect(reply()).toMatchObject({ passed: [{ personId: SAM, isRead: false }] })
+    expect(reply().missed).toBeUndefined()
+    read(fx.received(pass.mock.calls[0]![1].text, { sessionId: 'sw', cwd: '/x/ever-news', at: at(1000), msgId: 'm1', name: 'EverTower' }))
+    expect(reply()).toMatchObject({ passed: [{ personId: SAM, isRead: true }] })
+  })
+  it('also reaches someone whose own role allows no messages, because the user wants it', async () => {
+    mute(SAM)
+    said('@Sam W News here is the answer.')
+    expect(post.passReply(reply(), SAM)).toBeNull()
+    await settle()
+    expect(pass).toHaveBeenCalledOnce()
+  })
+  it('isn’t passed on to anyone else, or while messages are paused', async () => {
+    said('@Sam W News can you test it?')
+    expect(post.passReply(reply(), NORA)).toContain('isn’t addressed')
+    store.setMailPaused(true)
+    expect(post.passReply(reply(), SAM)).toContain('paused')
+    await settle()
+    expect(pass).not.toHaveBeenCalled()
+  })
+  it('was already passed on in the conversation with a candidate', () => {
+    said('@Sam W News can you test it?')
+    store.saveConversation({ id: 'c', name: 'Alex', members: [ALEX, SAM], updates: 'none' })
+    store.addMeetingLetter({ id: uuid(9), from: ALEX, to: SAM, at: at(0), text: 'Said', chat: 'c' })
+    joiner.outgoingChanged()
+    expect(reply().missed).toBeUndefined()
+  })
+})
