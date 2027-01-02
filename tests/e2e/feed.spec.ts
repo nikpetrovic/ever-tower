@@ -252,6 +252,33 @@ test('answers a note, and interrupts two agents only after confirming', async ({
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'u-sent.png') })
 })
 
+test('answers a message where it is found, in the list and in the lanes', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+  setAgents(nora(), robin(), sam())
+  await page.goto(`http://localhost:${port}`)
+  await page.evaluate(() => localStorage.setItem('toYou', 'closed'))
+  await page.reload()
+  await shot('answer-list')
+  const first = page.locator('main article').filter({ has: page.getByRole('button', { name: 'Answer', exact: true }) }).first()
+  await first.getByRole('button', { name: 'Answer', exact: true }).click()
+  const box = page.getByRole('dialog', { name: 'Message' })
+  await expect(box.getByRole('textbox')).toBeVisible()
+  await shot('answer-empty')
+  await box.getByRole('textbox').fill('That is not right, it is version 2.')
+  await page.keyboard.press('Enter')
+  const answer = box.getByRole('group', { name: 'Your answer' })
+  await expect(answer).toContainText('version 2', { timeout: 6000 })
+  await expect(answer).toContainText('Read', { timeout: 6000 })
+  await expect(box.getByRole('textbox')).toHaveValue('')
+  await shot('answer-sent')
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+  await page.getByRole('button', { name: 'Lanes', exact: true }).click()
+  await shot('answer-lanes')
+  await page.locator('.lane-row').getByRole('button', { name: 'Answer', exact: true }).first().click()
+  await expect(box.getByRole('textbox')).toBeVisible()
+})
+
 test('makes room by moving agents to "Others", and remembers it', async ({ page }) => {
   await page.setViewportSize({ width: 860, height: 700 })
   await page.goto(`http://localhost:${port}`)
