@@ -257,24 +257,38 @@ const BEFORE_A_COMMAND: Record<string, string> = {
 const CHANGES_ALL = ['touch', 'mkdir', 'rmdir', 'rm', 'unlink', 'tee', 'truncate', 'mv', 'chmod', 'chown']
 const CHANGES_LAST = ['cp', 'ln', 'install', 'rsync']
 const HANDLED = ['cd', 'pushd', 'git', 'gh', 'sed', 'perl', 'sh', 'bash', 'zsh', 'dash', 'eval', 'find', 'dd', ...CHANGES_ALL, ...CHANGES_LAST]
-const GIT_READS = ['status', 'log', 'diff', 'show', 'fetch', 'ls-files', 'ls-remote', 'ls-tree', 'rev-parse', 'rev-list', 'blame', 'grep', 'cat-file', 'describe', 'shortlog', 'merge-base', 'merge-tree', 'for-each-ref', 'show-ref', 'reflog', 'help', 'version', 'range-diff', 'name-rev', 'cherry', 'check-ignore', 'check-attr', 'count-objects', 'fsck', 'var', 'whatchanged', 'difftool']
+const GIT_READS = ['status', 'log', 'diff', 'show', 'fetch', 'ls-files', 'ls-remote', 'ls-tree', 'rev-parse', 'rev-list', 'blame', 'grep', 'cat-file', 'describe', 'shortlog', 'merge-base', 'merge-tree', 'for-each-ref', 'show-ref', 'reflog', 'help', 'version', 'range-diff', 'name-rev', 'cherry', 'check-ignore', 'check-attr', 'count-objects', 'fsck', 'var', 'whatchanged']
 const GIT_CHANGES = ['add', 'am', 'apply', 'archive', 'bisect', 'checkout', 'cherry-pick', 'clean', 'clone', 'commit', 'commit-tree', 'format-patch', 'gc', 'hash-object', 'init', 'maintenance', 'merge', 'mv', 'notes', 'prune', 'pull', 'rebase', 'repack', 'replace', 'reset', 'restore', 'revert', 'rm', 'sparse-checkout', 'submodule', 'switch', 'symbolic-ref', 'update-index', 'update-ref', 'write-tree']
 const LISTS_OR_CHANGES = ['branch', 'tag', 'remote', 'worktree', 'config', 'stash']
 const GIT_FLAGS_WITH_VALUE = ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix', '--attr-source']
 const GIT_FLAGS = /^(-[pPvh]|--(paginate|no-pager|bare|no-replace-objects|no-lazy-fetch|no-optional-locks|no-advice|(literal|glob|noglob|icase)-pathspecs|(exec|html|man|info)-path(=.*)?|version|help))$/
+/** Flags with a value after them, where the other words are places. */
+const GIT_VALUES: Record<string, string[]> = {
+  clone: ['-b', '--branch', '-o', '--origin', '-c', '--config', '-u', '--upload-pack', '-j', '--jobs', '--depth', '--reference', '--reference-if-able', '--separate-git-dir', '--shallow-since', '--shallow-exclude', '--template', '--filter', '--server-option', '--bundle-uri', '--revision', '--ref-format'],
+  init: ['-b', '--initial-branch', '--template', '--separate-git-dir', '--object-format', '--ref-format'],
+  worktree: ['-b', '-B', '--reason'],
+}
+const withoutFlags = (args: string[], withValue: string[]) => args.filter((a, n) => !isFlag(a) && !withValue.includes(args[n - 1] ?? ''))
+const SHELL_VALUES = ['-o', '+o', '-O', '+O', '--rcfile', '--init-file']
+/** Commands that name only files below the places they were given. */
+const NAMES_FILES = ['find', 'fd', 'ls', 'grep', 'egrep', 'rg', 'git', 'echo', 'printf', 'sort', 'uniq', 'head', 'tail', 'tr', 'sed', 'awk', 'cut']
+/** The short form of flags that change the folder or the command. */
+const LONG_FLAGS: Record<string, string> = { 'env --chdir': 'C', 'env --split-string': 'S', 'env --unset': 'u', 'sudo --chdir': 'D', 'sudo --user': 'u', 'sudo --group': 'g' }
 const MAIN = /^(?:(?:refs\/heads\/|origin\/))?(main|master|develop)$/
 const NOWHERE: Deed = { kind: 'change', path: null }
 const isFlag = (text: string) => text.startsWith('-') && text !== '-'
 
 /** What a command does outside of reading, as far as it can be seen. Relative paths begin at `cwd`. */
-export function deedsIn(command: string, cwd: string | null, depth = 0): Deed[] {
+export const deedsIn = (command: string, cwd: string | null): Deed[] => read(command, { here: cwd, branches: new Map(), gitPlaces: new Map() }, 0)
+
+/** What a command leaves behind for those after it. `branches` says whether a folder is on a main branch after a checkout. */
+interface ShellState { here: string | null; branches: Map<string | null, boolean>; gitPlaces: Map<string, string> }
+function read(command: string, state: ShellState, depth: number): Deed[] {
   if (depth > 4) return [NOWHERE]
   const deeds: Deed[] = []
-  const folders: (string | null)[] = []
-  /** Whether a folder is on a main branch after a checkout in this command. */
-  const branches = new Map<string | null, boolean>()
-  const gitPlaces = new Map<string, string>()
-  let here = cwd
+  const groups: { here: string | null; fed: string | null | undefined }[] = []
+  const { branches, gitPlaces } = state
+  let here = state.here
   const placeOf = (text: string, base = here): string | null => {
     const at = text.indexOf(UNKNOWN)
     const sure = at < 0 ? text : text.slice(0, text.lastIndexOf('/', at) + 1)
@@ -284,7 +298,7 @@ export function deedsIn(command: string, cwd: string | null, depth = 0): Deed[] 
     return base === null ? null : resolve(base, full)
   }
   const change = (text: string) => { if (!/^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(text)) deeds.push({ kind: 'change', path: placeOf(text) }) }
-  const inside = (text: string) => { deeds.push(...deedsIn(text, here, depth + 1)) }
+  const inside = (text: string, places = gitPlaces) => { deeds.push(...read(text, { here, branches: new Map(branches), gitPlaces: new Map(places) }, depth + 1)) }
 
   const git = (args: string[], places: Map<string, string>) => {
     let folder = here
@@ -303,26 +317,33 @@ export function deedsIn(command: string, cwd: string | null, depth = 0): Deed[] 
       // An alias can be any command.
       else if (/^(-c|--config-env)$/.test(flag) && /^alias\./i.test(value)) return void deeds.push(NOWHERE)
     }
-    const named = places.get('GIT_WORK_TREE') ?? places.get('GIT_DIR')?.replace(/\/?\.git\/?$/, '')
-    if (named !== undefined) folder = placeOf(named || '.', folder)
+    const [tree, store] = [places.get('GIT_WORK_TREE'), places.get('GIT_DIR')?.replace(/\/?\.git\/?$/, '')]
+    // The history can be in another folder than the files.
+    const repo = store === undefined ? folder : placeOf(store || '.', folder)
+    if (tree !== undefined) folder = placeOf(tree, folder)
+    const changeIn = (...paths: (string | null)[]) => { for (const path of new Set(paths)) deeds.push({ kind: 'change', path }) }
     const [sub, ...others] = args.slice(i)
     if (!sub) return
-    const plain = others.filter((a) => !isFlag(a))
-    const isOnMain = () => folder === null || (branches.get(folder) ?? isMainBranch(folder))
-    if (sub === 'push') return void deeds.push({ kind: 'push', path: folder })
-    if (sub === 'worktree' && others[0] === 'add' && plain[1]) deeds.push({ kind: 'change', path: placeOf(plain[1], folder) })
-    if ((sub === 'clone' && plain[1]) || (sub === 'init' && plain[0])) return void deeds.push({ kind: 'change', path: placeOf(plain.at(-1)!, folder) })
+    const plain = withoutFlags(others, GIT_VALUES[sub] ?? [])
+    const isOnMain = () => repo === null || (branches.get(repo) ?? isMainBranch(repo))
+    if (sub === 'push') return void deeds.push({ kind: 'push', path: repo })
+    others.forEach((a, n) => { const [, value] = /^--separate-git-dir(?:=(.*))?$/.exec(a) ?? []; if (a.startsWith('--separate-git-dir')) changeIn(placeOf(value ?? others[n + 1] ?? '', folder)) })
+    if (sub === 'worktree' && others[0] === 'add' && plain[1]) changeIn(placeOf(plain[1], folder))
+    if ((sub === 'clone' && plain[1]) || (sub === 'init' && plain[0])) return changeIn(placeOf(plain.at(-1)!, folder))
     const isListing = LISTS_OR_CHANGES.includes(sub) && (/^(list|show|get-url|--get.*|--list|-l)$/.test(others[0] ?? '') || (sub !== 'stash' && others.every(isFlag) && !others.some((a) => /^-[dD]$|^--delete$/.test(a))))
     if (GIT_READS.includes(sub) || isListing) return
     if (!GIT_CHANGES.includes(sub) && !LISTS_OR_CHANGES.includes(sub)) return void deeds.push(NOWHERE)
     const isMerge = (sub === 'merge' && !others.some((a) => /^--(abort|quit)$/.test(a))) || (sub === 'pull' && plain.slice(1).some((b) => !MAIN.test(b)))
-    if (isMerge && isOnMain()) deeds.push({ kind: 'merge', path: folder })
+    if (isMerge && isOnMain()) deeds.push({ kind: 'merge', path: repo })
     // With `--`, only files are brought back.
     if ((sub === 'checkout' || sub === 'switch') && !others.includes('--') && others.length > 0) {
       const target = others.find((a) => a === '-' || !isFlag(a))
-      branches.set(folder, target === undefined || target === '-' || target.includes(UNKNOWN) || MAIN.test(target))
+      const isNew = others.some((a) => /^-[bBcC]$|^--(create|force-create|orphan)$/.test(a))
+      if (target === undefined || target === '-' || target.includes(UNKNOWN) || MAIN.test(target)) branches.set(repo, true)
+      // Otherwise it may be the name of a file, and the branch stays.
+      else if (isNew || sub === 'switch' || (plain.length === 1 && repo !== null && hasBranch(repo, target))) branches.set(repo, false)
     }
-    deeds.push({ kind: 'change', path: folder })
+    changeIn(folder, repo)
   }
   /** The files of `sed -i` and `perl -i`, without the script. */
   const inPlace = (args: string[]): string[] | null => {
@@ -337,11 +358,17 @@ export function deedsIn(command: string, cwd: string | null, depth = 0): Deed[] 
   /** What the command gets to read: a text, something unknown from another command, or nothing. */
   let fed: string | null | undefined
   /** The paths named earlier in the same row of pipes, which `xargs` may pass on. */
-  let named: string[] = []
+  let named: (string | null)[] = []
 
   const find = (args: string[], places: Map<string, string>) => {
-    const first = args.findIndex((a) => isFlag(a) || a === '(' || a === '!')
-    const start = first < 0 ? args : args.slice(0, first)
+    const given: string[] = []
+    let from = 0
+    for (; /^-([HLPEXdsx]+|O\d*|D|f|-)$/.test(args[from] ?? ''); from++) {
+      if (args[from] === '-f') given.push(args[++from] ?? '')
+      else if (args[from] === '-D') from++
+    }
+    const first = args.findIndex((a, n) => n >= from && (isFlag(a) || a === '(' || a === '!'))
+    const start = [...given, ...args.slice(from, first < 0 ? undefined : first)]
     const roots = start.length > 0 ? start : ['.']
     if (args.includes('-delete')) roots.forEach(change)
     args.forEach((a, at) => {
@@ -366,11 +393,13 @@ export function deedsIn(command: string, cwd: string | null, depth = 0): Deed[] 
       isWrapped ||= takes !== ''
       isFromList ||= word === 'xargs'
       while (isFlag(words[i + 1] ?? '')) {
-        const flag = words[++i]!
-        if (flag.length !== 2 || !takes.includes(flag[1]!)) continue
-        const given = words[++i] ?? ''
-        if (word === 'env' && flag === '-S') return inside([given, ...words.slice(i + 1)].join(' '))
-        if ((word === 'env' && flag === '-C') || (word === 'sudo' && flag === '-D')) here = placeOf(given)
+        const [, long, joined] = /^(--[\w-]+)(?:=([\s\S]*))?$/.exec(words[++i]!) ?? []
+        const at = long ? -1 : [...words[i]!].findIndex((c, n) => n > 0 && takes.includes(c))
+        const letter = long ? LONG_FLAGS[`${word} ${long}`] : words[i]![at]
+        if (at < 0 && !letter) continue
+        const given = (long ? joined : words[i]!.slice(at + 1) || undefined) ?? words[++i] ?? ''
+        if (word === 'env' && letter === 'S') return inside([given, ...words.slice(i + 1)].join(' '), places)
+        if ((word === 'env' && letter === 'C') || (word === 'sudo' && letter === 'D')) here = placeOf(given)
       }
       if (word === 'timeout') i++
     }
@@ -384,20 +413,28 @@ export function deedsIn(command: string, cwd: string | null, depth = 0): Deed[] 
     const args = words.slice(i + 1)
     const plain = args.filter((a) => a !== '' && !isFlag(a))
     const list = isFromList ? ['.', ...named] : []
+    const changeAll = (paths: (string | null)[]) => paths.forEach((p) => (p === null ? deeds.push(NOWHERE) : change(p)))
     if (name === 'cd' || name === 'pushd') { here = plain[0] === undefined ? homedir() : plain[0] === '-' ? null : placeOf(plain[0]); return }
     if (name === 'git') git(args, places)
     else if (name === 'gh') {
       const isMerge = plain.some((a, n) => a === 'pr' && plain[n + 1] === 'merge') || (plain.includes('api') && plain.some((a) => /\/pulls\/[^/]+\/merge$/.test(a)))
       if (isMerge) deeds.push({ kind: 'merge', path: here })
-    } else if (name === 'sed' || name === 'perl') { const files = inPlace(args); if (files) [...files, ...list].forEach(change) }
+    } else if (name === 'sed' || name === 'perl') { const files = inPlace(args); if (files) changeAll([...files, ...list]) }
     else if (/^(ba|z|da)?sh$/.test(name)) {
       const at = args.findIndex((a) => /^-[a-z]*c$/.test(a))
-      if (at >= 0) inside(args[at + 1] ?? '')
-      else if (fed !== undefined && (plain.length === 0 || args.some((a) => /^-[a-z]*s$/.test(a)))) { if (fed === null) deeds.push(NOWHERE); else inside(fed) }
-    } else if (name === 'eval') inside(args.join(' '))
+      const [script] = withoutFlags(args, SHELL_VALUES).filter((a) => a !== '-' && a !== '+o' && a !== '+O')
+      const isReading = script === undefined || /^\/dev\/(stdin|fd\/0)$/.test(script) || args.some((a) => /^-[a-z]*s$/.test(a))
+      if (at >= 0) inside(args[at + 1] ?? '', places)
+      else if (fed !== undefined && isReading) { if (fed === null) deeds.push(NOWHERE); else inside(fed, places) }
+    } else if (name === 'eval') {
+      const after = { here, branches, gitPlaces }
+      deeds.push(...read(args.join(' '), after, depth + 1))
+      here = after.here
+      return
+    }
     else if (name === 'find') find(args, places)
     else if (name === 'dd') args.filter((a) => a.startsWith('of=')).forEach((a) => change(a.slice(3)))
-    else if (CHANGES_ALL.includes(name)) [...plain.slice(name === 'chmod' || name === 'chown' ? 1 : 0), ...list].forEach(change)
+    else if (CHANGES_ALL.includes(name)) changeAll([...plain.slice(name === 'chmod' || name === 'chown' ? 1 : 0), ...list])
     else if (CHANGES_LAST.includes(name)) {
       const at = args.findIndex((a) => a === '-t' || a === '--target-directory')
       const target = at >= 0 ? args[at + 1] : plain.length > 1 || isFromList ? plain.at(-1) : undefined
@@ -409,9 +446,10 @@ export function deedsIn(command: string, cwd: string | null, depth = 0): Deed[] 
   let next: 'out' | 'in' | 'here' | null = null
   const end = (isPipe = false) => {
     run(words)
-    named = isPipe ? [...named, ...words.filter((w) => !isFlag(w) && !w.includes(UNKNOWN) && /^[.~]{1,2}$|\//.test(w))] : []
+    const isUnsure = words.length > 0 && (!NAMES_FILES.includes(basename(words[0]!)) || words.some((w) => w.includes(UNKNOWN)))
+    named = isPipe ? [...named, ...words.filter((w) => !isFlag(w) && !w.includes(UNKNOWN) && /^[.~]{1,2}$|\//.test(w)), ...(isUnsure ? [null] : [])] : []
     // `cat` passes on what it gets.
-    if (!isPipe) fed = undefined
+    if (!isPipe) fed = groups.at(-1)?.fed
     else if (!(words[0] === 'cat' && words.length === 1 && typeof fed === 'string')) fed = null
     words = []
     next = null
@@ -426,18 +464,29 @@ export function deedsIn(command: string, cwd: string | null, depth = 0): Deed[] 
     } else if (token.type === 'inner') inside(token.text)
     else if (token.type === 'body') {
       fed = token.text
-      if (!token.isPlain) commandsInText(token.text).forEach(inside)
+      if (!token.isPlain) commandsInText(token.text).forEach((c) => inside(c))
     } else if (token.type === 'out' || token.type === 'in' || token.type === 'here') next = token.type
     else {
+      // A group gets what was sent to it.
+      const given = fed
       end(token.type === 'pipe')
-      if (token.type === 'open') folders.push(here)
-      if (token.type === 'close' && folders.length > 0) here = folders.pop()!
+      if (token.type === 'open') { groups.push({ here, fed: given }); fed = given }
+      if (token.type === 'close' && groups.length > 0) { here = groups.pop()!.here; fed = groups.at(-1)?.fed }
     }
   }
   end()
+  state.here = here
   return deeds
 }
 
+function hasBranch(folder: string, name: string): boolean {
+  try {
+    execFileSync('git', ['-C', folder, 'show-ref', '--verify', '--quiet', `refs/heads/${name}`], { stdio: 'ignore', timeout: 2000 })
+    return true
+  } catch {
+    return false
+  }
+}
 function isMainBranch(folder: string): boolean {
   try {
     return /^(main|master|develop)$/.test(execFileSync('git', ['-C', folder, 'branch', '--show-current'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim())

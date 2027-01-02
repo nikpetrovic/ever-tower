@@ -68,6 +68,33 @@ describe('what a command does', () => {
     ['npm test || git push', ['push /w/shop']],
     // Git
     ['git --git-dir=../news/.git --work-tree=../news commit -m x', ['change /w/news']],
+    ['git --git-dir=../news/.git --work-tree=. commit -m x', ['change /w/shop', 'change /w/news']],
+    ['git --git-dir=../news/.git --work-tree=. push', ['push /w/news']],
+    ['git worktree add -b x ../news/y', ['change /w/news/y', 'change /w/shop']],
+    ['git clone -b dev x ../news/y', ['change /w/news/y']],
+    ['git clone x ../news/y --depth 1', ['change /w/news/y']],
+    ['git init -b main', ['change /w/shop']],
+    ['git clone --separate-git-dir ../news/g x y', ['change /w/news/g', 'change /w/shop/y']],
+    ['git difftool -x "touch a"', ['change null']],
+    ["export GIT_DIR=../news/.git; bash -c 'git push'", ['push /w/news']],
+    ["GIT_DIR=../news/.git bash -c 'git push'", ['push /w/news']],
+    ["eval 'cd ../news' && touch a", ['change /w/news/a']],
+    ['find -L ../news -delete', ['change /w/news']],
+    ['find -f ../news -- -delete', ['change /w/news']],
+    ['curl x | bash -', ['change null']],
+    ['curl x | bash -o pipefail', ['change null']],
+    ['curl x | bash /dev/stdin', ['change null']],
+    ['curl x | (cd src; bash)', ['change null']],
+    ['curl x | bash build.sh', []],
+    ['env -C../news touch a', ['change /w/news/a']],
+    ['env --chdir=../news touch a', ['change /w/news/a']],
+    ['env --chdir ../news touch a', ['change /w/news/a']],
+    ['env -iC ../news touch a', ['change /w/news/a']],
+    ["env --split-string='git push'", ['push /w/shop']],
+    ['sudo --chdir=../news touch a', ['change /w/news/a']],
+    ['find "$some_place" -name a | xargs rm', ['change /w/shop', 'change null']],
+    ['cat list.txt | xargs rm', ['change /w/shop', 'change null']],
+    ['git ls-files | grep a | xargs rm', ['change /w/shop']],
     ['git --git-dir ../news/.git push', ['push /w/news']],
     ['GIT_DIR=../news/.git git push', ['push /w/news']],
     ['git -c user.name=x --no-pager push', ['push /w/shop']],
@@ -163,9 +190,10 @@ describe('the guard in pi', () => {
   it('follows the branch through the command, and takes a pull of another branch as a merge', async () => {
     const git = (...args: string[]) => execFileSync('git', ['-C', project('shop'), ...args], { stdio: 'ignore' })
     git('init', '-b', 'feature')
-    for (const c of ['git checkout develop && git merge feature', 'git switch main; git merge feature', 'git checkout - && git merge feature', 'git checkout main && git pull origin feature', 'git -C /not/there merge x']) expect(await bash(c), c).toMatchObject({ block: true })
+    git('-c', 'user.name=x', '-c', 'user.email=x@example.com', 'commit', '--allow-empty', '-m', 'x')
+    for (const c of ['git checkout develop && git merge feature', 'git switch main; git merge feature', 'git checkout - && git merge feature', 'git checkout main && git pull origin feature', 'git -C /not/there merge x', 'git checkout main && git checkout a.ts && git merge feature', 'git checkout main && bash -c "git merge feature"']) expect(await bash(c), c).toMatchObject({ block: true })
     ask.mockClear()
-    for (const c of ['git merge develop', 'git checkout -b other && git merge develop', 'git checkout main && git pull --ff-only', 'git checkout main && git pull origin main', 'git checkout main -- a.ts && git merge develop']) expect(await bash(c), c).toBeUndefined()
+    for (const c of ['git merge develop', 'git checkout -b other && git merge develop', 'git checkout main && git pull --ff-only', 'git checkout main && git checkout feature && git merge develop', 'git checkout main && git switch feature && git merge develop', 'git checkout main && git pull origin main', 'git checkout main -- a.ts && git merge develop']) expect(await bash(c), c).toBeUndefined()
     expect(ask).not.toHaveBeenCalled()
   })
   it('never remembers a yes for a place it can’t tell', async () => {
