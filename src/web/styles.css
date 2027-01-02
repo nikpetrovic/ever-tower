@@ -982,7 +982,7 @@ p.queue-hold { display: block; }
 @container tasks (max-width: 740px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lane-details { grid-template-columns: minmax(0, 1fr); } .lane-details > aside { position: static; max-height: none; overflow: visible; } }
 @media (max-width: 760px) { .tasks-page { padding: 16px 12px 30px; } }
 @container tasks (max-width: 600px) { .project-lane > header, .lane-second { grid-template-columns: minmax(0, 1fr); } .project-lane > header > .button { justify-self: start; } .board { grid-template-columns: minmax(0, 1fr); } .signs, .lane-parts { padding-left: 20px; } }
-@media (max-width: 760px) { .settings-page { padding: 16px 12px 30px; } .your-photo { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) { .trash-list li { flex-wrap: wrap; } .settings-page { padding: 16px 12px 30px; } .your-photo { grid-template-columns: minmax(0, 1fr); } }
 .flow-lead { display: grid; gap: 6px; margin: 12px 0 14px; }
 
 .replace h2 { margin: 18px 0 6px; font-size: 16px; }
@@ -1053,14 +1053,21 @@ p.queue-hold { display: block; }
 @media (max-width: 520px) { .session-list li { flex-direction: column; align-items: stretch; } }
 
 /* One message, with a place to answer it */
-.trash-window { width: min(620px, 100%); }
-.trash-window header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.trash-window .restored { margin-top: 12px; color: #1d6b3a; overflow-wrap: anywhere; }
-.trash-list { margin: 16px 0 0; padding: 0; list-style: none; }
-.trash-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
-.trash-list li > div { min-width: 0; overflow-wrap: anywhere; }
+.trash-page > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; min-height: 38px; }
+.trash-page > .hint { margin-top: 6px; }
+.trash-page .done { margin: 16px 0 0; color: #1d6b3a; }
+.trash-page .nothing { margin: 40px 0 0; }
+.trash-page h2 small { display: inline; margin-left: 4px; color: var(--soft); font-size: 15px; font-weight: 400; }
+.trash-page > section { padding-top: 18px; }
+.trash-page > section h2 { margin-bottom: 8px; }
+.trash-buttons { display: flex; flex: none; gap: 8px; }
+.trash-buttons .delete { color: #a3261b; }
+.trash-buttons .forever { background: #a3261b; color: #fff; font-weight: 600; }
+.trash-list { margin: 0; padding: 0; list-style: none; }
+.trash-list li + li { border-top: 1px solid var(--line); }
+.trash-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 0; }
+.trash-list li > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .trash-list small { display: block; margin: 2px 0 0; color: var(--soft); font-size: 14px; font-weight: 400; }
-.trash-list button { flex: none; }
 .dialog.message-dialog { position: relative; width: min(680px, 100%); }
 .message-dialog .close { position: absolute; top: 12px; right: 14px; }
 .message-head { display: flex; align-items: center; gap: 12px; margin: 0 32px 12px 0; }

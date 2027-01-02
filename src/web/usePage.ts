@@ -5,6 +5,7 @@ export interface TasksPlace { project?: string; task?: string; request?: string 
 
 const TASKS = '#tasks'
 const SETTINGS = '#settings'
+const TRASH = '#trash'
 const KEYS = ['project', 'task', 'request'] as const
 
 export function parsePlace(hash: string): TasksPlace | null {
@@ -17,7 +18,7 @@ export function placeHash(place: TasksPlace): string {
   return params.size > 0 ? `${TASKS}?${params.toString()}` : TASKS
 }
 
-const isPage = (hash: string) => hash === SETTINGS || parsePlace(hash) !== null
+const isPage = (hash: string) => hash === SETTINGS || hash === TRASH || parsePlace(hash) !== null
 
 /** Which page is open instead of a conversation. It is in the address, so that Back and reload work. */
 export function usePage() {
@@ -37,6 +38,7 @@ export function usePage() {
   }, [])
   const setTasksPlace = useCallback((place: TasksPlace) => go(placeHash(place)), [go])
   const openSettings = useCallback(() => go(SETTINGS), [go])
+  const openTrash = useCallback(() => go(TRASH), [go])
   const closePage = useCallback(() => go(''), [go])
-  return { tasksPlace: useMemo(() => parsePlace(hash), [hash]), setTasksPlace, isOnSettings: hash === SETTINGS, openSettings, closePage }
+  return { tasksPlace: useMemo(() => parsePlace(hash), [hash]), setTasksPlace, isOnSettings: hash === SETTINGS, openSettings, isOnTrash: hash === TRASH, openTrash, closePage }
 }

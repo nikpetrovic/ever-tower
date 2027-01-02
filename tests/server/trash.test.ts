@@ -122,6 +122,35 @@ it('puts nothing there that didn’t exist, or couldn’t be deleted', async () 
   for (const url of ['tasks', 'requests', 'workflows', 'conversations', 'groups']) await remove(`/api/${url}/nothing`)
   expect(await trash()).toEqual([])
 })
+const textOf = (id: string) => {
+  const db = new DatabaseSync(file, { readOnly: true })
+  try { return { ...db.prepare('SELECT title, goal FROM tasks WHERE id = ?').get(id) } } finally { db.close() }
+}
+it('deletes one thing forever, with its text, and keeps the others', async () => {
+  for (const id of ['Old', 'New']) store.addTask(task(id, { goal: 'Secret plan' }))
+  for (const id of ['Old', 'New']) await remove(`/api/tasks/${id}`)
+  const { id } = (await trash()).find((e) => e.name === 'Old')!
+  await remove(`/api/trash/${id}`)
+  expect((await trash()).map((e) => e.name)).toEqual(['New'])
+  expect([textOf('Old'), textOf('New')]).toEqual([{ title: '', goal: '' }, { title: 'New', goal: 'Secret plan' }])
+  expect((await call('POST', `/api/trash/${id}/restore`)).statusCode).toBe(404)
+  expect((await call('DELETE', `/api/trash/${id}`)).statusCode).toBe(204)
+  expect(store.addTask(task('Old'))).toBe(false)
+})
+it('empties only what the user saw', async () => {
+  const flowA = flow()
+  store.saveWorkflow(flowA, '2026-12-30T10:00:00.000Z')
+  store.addTask(task('Export', { goal: 'Secret plan' }))
+  await remove(`/api/workflows/${flowA.id}`)
+  await remove('/api/tasks/Export')
+  const ids = (await trash()).map((e) => e.id)
+  store.saveRole({ id: 'x', name: 'Poet', description: '' })
+  await remove('/api/roles/x')
+  expect((await call('POST', '/api/trash/empty', { ids })).statusCode).toBe(204)
+  expect((await trash()).map((e) => e.name)).toEqual(['Poet'])
+  expect(textOf('Export')).toEqual({ title: '', goal: '' })
+  expect((await call('POST', '/api/trash/empty', { ids: 'all' })).statusCode).toBe(400)
+})
 it('shows the newest first, and forgets everything after 7 days', async () => {
   for (const id of ['Old', 'New']) store.addTask(task(id, { goal: 'Secret plan' }))
   await remove('/api/tasks/Old')

@@ -183,7 +183,7 @@ When an agent waits for an answer, the empty text box shows a **suggested reply*
 
 **Remove** takes a message out of the history for good. When you remove your own message, the agents who got it are told to ignore it, or to finish it if they have already started. A message from an agent is only hidden here, and nobody is told. Nothing changes in the agents' own sessions.
 
-**Trash** in the menu, under Setup, keeps what you delete for 7 days: tasks, requests with their tasks, workflows, roles, conversations and groups of connected projects. **Restore** puts it back. Tasks that were in the queue come back as drafts, so nothing starts by itself, and a conversation with Signal comes back closed. After 7 days, it is deleted for good. Removed messages don’t go into the trash, because agents have already been told to ignore yours.
+**Trash** in the menu, under Setup, is a page that keeps what you delete for 7 days, with a section for each kind: tasks (also whole requests), conversations, workflows, roles and groups of connected projects. **Restore** puts something back. **Delete forever** and **Empty trash** ask once more, and then it is gone for good. Tasks that were in the queue come back as drafts, so nothing starts by itself, and a conversation with Signal comes back closed. After 7 days, it is deleted for good. Removed messages don’t go into the trash, because agents have already been told to ignore yours.
 
 ## Auditors
 
