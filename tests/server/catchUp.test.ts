@@ -211,6 +211,45 @@ describe('someone who couldn’t be reached', () => {
     await vi.waitFor(() => expect(pi).toHaveBeenCalledTimes(3))
     expect(pi.mock.calls[2]![1]).toMatchObject({ colleague: true, text: expect.stringContaining('Delete the old files.') })
   })
+  it('in pi, gets the current text of what was changed while it waited', async () => {
+    await write('a', 'Delete the old files.', [SAM])
+    let finish!: (o: SendOutcome) => void
+    const pi = vi.fn((_session: string, _message: { text: string }): Promise<SendOutcome> => new Promise((done) => { finish = done }))
+    states = [...states.filter((s) => s.personId !== SAM), { ...open(SAM, 'Build widgets'), consoles: [{ name: 'Build widgets', sessionId: 'sw', status: 'idle', attachId: null, tool: 'pi' }] }]
+    outbox = createOutbox({ store, courier, pi: { send: pi }, states: () => states, onChange: () => {} })
+    catchUp = createCatchUp({ store, items, states: () => states, outbox, now: () => now })
+    const first = outbox.passOn({ personId: SAM, session: 'Build widgets' }, { id: 'l1', text: 'letter' })
+    await vi.waitFor(() => expect(pi).toHaveBeenCalledTimes(1))
+    await look()
+    const waiting = store.waitingOutgoing
+    store.waitingOutgoing = () => waiting().map((r) => ({ ...r, text: 'Keep the old files.' }))
+    finish({ ok: true, msgId: null, exact: true })
+    await first
+    await vi.waitFor(() => expect(pi).toHaveBeenCalledTimes(2))
+    expect(pi.mock.calls[1]![1].text).toContain('Keep the old files.')
+    expect(pi.mock.calls[1]![1].text).not.toContain('Delete')
+  })
+  it('in pi, gets nothing that was taken back or paused while it waited for another message', async () => {
+    await write('a', 'Delete the old files.', [SAM])
+    await new Promise((done) => setTimeout(done, 5))
+    let finish!: (o: SendOutcome) => void
+    const pi = vi.fn((_session: string, _message: { text: string }): Promise<SendOutcome> => new Promise((done) => { finish = done }))
+    states = [...states.filter((s) => s.personId !== SAM), { ...open(SAM, 'Build widgets'), consoles: [{ name: 'Build widgets', sessionId: 'sw', status: 'idle', attachId: null, tool: 'pi' }] }]
+    outbox = createOutbox({ store, courier, pi: { send: pi }, states: () => states, onChange: () => {} })
+    catchUp = createCatchUp({ store, items, states: () => states, outbox, now: () => now })
+    const to = { personId: SAM, session: 'Build widgets' }
+    const first = outbox.passOn(to, { id: 'l1', text: 'letter' })
+    await vi.waitFor(() => expect(pi).toHaveBeenCalledTimes(1))
+    const second = outbox.passOn(to, { id: 'l2', text: 'letter' })
+    await look()
+    await outbox.withdraw('a')
+    store.setMailPaused(true)
+    finish({ ok: true, msgId: null, exact: true })
+    await first
+    expect(await second).toMatchObject({ ok: false, unknown: false })
+    await new Promise((done) => setTimeout(done, 10))
+    expect(pi).toHaveBeenCalledTimes(1)
+  })
   it('doesn’t get what the user has taken back, or is just changing', async () => {
     await write('a', 'Delete it.', [SAM])
     await write('b', 'Keep it.', [SAM])
