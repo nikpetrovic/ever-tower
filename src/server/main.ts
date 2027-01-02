@@ -19,6 +19,7 @@ import { createClaudeMail } from './claudeMail.ts'
 import { createMeetings, saidIn } from './meeting.ts'
 import { createPost } from './post.ts'
 import { createQueue } from './queue.ts'
+import { createResults } from './results.ts'
 import { createPiLink } from './piLink.ts'
 import type { AddOnSession } from './piLink.ts'
 import type { Post } from './post.ts'
@@ -58,7 +59,8 @@ async function main(): Promise<void> {
   const employer = createEmployer({ start: startInFolder(), listAgents })
   const closer = createCloser({ claudeDir: config.claudeDir, listAgents, stop: employer.stop })
   const workflows = createWorkflows({ store, helperFor: collector.helperFor, reportsDir: resolve(config.dataDir, 'audits') })
-  const outbox = createOutbox({ store, saidIn: (chat, person, onlyYours) => saidIn({ store, items: collector.items }, chat, person, onlyYours), personOf: collector.personForSession, workflows, reportsDir: resolve(config.dataDir, 'audits'), courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged, cantWrite: (id) => post.problemOf(id) !== null, hasPhone: () => signal.hasPhone() })
+  const resultsDir = resolve(config.dataDir, 'team')
+  const outbox = createOutbox({ store, saidIn: (chat, person, onlyYours) => saidIn({ store, items: collector.items }, chat, person, onlyYours), personOf: collector.personForSession, workflows, reportsDir: resolve(config.dataDir, 'audits'), resultsDir, courier: createCourier(runClaude(config.dataDir)), pi, copilot, states: collector.states, wake, isBusy: (personId) => employer.busy.has(personId), onChange: collector.outgoingChanged, cantWrite: (id) => post.problemOf(id) !== null, hasPhone: () => signal.hasPhone() })
   const post: Post = createPost({ store, personOf: collector.personForSession, states: collector.states, links: { ...(claudeMail && { claude: { answer: claudeMail.reply } }), ...(pi && { pi }), ...(copilot && { copilot }) }, pass: outbox.passOn, onChange: collector.outgoingChanged })
   const catchUp = createCatchUp({ store, items: collector.items, states: collector.states, outbox })
   const briefing = createBriefing({ store, items: collector.items, states: collector.states, send: outbox.send, canWrite: (id) => !store.isMailPaused() && post.problemOf(id) === null })
@@ -67,6 +69,10 @@ async function main(): Promise<void> {
   const queue = createQueue({ store, items: collector.items, states: collector.states, send: outbox.send, personOf: collector.personForSession, reportsDir: resolve(config.dataDir, 'research') })
   collector.onSteps(queue.changed)
   collector.subscribe((event) => { if (event.type === 'items') queue.look(event.items); else if (event.type === 'states') queue.look() })
+  // A message can wait for someone to be open again, also where no agent can write messages itself.
+  collector.subscribe((event) => { if (event.type === 'states') post.look() })
+  const results = createResults({ store, dir: resultsDir, onChange: collector.outgoingChanged })
+  collector.subscribe((event) => { if (event.type === 'items') results.look(event.items) })
   const suggester = createSuggester({ ask: runQuietly(), piModelOf: config.pi ? createPiModels(config.pi.dir) : () => null })
   const signal = createSignal({ cli: createSignalCli(), store, items: collector.items, states: collector.states, send: outbox.send })
   collector.subscribe((event) => { if (event.type === 'items') signal.itemsChanged(event.items) })
@@ -81,6 +87,7 @@ async function main(): Promise<void> {
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   catchUp.findOlder()
+  results.look(collector.items())
   collector.subscribe((event) => { if (event.type === 'items' || event.type === 'states') { catchUp.look(); briefing.look(); meetings.look(); replacements.look() } })
   // Waiting for an answer also ends when nothing else happens.
   setInterval(() => { briefing.look(); meetings.look(); replacements.look() }, 30_000).unref()

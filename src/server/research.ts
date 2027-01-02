@@ -5,10 +5,10 @@ import type { Task } from '../shared/tasks.ts'
 import type { Store } from './store.ts'
 
 /** Names come from people and agents, so nothing of them can lead elsewhere. */
-const safe = (text: string, otherwise: string) => text.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || otherwise
+export const safeName = (text: string, otherwise: string) => text.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60) || otherwise
 
 export const reportFile = (dir: string, { id, repo, title, endedAt }: Task): string =>
-  join(resolve(dir), safe(repo, 'project'), `${(endedAt ?? '').slice(0, 10)}-${safe(title.toLowerCase(), 'research')}-${safe(id, 'task').slice(-12)}.md`)
+  join(resolve(dir), safeName(repo, 'project'), `${(endedAt ?? '').slice(0, 10)}-${safeName(title.toLowerCase(), 'research')}-${safeName(id, 'task').slice(-12)}.md`)
 
 /** Writes down what a research lead has found out. Each report once: a file the user has deleted stays away. */
 export function saveReports(store: Store, dir: string): void {

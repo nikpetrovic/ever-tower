@@ -506,7 +506,8 @@ export function createJoiner(store: Store) {
     const putAside = (i: Item): Item => (i.forYou === 'open' && asides.has(i.id) ? { ...i, forYou: 'done', aside: true } : i)
     const items = withReactions(withReplied([...messageItems(others, d), ...replyItems(facts, read, d), ...answerItems(settling, answers, d, chats), ...facts.notes.flatMap((n) => noteItem(n, facts, settling, d, inboxes.get(n.repo) ?? null, lastWrittenTo)), ...updateItems(facts, d, config), ...closingItems(facts, settling, answering, d, speaks, chats, lastWrittenTo)], replies), facts, replies).filter((i) => !hidden.has(i.id)).map(withoutFormer).map(putAside)
       .sort((a, b) => time(a.at) - time(b.at))
-    return withMissed(items, store.people(), facts, store.meetingLetters())
+    const results = store.results()
+    return withMissed(items, store.people(), facts, store.meetingLetters()).map((i) => (results.has(i.id) ? { ...i, saved: results.get(i.id)! } : i))
   }
   const writtenAt = (note: InboxNote): string | undefined => {
     const text = simplify(start(note.text)).trim()

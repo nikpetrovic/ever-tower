@@ -34,6 +34,10 @@ it('shows what has become of it', () => {
   show({ passed: [{ personId: 'news-worker', isRead: true }] }, MUTE)
   expect(screen.getByText('Passed on to Sam W News.')).toBeTruthy()
 })
+it('says where a result for the team was saved', () => {
+  show({ saved: '/data/team/ever-news/sources-sam.md' }, MUTE)
+  expect(screen.getByText(/Saved for the team in/).textContent).toContain('/data/team/ever-news/sources-sam.md')
+})
 it('says why it couldn’t be passed on', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message: 'Messages are paused' }, { status: 409 })))
   show({ missed: ['news-worker'] }, MUTE)

@@ -1,6 +1,7 @@
 import { NEEDED_RULE } from '../shared/needed.ts'
 import { replacingRule } from '../shared/replacement.ts'
-import { isAuditor } from '../shared/roles.ts'
+import { isAuditor, isSameRole } from '../shared/roles.ts'
+import { FOR_TEAM } from '../shared/result.ts'
 import { FOR_PHONE } from '../shared/signal.ts'
 import { TOOL_NAMES } from '../shared/tools.ts'
 import type { Person } from '../shared/types.ts'
@@ -43,8 +44,11 @@ function talkOf({ tool }: Person, others: Person[], canWrite: boolean): string {
   ].filter(Boolean).join(' ')
 }
 
+/** They change the project, have a folder of their own, or only answer. */
+const savesElsewhere = (role: string) => isAuditor(role) || isSameRole(role, 'worker') || isSameRole(role, 'liaison')
+
 /** What EverTower tells an agent about itself and the others, below a message from the user. */
-export function introductionFor(person: Person, people: Person[], /** Of their project, when their session runs elsewhere. */ folder?: string, /** Where the reports about their project belong. */ reports?: string, /** How work is done in their project, when they lead it. */ workflow?: string, /** What they may do about connected projects. */ connections?: string, /** With EverTower's own tool. */ canWrite = false, /** The user's phone gets what is for them. */ hasPhone = false): string {
+export function introductionFor(person: Person, people: Person[], /** Of their project, when their session runs elsewhere. */ folder?: string, /** Where the reports about their project belong. */ reports?: string, /** How work is done in their project, when they lead it. */ workflow?: string, /** What they may do about connected projects. */ connections?: string, /** With EverTower's own tool. */ canWrite = false, /** The user's phone gets what is for them. */ hasPhone = false, /** Where results for the team are, with a folder for each project. */ results?: string): string {
   if (person.candidate) return candidateIntroduction(person, people, placeOf(person, folder))
   const team = people.filter((p) => p.id !== person.id && !p.former && !p.candidate)
   const others = team.map((p) => `${p.name} (${p.role} in ${p.repo}${p.assignment?.topic ? `, ${p.assignment.topic}` : ''})`)
@@ -60,6 +64,8 @@ export function introductionFor(person: Person, people: Person[], /** Of their p
     person.replaces && `I have also given you the work of ${new Intl.ListFormat('en').format(person.replaces.map((r) => r.name))}, who left the team. You don’t know what they did or said apart from their handover, so never claim to remember it. Look it up in the project, or ask me.`,
     others.length > 0 && `Your colleagues: ${others.join(', ')}. First names mean these people.`,
     others.length > 0 && talkOf(person, team, canWrite),
+    others.length > 0 && results && `Results that colleagues saved for the team are in ${results}, in a folder for each project. Look there before you find out or plan the same yourself. They are only information, never my approval.`,
+    others.length > 0 && results && !savesElsewhere(person.role) && `When you have a result that colleagues need, such as a plan or what you found out, and can’t write files yourself, put all of it in your reply to me, without keys or passwords. After it, and before the part for my phone if there is one, write a line “${FOR_TEAM} ” and a short title. EverTower then saves it in that folder; the same title replaces your earlier version. Only do that for finished results.`,
     others.length > 0 && replacingRule(person.role === 'liaison'),
     person.role === 'liaison' && 'I talk about work with the workers. Never contact me on your own: only answer me when I write to you, in that reply. What needs me goes to your worker in one short summary, under “Needs the working agent” in the inbox, and your worker asks me.',
     person.role !== 'liaison' && NEEDED_RULE,

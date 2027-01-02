@@ -152,6 +152,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS limited (session TEXT PRIMARY KEY, at TEXT);
   CREATE TABLE IF NOT EXISTS passed (item TEXT, person TEXT, PRIMARY KEY (item, person));
   CREATE TABLE IF NOT EXISTS rests (item TEXT PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS results (item TEXT PRIMARY KEY, file TEXT);
   CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, kind TEXT, name TEXT, project TEXT, at TEXT, content TEXT);
   CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, repo TEXT, name TEXT, is_default INTEGER, steps TEXT, at TEXT);
 `
@@ -330,6 +331,9 @@ export function openStore(file: string, config: Config) {
     undeleteTask: (id: string) => run("UPDATE tasks SET deleted = 0, status = CASE status WHEN 'waiting' THEN 'draft' ELSE status END WHERE id = ? AND deleted = 1", id),
     /** For good. Only its id stays, so that the same draft never comes back. */
     forgetTask: (id: string): void => { run("UPDATE tasks SET title = '', goal = '', not_included = '', done_when = '', report = NULL, request = NULL WHERE id = ? AND deleted = 1", id) },
+    /** The files of results for the team, by the reply they come from. */
+    results: () => new Map(all<{ item: string; file: string }>('SELECT item, file FROM results').map((r) => [r.item, r.file])),
+    addResult: (item: string, file: string) => run('INSERT OR IGNORE INTO results VALUES (?, ?)', item, file),
     /** Newest first. */
     trash: (): (TrashEntry & { content: unknown })[] => all<Omit<TrashEntry, 'project'> & { project: string | null; content: string }>('SELECT id, kind, name, project, at, content FROM trash ORDER BY at DESC, rowid DESC')
       .map(({ project, content, ...e }) => ({ ...e, ...(project && { project }), content: JSON.parse(content) as unknown })),
