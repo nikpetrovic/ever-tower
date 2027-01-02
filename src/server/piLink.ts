@@ -22,7 +22,13 @@ export interface PiSession extends AddOnSession {
   role: { name: string; print: string } | null
   /** The prints of the helpers it can start. Missing for an older add-on. */
   helpers?: string[]
+  /** What watches over the agent there. Missing for an older add-on. */
+  guard?: Guard
 }
+/** `rules` are the projects it knows, and null until EverTower has told them. `safeGuard` says whether the user's own add-on was there at the start. */
+export interface Guard { version: number; rules: GuardRules | null; safeGuard: boolean }
+/** The folders of all projects, and those of them that the agent may change besides the one of its session. */
+export interface GuardRules { projects: string[]; own: string[] }
 /** What the add-on applies. `print` stands for the exact instructions and tools. Null tools means no limits. */
 export interface PiRole { name: string; print: string; text: string; tools: string[] | null }
 export interface PiMessage { id: string; text: string; urgent: boolean; /** From another agent, so pi only lets it read and answer. */ colleague?: true }
@@ -31,7 +37,7 @@ export type PiLink = ReturnType<typeof createPiLink>
 const TIME_LIMIT_MS = 1000
 const LONGEST_ANSWER = 250_000
 
-const statusAnswer = z.object({ ok: z.literal(true), sessionId: z.string().min(1), cwd: z.string(), name: z.string().nullable(), busy: z.boolean(), parent: z.number().int().positive().optional(), waiting: z.boolean().optional(), agent: z.object({ name: z.string(), path: z.string().nullable(), tools: z.array(z.string()).nullable() }).nullable().optional(), tools: z.array(z.string()).optional(), available: z.array(z.string()).nullable().optional(), role: z.object({ name: z.string(), print: z.string() }).nullable().optional(), helpers: z.array(z.string()).optional(), letters: z.array(z.object({ id: z.uuid(), to: z.string().max(200), text: z.string().min(1).max(LONGEST_LETTER) })).max(5).optional() })
+const statusAnswer = z.object({ ok: z.literal(true), sessionId: z.string().min(1), cwd: z.string(), name: z.string().nullable(), busy: z.boolean(), parent: z.number().int().positive().optional(), waiting: z.boolean().optional(), agent: z.object({ name: z.string(), path: z.string().nullable(), tools: z.array(z.string()).nullable() }).nullable().optional(), tools: z.array(z.string()).optional(), available: z.array(z.string()).nullable().optional(), role: z.object({ name: z.string(), print: z.string() }).nullable().optional(), helpers: z.array(z.string()).optional(), guard: z.object({ version: z.number(), rules: z.object({ projects: z.array(z.string()), own: z.array(z.string()) }).nullable(), safeGuard: z.boolean() }).optional(), letters: z.array(z.object({ id: z.uuid(), to: z.string().max(200), text: z.string().min(1).max(LONGEST_LETTER) })).max(5).optional() })
 const sendAnswer = z.object({ ok: z.boolean(), error: z.string().optional() })
 
 /** One line there, one line back. `asked` tells whether the question may have arrived. */
@@ -83,7 +89,7 @@ export function createPiLink(dir: string, timeLimit = TIME_LIMIT_MS, tool: Tool 
     const found = await Promise.all(files.filter((f) => f.endsWith('.sock')).map(async (f) => {
       const path = join(dir, f)
       const { data } = statusAnswer.safeParse((await ask(path, { type: 'status' }, timeLimit)).answer)
-      return data ? [{ sessionId: data.sessionId, cwd: data.cwd, name: shortName(data.name), busy: data.busy, ...(data.parent !== undefined && { parent: data.parent }), ...(data.waiting !== undefined && { waiting: data.waiting }), ...(data.agent !== undefined && { active: data.agent }), ...(data.available !== undefined && { available: data.available }), takesRoles: data.role !== undefined, tools: data.tools ?? [], role: data.role ?? null, ...(data.helpers && { helpers: data.helpers }), ...(data.letters && { letters: data.letters }), path }] : []
+      return data ? [{ sessionId: data.sessionId, cwd: data.cwd, name: shortName(data.name), busy: data.busy, ...(data.parent !== undefined && { parent: data.parent }), ...(data.waiting !== undefined && { waiting: data.waiting }), ...(data.agent !== undefined && { active: data.agent }), ...(data.available !== undefined && { available: data.available }), takesRoles: data.role !== undefined, tools: data.tools ?? [], role: data.role ?? null, ...(data.helpers && { helpers: data.helpers }), ...(data.guard && { guard: data.guard }), ...(data.letters && { letters: data.letters }), path }] : []
     }))
     return found.flat()
   }
@@ -97,6 +103,8 @@ export function createPiLink(dir: string, timeLimit = TIME_LIMIT_MS, tool: Tool 
     setRole: (sessionId: string, role: PiRole | null): Promise<boolean> => tell(sessionId, { type: 'role', role }),
     /** Says which helpers a worker can start. */
     setHelpers: (sessionId: string, helpers: PiRole[]): Promise<boolean> => tell(sessionId, { type: 'helpers', helpers }),
+    /** Says which projects there are, so that the add-on asks before the agent changes another one. */
+    setGuard: (sessionId: string, rules: GuardRules): Promise<boolean> => tell(sessionId, { type: 'guard', rules }),
     /** Says what became of a message to a colleague. */
     answer: (sessionId: string, id: string, verdict: Verdict): Promise<boolean> => tell(sessionId, { type: 'verdict', id, ...verdict }),
     async send(sessionId: string, { id, text, urgent, colleague }: PiMessage): Promise<SendOutcome> {

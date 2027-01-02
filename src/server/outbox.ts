@@ -64,7 +64,7 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
     const sessions = state?.sessions ?? []
     if (isBusy(personId)) throw new MessageRefused('This candidate is just being employed or ended. Try again in a moment.')
     if (state?.lost) throw new MessageRefused(state.lost.reason)
-    if (state?.roleProblem) throw new MessageRefused(`${store.people().find((p) => p.id === personId)?.name ?? personId} doesn’t have the right role at the moment. ${state.roleProblem.reason}`)
+    if (state?.roleProblem) throw new MessageRefused(`${store.people().find((p) => p.id === personId)?.name ?? personId} can’t get messages at the moment. ${state.roleProblem.reason}`)
     // It may have been opened since the page was drawn; the waker looks again.
     if (wake && sleeper && (state?.asleep?.sessionId === sleeper || state?.consoles?.some((c) => c.sessionId === sleeper))) return
     const count = sessions.filter((s) => s === session).length

@@ -124,7 +124,8 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onChat,
         {person.replaces && <p className="role hint">Also does the work of {person.replaces.map((r) => `${r.name} (since ${formatDay(r.at)})`).join(' and ')}.</p>}
         {state.canMeetSuccessor && onSuccessor && <button type="button" className="button" onClick={onSuccessor}>Meet a successor</button>}
         {state.lost && <ObstacleBox obstacle={state.lost} />}
-        {state.roleProblem && <><p className="error">{person.name} gets no messages until the role is active.</p><ObstacleBox obstacle={state.roleProblem} /></>}
+        {state.roleProblem && <><p className="error">{person.name} gets no messages until this is solved.</p><ObstacleBox obstacle={state.roleProblem} /></>}
+        {state.guarded && <p className="role hint"><b>Checked:</b> pi asks you before {person.name} changes other projects, pushes or merges.{!state.guarded.safeGuard && ' The add-on safe-guard wasn’t found, so nothing asks before deleting or installing.'}</p>}
         {cantWrite && <section className="role-change" aria-label="Messages to other agents"><h2>Can’t write to every agent yet</h2><p>{cantWrite}</p></section>}
         {state.roleUpdate && <RoleChange person={person} update={state.roleUpdate} onSaved={onSaved} />}
         {description && <p className="role hint">{description}</p>}

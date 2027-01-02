@@ -52,7 +52,7 @@ export function UrgentDialog({ draft, feed, busy, error, onDraft, onClose, onSen
         ))}
       </ul>
       {absent.length > 0 && <p className="role">Not running: {absent.map((r) => r.person.name).join(', ')}</p>}
-      {blocked.length > 0 && <p className="error">Role not active, so nothing is sent to: {blocked.map((r) => r.person.name).join(', ')}</p>}
+      {blocked.length > 0 && <p className="error">Not ready, so nothing is sent to: {blocked.map((r) => r.person.name).join(', ')}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" onClick={onClose}>Cancel</button>

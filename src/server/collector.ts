@@ -13,7 +13,7 @@ import { HELPER_NAME } from './courier.ts'
 import { inOrder } from './inOrder.ts'
 import { createJoiner } from './join.ts'
 import { parsePiLines, piFolderName, piSessionsDir, sessionIdOf } from './pi.ts'
-import type { AddOnSession, PiRole, PiSession } from './piLink.ts'
+import type { AddOnSession, PiRole, PiSession, GuardRules } from './piLink.ts'
 import { roleFolders } from './roleFolders.ts'
 import type { HelperFor } from './workflows.ts'
 import { leads, leaderRole } from '../shared/workflows.ts'
@@ -39,13 +39,13 @@ const CLEANUP_AFTER_MS = 30 * 24 * 60 * 60 * 1000
 
 const LOST_UNKNOWN = 'Can’t check who can be continued'
 
-interface Deps { config: Config; store: Store; /** EverTower's own folder. */ towerDir?: string; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]>; listCopilot?: () => Promise<AddOnSession[]>; setPiRole?: (sessionId: string, role: PiRole | null) => Promise<boolean>; setPiHelpers?: (sessionId: string, helpers: PiRole[]) => Promise<boolean> }
+interface Deps { config: Config; store: Store; /** EverTower's own folder. */ towerDir?: string; listAgents: () => Promise<string>; listPi?: () => Promise<PiSession[]>; listCopilot?: () => Promise<AddOnSession[]>; setPiRole?: (sessionId: string, role: PiRole | null) => Promise<boolean>; setPiHelpers?: (sessionId: string, helpers: PiRole[]) => Promise<boolean>; setPiGuard?: (sessionId: string, rules: GuardRules) => Promise<boolean>; }
 export type Collector = ReturnType<typeof createCollector>
 
 const isMissing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT'
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
-export function createCollector({ config, store, towerDir, listAgents, listPi = async () => [], listCopilot = async () => [], setPiRole = async () => false, setPiHelpers = async () => false }: Deps) {
+export function createCollector({ config, store, towerDir, listAgents, listPi = async () => [], listCopilot = async () => [], setPiRole = async () => false, setPiHelpers = async () => false, setPiGuard = async () => false }: Deps) {
   const joiner = createJoiner(store)
   const roles = createRolesInUse({ store, claudeDir: config.claudeDir, ...(config.rolesDir && { folders: roleFolders(config.claudeDir, config.rolesDir) }), ...(config.copilot && { copilot: { dir: config.copilot.dir, ...(config.rolesDir && { folders: roleFolders(config.copilot.dir, config.rolesDir) }) } }), ...(towerDir && { towerDir }) })
   const hasHistory = createHistory(config)
@@ -315,6 +315,17 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     })
     return (await Promise.all(changes)).includes(true)
   }
+  /** Tells every open pi session which projects there are, so that it asks before changing another one. True when something changed. */
+  const applyGuards = async (): Promise<boolean> => {
+    const { people, repos } = store.config()
+    const changes = open.inPi.flatMap((s) => {
+      if (!s.guard) return []
+      const person = people.find((p) => p.id === piPersonFor(store.config(), s.sessionId, s.cwd))
+      const rules = { projects: repos.map((r) => r.path), own: repos.filter((r) => r.name === person?.repo).map((r) => r.path) }
+      return isDeepStrictEqual(rules, s.guard.rules) ? [] : [setPiGuard(s.sessionId, rules)]
+    })
+    return (await Promise.all(changes)).includes(true)
+  }
   /** Uses the names and photos the user has given. */
   const asShown = (people: Member[]): Member[] => {
     const shown = new Map(store.people().map((p) => [p.id, p]))
@@ -373,8 +384,9 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
     // It would bring back an agent without the role; the problem says what to do instead.
     const restart = home === 'claude' && roleProblem ? undefined : restartOf(p, home)
     const folder = openNow[0]?.agent.path ?? lastPlaceOf(p, home)?.path ?? store.config().repos.find((r) => r.name === p.repo)?.path
+    const guards = openNow.flatMap((s) => (s.pi?.guard?.rules ? [s.pi.guard] : []))
     const mail = folder ? roles.mailOf(p, folder) : null
-    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(mail && { mail }), ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(roleUpdate && { roleUpdate }), ...(toEmploy && { toEmploy }), ...(restart && { restart }), ...elsewhereOf(p) }
+    return { personId: p.id, status: combineStatus(own.map((s) => s.status)), sessions: own.map((s) => s.name), consoles, ...(mail && { mail }), ...(asleep && { asleep }), ...(roleProblem && { roleProblem }), ...(!roleProblem && guards.length > 0 && { guarded: { safeGuard: guards.every((g) => g.safeGuard) } }), ...(roleUpdate && { roleUpdate }), ...(toEmploy && { toEmploy }), ...(restart && { restart }), ...elsewhereOf(p) }
   }
   /** Open sessions that belong to nobody. One without a transcript yet may still turn out to be of someone in its project. */
   const findRunning = (): RunningAgent[] => {
@@ -537,7 +549,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
         open = await look()
         roles.forget()
         // Only what the sessions themselves report afterwards counts.
-        if ([await applyRoles(), await applyHelpers()].includes(true)) open = { ...open, inPi: await listPi() }
+        if ([await applyGuards(), await applyRoles(), await applyHelpers()].includes(true)) open = { ...open, inPi: await listPi() }
         troubles.delete('status')
         noteSilent()
         // Someone may still be open in a tool that doesn't answer.

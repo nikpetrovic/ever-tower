@@ -23,4 +23,4 @@ export const Command = ({ text }: { text: string }) => <div className="command">
 
 export const Lost = () => <span className="status role-off">Can’t come back</span>
 
-export const RoleOff = () => <span className="status role-off">Role not active</span>
+export const RoleOff = () => <span className="status role-off">Not ready</span>

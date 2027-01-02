@@ -241,7 +241,7 @@ describe('what the lead may do', () => {
     const own = file('research-lead', 'tools: Read, Bash')
     const active = { name: own.name, path: own.path, tools: own.tools }
     const inCopilot: SessionFacts = { ...session(), tool: 'copilot', copilot: { active } }
-    const inPi: SessionFacts = { ...session(), tool: 'pi', pi: { takesRoles: true, tools: ['read', 'grep', 'find', 'ls', 'bash'], role: null } }
+    const inPi: SessionFacts = { ...session(), tool: 'pi', pi: { takesRoles: true, tools: ['read', 'grep', 'find', 'ls', 'bash'], role: null, guard: { version: 1, rules: { projects: [], own: [] }, safeGuard: true } } }
     const reasons = [checkRole(RESEARCH_LEAD, inCopilot, [own]), checkCopilotCandidate(RESEARCH_LEAD, inCopilot, [own], []), checkCopilotEmployed(RESEARCH_LEAD, inCopilot, [own], []), checkRole(RESEARCH_LEAD, inPi, [own])].map((o) => o?.reason)
     for (const reason of reasons) expect(reason).toMatch(/can’t be a research lead/)
   })

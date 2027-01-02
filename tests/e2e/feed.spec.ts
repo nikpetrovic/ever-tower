@@ -662,7 +662,7 @@ test('gives an agent in pi a role that really works, and blocks one that doesnâ€
     await add.click()
     const marina = page.locator('.sidebar .entry', { hasText: 'Marina R News' })
     await expect(marina).toBeVisible()
-    await expect(marina).not.toContainText('Role not active')
+    await expect(marina).not.toContainText('Not ready')
     await marina.click()
     await expect(page.getByRole('complementary', { name: 'Profile of Marina R News' })).toContainText('pi --session m1')
     // Someone else gives her more tools: she keeps what the user approved.
@@ -677,7 +677,7 @@ test('gives an agent in pi a role that really works, and blocks one that doesnâ€
     await expect(marina).not.toContainText('Role')
     // Without her instructions the role can no longer be shown as real.
     rmSync(join(root, '.claude/agents/researcher.md'))
-    await expect(marina).toContainText('Role not active', { timeout: 6000 })
+    await expect(marina).toContainText('Not ready', { timeout: 6000 })
   } finally {
     pi.kill()
   }
@@ -1525,6 +1525,11 @@ test('shows an agent that works in pi, and passes an answer on to it', async ({ 
     const lane = page.locator('.lane', { hasText: 'Max W Eversoft' })
     await expect(lane).toContainText('Idle')
     await expect(lane).toContainText('Fix the logo')
+    await lane.getByRole('button', { name: /Max W Eversoft/ }).first().click()
+    const profile = page.getByRole('complementary', { name: 'Profile of Max W Eversoft' })
+    await expect(profile).toContainText('Checked: pi asks you before Max W Eversoft changes other projects')
+    if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'pi-checked.png') })
+    await profile.getByRole('button', { name: 'Close', exact: true }).click()
     await note.getByRole('button', { name: 'Answer' }).click()
     await page.keyboard.type('Yes')
     await page.keyboard.press('Enter')

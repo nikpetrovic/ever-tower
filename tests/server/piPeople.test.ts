@@ -6,7 +6,7 @@ import { createCollector } from '../../src/server/collector.ts'
 import type { Config } from '../../src/server/config.ts'
 import { createOutbox } from '../../src/server/outbox.ts'
 import { piFolderName } from '../../src/server/pi.ts'
-import type { PiSession } from '../../src/server/piLink.ts'
+import type { GuardRules, PiSession } from '../../src/server/piLink.ts'
 import { openStore } from '../../src/server/store.ts'
 import type { Store } from '../../src/server/store.ts'
 import { piConfig } from '../config.ts'
@@ -14,7 +14,8 @@ import * as pi from '../piFixtures.ts'
 
 const at = (minute: number) => new Date(Date.now() + minute * 60_000).toISOString()
 let root: string, config: Config, store: Store
-let sessions: Pick<PiSession, 'sessionId' | 'cwd' | 'name' | 'busy'>[]
+let sessions: (Pick<PiSession, 'sessionId' | 'cwd' | 'name' | 'busy'> & Partial<PiSession>)[]
+const setPiGuard = vi.fn(async (sessionId: string, rules: GuardRules) => { sessions = sessions.map((s) => (s.sessionId === sessionId ? { ...s, guard: { version: 1, safeGuard: true, ...s.guard, rules } } : s)); return true })
 const file = (id: string, folder = root) => {
   const dir = join(root, '.pi/agent/sessions', piFolderName(folder))
   mkdirSync(dir, { recursive: true })
@@ -22,7 +23,7 @@ const file = (id: string, folder = root) => {
 }
 const write = (f: string, ...lines: string[]) => appendFileSync(f, lines.map((l) => `${l}\n`).join(''))
 const make = () => {
-  const c = createCollector({ config, store, listAgents: async () => '[]', listPi: async () => sessions.map((s) => pi.open(s.sessionId, s.cwd, s)) })
+  const c = createCollector({ config, store, listAgents: async () => '[]', listPi: async () => sessions.map((s) => pi.open(s.sessionId, s.cwd, s)), setPiGuard })
   const send = vi.fn(async (_session: string, m: { id: string; text: string }) => ({ ok: true as const, msgId: m.id, exact: true }))
   const outbox = createOutbox({ store, courier: vi.fn(), pi: { send }, states: c.states, onChange: c.outgoingChanged })
   return { c, send, outbox }
@@ -35,6 +36,37 @@ beforeEach(() => {
   mkdirSync(join(root, '.claude/projects'), { recursive: true })
   store = openStore(':memory:', config)
   sessions = []
+})
+
+describe('the safety check in pi', () => {
+  const session = (o: Partial<PiSession> = {}) => ({ sessionId: 'p1', cwd: root, name: 'Logo', busy: false, ...o })
+  const send = (outbox: ReturnType<typeof make>['outbox']) => outbox.send({ id: 'a', to: [{ personId: 'max', session: 'Logo' }], text: 'Go', urgent: false, answers: null })
+  it('tells the session every project once, and is passed then', async () => {
+    setPiGuard.mockClear()
+    sessions = [session({ guard: { version: 1, rules: null, safeGuard: false } })]
+    const { c } = make()
+    await c.refreshStates()
+    await c.refreshStates()
+    expect(setPiGuard).toHaveBeenCalledExactlyOnceWith('p1', { projects: config.repos.map((r) => r.path), own: config.repos.filter((r) => r.name === 'eversoft').map((r) => r.path) })
+    expect(max(c)).toMatchObject({ guarded: { safeGuard: false } })
+    expect(max(c)!.roleProblem).toBeUndefined()
+  })
+  it('sends nothing to a session with an older add-on', async () => {
+    sessions = [session({ guard: undefined })]
+    const { c, outbox, send: pass } = make()
+    await c.refreshStates()
+    expect(max(c)!.roleProblem!.reason).toContain('safety check')
+    expect(max(c)!.guarded).toBeUndefined()
+    expect(() => send(outbox)).toThrow('safety check')
+    expect(pass).not.toHaveBeenCalled()
+  })
+  it('isn’t passed until the add-on knows the projects', async () => {
+    setPiGuard.mockResolvedValueOnce(false)
+    sessions = [session({ guard: { version: 1, rules: null, safeGuard: true } })]
+    const { c } = make()
+    await c.refreshStates()
+    expect(max(c)!.roleProblem!.reason).toContain('doesn’t know your projects yet')
+  })
 })
 
 describe('people who work in pi', () => {

@@ -7,7 +7,7 @@ import type { Tool } from '../shared/tools.ts'
 import type { Obstacle, Way } from '../shared/types.ts'
 import { placeOf } from './agentFiles.ts'
 import type { AgentFile } from './agentFiles.ts'
-import type { ActiveRole, PiRole } from './piLink.ts'
+import type { ActiveRole, Guard, PiRole } from './piLink.ts'
 
 /** What is known about an open session, as far as it matters for a role. */
 export interface SessionFacts {
@@ -20,7 +20,7 @@ export interface SessionFacts {
   liaisonAgent?: string
   /** Only for an open session in Copilot. Nothing active is null, and an older add-on doesn't tell. */
   copilot?: { active: ActiveRole | null | undefined; available?: string[] | null | undefined }
-  pi?: { /** False for an older add-on. */ takesRoles: boolean; tools: string[]; role: { name: string; print: string } | null }
+  pi?: { /** False for an older add-on. */ takesRoles: boolean; tools: string[]; role: { name: string; print: string } | null; /** Missing for an older add-on. */ guard?: Guard }
 }
 
 const TOWER = resolve(import.meta.dirname, '../..')
@@ -126,7 +126,20 @@ function checkClaude(role: string, session: SessionFacts, files: AgentFile[]): O
   }
 }
 
+/** The version of the guard that this EverTower needs. */
+export const GUARD_VERSION = 1
+/** Without it, nothing keeps an agent in pi from changing other projects by mistake, so it gets nothing. */
+function guardProblem({ pi }: SessionFacts): Obstacle | null {
+  if (pi?.guard && pi.guard.version >= GUARD_VERSION) return null
+  return {
+    reason: 'The safety check has failed: the EverTower add-on in this pi session is too old to ask you before the agent changes other projects, pushes or merges.',
+    ways: [{ title: 'Update the add-on', steps: [{ text: 'Run this in a terminal.', command: `cp ${quote(ADD_ON)} ~/.pi/agent/extensions/` }, { text: 'Type /reload in the pi session. This window then continues by itself.' }] }],
+  }
+}
+
 function checkPi(role: string, session: SessionFacts, files: AgentFile[]): Obstacle | null {
+  const unguarded = guardProblem(session)
+  if (unguarded) return unguarded
   if (isWorker(role)) return null
   const elsewhere = leadElsewhere(role, 'pi', session.path)
   if (elsewhere) return elsewhere

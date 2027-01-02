@@ -294,7 +294,7 @@ describe('Marina in pi', () => {
     await look()
     expect(of(marina.id).roleProblem!.reason).toMatch(/isn’t applied/)
     const message = (urgent: boolean) => call('POST', '/api/messages', { id: crypto.randomUUID(), to: [{ personId: marina.id, session: 'Work' }], text: 'Hi', urgent, answers: null })
-    expect((await message(false)).json()).toMatchObject({ message: expect.stringMatching(/Marina R News doesn’t have the right role/) })
+    expect((await message(false)).json()).toMatchObject({ message: expect.stringMatching(/Marina R News can’t get messages at the moment/) })
     expect((await message(true)).statusCode).toBe(409)
     expect(send).not.toHaveBeenCalled()
   })

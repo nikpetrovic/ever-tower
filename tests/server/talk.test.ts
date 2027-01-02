@@ -25,7 +25,7 @@ it('gives new roles of the user the tools for it', () => {
   expect(canTalk(['Read'])).toBe(false)
 })
 
-const pi: SessionFacts = { sessionId: 'p1', project: 'a', path: '/a', tool: 'pi', startedWith: null, pi: { takesRoles: true, tools: ['read', 'grep', 'find', 'ls', 'bash'], role: null } } as SessionFacts
+const pi: SessionFacts = { sessionId: 'p1', project: 'a', path: '/a', tool: 'pi', startedWith: null, pi: { takesRoles: true, tools: ['read', 'grep', 'find', 'ls', 'bash'], role: null, guard: { version: 1, rules: { projects: [], own: [] }, safeGuard: true } } } as SessionFacts
 it('doesn’t keep other tools from the role, except from that of a liaison', () => {
   const reviewer = fileOf('tower-reviewer.md')
   const liaison = fileOf('tower-liaison.md')

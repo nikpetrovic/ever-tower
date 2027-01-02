@@ -259,6 +259,8 @@ export interface PersonState {
   mail?: 'none' | 'old'
   /** Set when the role isn't real in an open session. Nothing is sent to them then. */
   roleProblem?: Obstacle
+  /** Only for an open session in pi that has passed the safety check. `safeGuard` says whether the user's own add-on was there too. */
+  guarded?: { safeGuard: boolean }
   /** Only in pi, where EverTower applies the role: a version the user hasn't approved. The old one stays until then. */
   roleUpdate?: RoleUpdate
   /** Set when they can't come back, because the history of their last session is gone. Says how to get a successor. */
