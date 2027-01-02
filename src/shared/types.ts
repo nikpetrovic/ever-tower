@@ -201,6 +201,8 @@ export interface Item {
   missed?: string[]
   /** Those to whom the user had it passed on. */
   passed?: { personId: string; isRead: boolean }[]
+  /** The file in which EverTower has saved it for the team. */
+  saved?: string
   /** The user has put it aside without an answer. */
   aside?: true
   /** The conversation it was written in, for the user's messages there and the replies to them. */

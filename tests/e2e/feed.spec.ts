@@ -270,7 +270,7 @@ test('keeps the agent list still when someone starts to work', async ({ page }) 
 test('passes on a reply that its agent couldn’t send', async ({ page }) => {
   const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
   writeFileSync(join(root, '.claude/agents/ever-news-liaison.md'), '---\nname: ever-news-liaison\ntools: Read\n---\nPass it on.\n')
-  setAgents(nora(), sam())
+  setAgents(nora())
   append('ever-news', 'nl', fx.userTurn('Ask Sam', { sessionId: 'nl', cwd: repo('ever-news') }), fx.closing('I can’t write to him. @Sam W News: can you test the two services?', { sessionId: 'nl', cwd: repo('ever-news'), id: 'mute1' }))
   await page.goto(`http://localhost:${port}`)
   await page.evaluate(() => localStorage.setItem('toYou', 'closed'))
@@ -279,8 +279,20 @@ test('passes on a reply that its agent couldn’t send', async ({ page }) => {
   await expect(message).toContainText('Sam W News didn’t get this', { timeout: 10_000 })
   await shot('missed')
   await message.getByRole('button', { name: 'Pass on to Sam W News' }).click()
+  await expect(message).toContainText('On its way to Sam W News.')
+  setAgents(nora(), sam())
   await expect(message).toContainText('Passed on to Sam W News.', { timeout: 10_000 })
   await shot('missed-passed')
+})
+
+test('saves a result for the whole team', async ({ page }) => {
+  setAgents(sam())
+  append('ever-news', 'nl', fx.closing('## Sources\n\nUse the official pages.\n\nSAVE FOR THE TEAM: Sports sources', { sessionId: 'nl', cwd: repo('ever-news'), id: 'result1' }))
+  await page.goto(`http://localhost:${port}`)
+  const message = page.locator('main article').filter({ hasText: 'Use the official pages' }).first()
+  await expect(message).toContainText('Saved for the team in', { timeout: 10_000 })
+  expect(await message.locator('.passed').textContent()).toContain(join('team', 'ever-news', 'sports-sources-nora.md'))
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'result-saved.png') })
 })
 
 test('answers a message where it is found, in the list and in the lanes', async ({ page }) => {

@@ -235,6 +235,19 @@ describe('a reply to colleagues from someone whose role allows no messages', () 
     read(fx.received(pass.mock.calls[0]![1].text, { sessionId: 'sw', cwd: '/x/ever-news', at: at(1000), msgId: 'm1', name: 'EverTower' }))
     expect(reply()).toMatchObject({ passed: [{ personId: SAM, isRead: true }] })
   })
+  it('waits for someone who is offline, and arrives when they are open again', async () => {
+    mute(ALEX)
+    const all = states
+    states = all.filter((s) => s.personId !== SAM)
+    said('@Sam W News can you test it?')
+    expect(post.passReply(reply(), SAM)).toBeNull()
+    await settle()
+    expect(pass).not.toHaveBeenCalled()
+    states = all
+    post.look()
+    await settle()
+    expect(pass).toHaveBeenCalledOnce()
+  })
   it('also reaches someone whose own role allows no messages, because the user wants it', async () => {
     mute(SAM)
     said('@Sam W News here is the answer.')

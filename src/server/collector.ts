@@ -10,6 +10,7 @@ import { TOOL_NAMES, TOOLS } from '../shared/tools.ts'
 import type { OtherTool, Tool } from '../shared/tools.ts'
 import { copilotFile, isSessionId, parseCopilotLines } from './copilot.ts'
 import { HELPER_NAME } from './courier.ts'
+import { inOrder } from './inOrder.ts'
 import { createJoiner } from './join.ts'
 import { parsePiLines, piFolderName, piSessionsDir, sessionIdOf } from './pi.ts'
 import type { AddOnSession, PiRole, PiSession } from './piLink.ts'
@@ -95,7 +96,7 @@ export function createCollector({ config, store, towerDir, listAgents, listPi = 
   let timers: NodeJS.Timeout[] = []
   let isStarted = false
 
-  const emit = (e: TowerEvent) => listeners.forEach((fn) => fn(e))
+  const emit = inOrder((e: TowerEvent) => listeners.forEach((fn) => fn(e)))
   const warnings = () => [
     ...troubles.values(),
     ...roles.warnings(),

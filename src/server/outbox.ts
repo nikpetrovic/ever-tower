@@ -31,7 +31,7 @@ interface Deps { store: Store
   /** What was said in a conversation with a candidate that someone there hasn't seen. */
   saidIn?: (chat: string, person: string, onlyYours: boolean) => { text: string; items: string[] } | null
   /** Whose session it is. */
-  personOf?: PersonOf; workflows?: Pick<Workflows, 'textFor' | 'dueFor'>; /** For the reports of auditors, with a folder for each project. */ reportsDir?: string; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; copilot?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; /** Whether something keeps an agent from writing to the others. */ cantWrite?: (personId: string) => boolean; /** Whether the user has connected their phone. */ hasPhone?: () => boolean; onChange: () => void }
+  personOf?: PersonOf; workflows?: Pick<Workflows, 'textFor' | 'dueFor'>; /** For the reports of auditors, with a folder for each project. */ reportsDir?: string; /** For results that the whole team can read. */ resultsDir?: string; courier: Courier; /** For people who work in pi. */ pi?: Pick<PiLink, 'send'>; copilot?: Pick<PiLink, 'send'>; states: () => PersonState[]; /** Opens a closed session again. */ wake?: (sessionId: string) => Promise<Woken>; /** Someone's session is just being replaced. */ isBusy?: (personId: string) => boolean; /** Whether something keeps an agent from writing to the others. */ cantWrite?: (personId: string) => boolean; /** Whether the user has connected their phone. */ hasPhone?: () => boolean; onChange: () => void }
 export type Outbox = ReturnType<typeof createOutbox>
 
 /** Long sessions forget what they were told. */
@@ -56,7 +56,7 @@ function resultOf(outcome: SendOutcome): Pick<OutgoingRow, 'state' | 'reason' | 
 }
 
 /** Sends the user's messages, one helper per receiver. */
-export function createOutbox({ store, saidIn = () => null, personOf, workflows, reportsDir, courier, pi, copilot, states, wake, isBusy = () => false, cantWrite = () => false, hasPhone = () => false, onChange }: Deps) {
+export function createOutbox({ store, saidIn = () => null, personOf, workflows, reportsDir, resultsDir, courier, pi, copilot, states, wake, isBusy = () => false, cantWrite = () => false, hasPhone = () => false, onChange }: Deps) {
   store.forgetSending()
 
   const checkReceiver = ({ personId, session, wake: sleeper }: Receiver) => {
@@ -85,7 +85,7 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
     const people = store.people()
     const person = people.find((p) => p.id === personId)
     if (urgent || !person) return undefined
-    const text = introductionFor(person, people, person.covers ? person.covers.map((c) => `${c}: ${folderOfProject(store, c) ?? 'its folder is unknown'}`).join('\n') : folderOutside(person.id), reportsDir && join(reportsDir, person.repo), workflows?.textFor(person), connectionsText(store, person), !cantWrite(person.id), hasPhone())
+    const text = introductionFor(person, people, person.covers ? person.covers.map((c) => `${c}: ${folderOfProject(store, c) ?? 'its folder is unknown'}`).join('\n') : folderOutside(person.id), reportsDir && join(reportsDir, person.repo), workflows?.textFor(person), connectionsText(store, person), !cantWrite(person.id), hasPhone(), resultsDir)
     const known = store.introduction(sleeper ?? sessionKey(personId, session))
     return known?.text === text && Date.parse(at) - Date.parse(known.at) < REPEAT_AFTER_MS ? undefined : text
   }
