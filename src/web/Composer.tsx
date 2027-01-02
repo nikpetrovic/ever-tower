@@ -4,7 +4,7 @@ import { findSecrets } from '../shared/mask.ts'
 import { formatTime } from '../shared/profile.ts'
 import { findTag, matchPeople, taggedPeople } from '../shared/tags.ts'
 import type { Item, Person } from '../shared/types.ts'
-import { afterEdit, audienceOf, chatReceivers, EMPTY_DRAFT, hasContent, isStarted, receiversOf, strangerIn, withoutAnswer, withSuggestion, withText } from './draft.ts'
+import { afterEdit, audienceOf, chatReceivers, EMPTY_DRAFT, hasContent, isStarted, receiversOf, sessionOf, strangerIn, withoutAnswer, withSuggestion, withText } from './draft.ts'
 import type { Draft, DraftReceiver } from './draft.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { DirectoryContext, listNames } from './people.tsx'
@@ -179,7 +179,7 @@ export function Composer({ draft, onDraft, feed, chat }: Props & { feed: Item[];
   }
   const useSuggested = () => {
     if (!seen || !asker || ready === null) return
-    const session = states.flatMap((s) => s.consoles ?? []).find((c) => c.sessionId === seen.sessionId)?.name
+    const session = sessionOf(seen, states)
     change(withSuggestion(draft, seen, ready, { session, tag: chat ? null : asker.name, only: chat && chat.members.length > 1 ? asker.id : null }))
     box.current?.focus()
   }

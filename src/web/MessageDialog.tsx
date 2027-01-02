@@ -1,15 +1,15 @@
-import { useRef, useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import { findSecrets } from '../shared/mask.ts'
 import type { Item, Person } from '../shared/types.ts'
 import { useAnswering } from './answering.ts'
 import { AnswerPlaceHint } from './AnswerPlace.tsx'
 import { send as request } from './api.ts'
-import { EMPTY_DRAFT, withoutAnswer } from './draft.ts'
+import { EMPTY_DRAFT, sessionOf, withoutAnswer } from './draft.ts'
 import type { Draft } from './draft.ts'
 import { Who } from './Message.tsx'
 import { MessageBody } from './MessageBody.tsx'
 import { Modal } from './Modal.tsx'
-import { PartyFace } from './people.tsx'
+import { DirectoryContext, PartyFace } from './people.tsx'
 import { ReadyAnswers } from './ReadyAnswers.tsx'
 import { SendBox } from './SendBox.tsx'
 import { SentAnswer, WrittenAt } from './SentAnswer.tsx'
@@ -22,6 +22,7 @@ const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long' })
 
 /** One message with a place to answer it, wherever the user found it. */
 export function MessageDialog({ item, feed, draft, onDraft, onClose, onShowInList }: Props) {
+  const { states } = useContext(DirectoryContext)
   const { author, place } = useAnswering(item)
   const [failed, setFailed] = useState(false)
   const lastClick = useRef(0)
@@ -40,7 +41,7 @@ export function MessageDialog({ item, feed, draft, onDraft, onClose, onShowInLis
       <button type="button" className="close" aria-label="Close" onClick={onClose}>×</button>
       <div className="message-head"><PartyFace party={item.from} size={40} /><div><Who item={item} /><small>{item.dateOnly ? day.format(new Date(item.at)) : <WrittenAt at={item.at} />}</small></div></div>
       <MessageBody item={item} startsOpen actions={actions} answers={author && !draft.edits ? (shown) => (
-        <ReadyAnswers item={item} shown={shown} session={undefined} isAnswered={answers.some((a) => a.outgoing!.state !== 'failed')} draft={draft} onDraft={(d) => onDraft(withoutAnswer(d))} lastClick={lastClick} />
+        <ReadyAnswers item={item} shown={shown} session={sessionOf(item, states)} isAnswered={answers.some((a) => a.outgoing!.state !== 'failed')} draft={draft} onDraft={(d) => onDraft(withoutAnswer(d))} lastClick={lastClick} />
       ) : undefined} />
       <AnswerPlaceHint item={item} />
       {failed && <p className="error" role="alert">That did not work. Is EverTower running?</p>}
