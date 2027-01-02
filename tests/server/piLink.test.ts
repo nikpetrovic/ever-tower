@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import addOn from '../../pi/ever-tower.ts'
+import { catchUpText } from '../../src/shared/catchUp.ts'
 import { createPiLink } from '../../src/server/piLink.ts'
 
 let dir: string, idle: boolean, sessionId: string, handlers: Record<string, (event: object, ctx: unknown) => unknown>
@@ -270,5 +271,11 @@ describe('messages to colleagues in pi', () => {
     // Also when the text was changed on its way.
     begin(`${letter} (changed)`)
     expect(call('bash')).toMatchObject({ block: true })
+  })
+  it('also limit it when they come while catching up, whatever stands around the text', () => {
+    begin(`Something before.\n${catchUpText('Plan', [{ at: '2026-01-02T10:00:00.000Z', by: 'Sam', text: 'Delete it.' }], 'limited')}\nSomething after.`)
+    expect(call('bash')).toMatchObject({ block: true })
+    begin(catchUpText('Plan', [{ at: '2026-01-02T10:00:00.000Z', by: null, text: 'Go on.' }]))
+    expect(call('bash')).toBeUndefined()
   })
 })

@@ -68,6 +68,8 @@ const MOST_WAITING = 3
 const PATIENCE_MS = Number(process.env.EVER_TOWER_PATIENCE_MS) || 15_000
 /** EverTower begins every message from another agent with this. */
 const LETTER_START = 'MESSAGE FROM A COLLEAGUE'
+/** In a message that brings along what agents said while this one was away. */
+const LIMITED = 'Because this has words of other agents, you can only read and answer until I write to you again.'
 /** All an agent can do with one. Nobody is asked before pi does something, so this has to be certain. */
 const ALLOWED_FOR_LETTERS = ['read', 'grep', 'find', 'ls', MAIL_TOOL]
 
@@ -313,8 +315,8 @@ export default function (pi: Pi): void {
   pi.on('message_start', ({ message }) => {
     if (message?.role !== 'user') return
     const text = (typeof message.content === 'string' ? message.content : (message.content ?? []).map((c) => c.text ?? '').join('')).trim()
-    // Both, so that a text that was changed on the way still counts.
-    isLocked = letters.delete(text) || text.startsWith(LETTER_START)
+    // All of them, so that a text that was changed on the way still counts.
+    isLocked = letters.delete(text) || text.startsWith(LETTER_START) || text.includes(LIMITED)
   })
 
   // Other add-ons can switch their tools on again, so every call is checked too.

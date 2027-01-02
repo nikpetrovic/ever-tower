@@ -13,3 +13,5 @@ Now:
 The decision is `hearsOthers` in `src/server/outbox.ts`, the same as for 153.
 
 Answers of someone who has left the conversation since are still brought, because they were given to the user in it. What a colleague says after introducing the work to a candidate no longer belongs to that conversation (153).
+
+Follow-up: [155](155-lock-stays.md).
