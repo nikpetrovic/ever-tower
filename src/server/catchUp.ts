@@ -31,18 +31,29 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
     return [...rows.map((r) => ({ at: r.at, by: null, text: r.text, ...(r.background && { isBackground: true }) })), ...answers]
   }
 
-  /** The same rule as for any message of the user that brings along what agents said. */
-  const carry = async (chat: Conversation, to: { personId: string; session: string }, rows: OutgoingRow[]): Promise<boolean> => {
+  /** What still waits now: the user may have changed something or taken it back, or closed the conversation. */
+  const stillWaiting = (chat: Conversation, person: string, rows: OutgoingRow[]): OutgoingRow[] => {
+    const now = store.conversations().find((c) => c.id === chat.id)
+    if (!now || now.closed || !now.members.includes(person)) return []
+    const ids = new Set(rows.map((r) => r.id))
+    return store.waitingOutgoing().filter((r) => r.chat === chat.id && r.to === person && ids.has(r.id))
+  }
+  /** The same rule as for any message of the user that brings along what agents said. True when nothing is left to bring. */
+  const carry = async (chat: Conversation, to: { personId: string; session: string }, waiting: OutgoingRow[]): Promise<boolean> => {
+    const rows = stillWaiting(chat, to.personId, waiting)
+    if (rows.length === 0) return true
     const missed = missedIn(chat, to.personId, rows)
     const yours = missed.filter((m) => m.by === null)
     const hears = yours.length === missed.length ? 'yes' : outbox.hearsOthers(to)
-    const send = (text: string, limited: boolean) => outbox.carry({ id: `${CATCH_UP}${randomUUID()}:${to.personId}`, to, chat, text, rows, limited })
+    const send = (text: string, limited: boolean, carried = rows) => outbox.carry({ id: `${CATCH_UP}${randomUUID()}:${to.personId}`, to, chat, text, rows: carried, limited })
     // Once limited, only something the user wrote after that lifts the limit, whatever fails or changes in between.
     if (outbox.staysLimited(to, rows)) return send(hears === 'no' ? catchUpText(chat.name, yours, 'left out') : catchUpText(chat.name, missed, 'limited'), true)
     if (hears === 'yes') return send(catchUpText(chat.name, missed), false)
     if (hears === 'limited' && await send(catchUpText(chat.name, missed, 'limited'), true)) return true
     // Paused, or an add-on that is too old to limit pi.
-    return send(catchUpText(chat.name, yours, 'left out'), false)
+    const left = stillWaiting(chat, to.personId, rows)
+    if (left.length === 0) return true
+    return send(catchUpText(chat.name, missedIn(chat, to.personId, left).filter((m) => m.by === null), 'left out'), false, left)
   }
 
   const bring = async (person: string, waiting: OutgoingRow[]): Promise<void> => {
@@ -54,9 +65,7 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
     // What limits pi comes last: a message with only the user's words would lift the limit.
     for (const chat of [...chats.filter((c) => !hasOthers(c)), ...chats.filter(hasOthers)]) {
       const session = reachableSession(states().find((s) => s.personId === person))
-      // The user may have taken something back in the meantime.
-      const still = new Set(store.waitingOutgoing().map((r) => r.id))
-      const rows = waiting.filter((r) => r.chat === chat.id && still.has(r.id))
+      const rows = stillWaiting(chat, person, waiting)
       if (session === null) return
       if (rows.length === 0) continue
       const to = { personId: person, session }

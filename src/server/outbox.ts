@@ -223,7 +223,12 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
     /** A message from another agent. */
     async passOn(to: Receiver, { id, text }: { id: string; text: string }): Promise<SendOutcome> {
       checkReceiver(to)
-      return alone(to, () => passText(to.personId, to.session, { id, text, urgent: false, colleague: true }))
+      return alone(to, async () => {
+        // It may have waited for another message.
+        checkReceiver(to)
+        if (store.isMailPaused()) return { ok: false, reason: 'Messages between agents are paused.', unknown: false }
+        return passText(to.personId, to.session, { id, text, urgent: false, colleague: true })
+      })
     },
     hearsOthers,
     /** For `staysLimited` and the `carry` after it, which belong together. */
