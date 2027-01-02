@@ -18,6 +18,7 @@ import { checkCopilotCandidate, checkCopilotEmployed, checkRole } from '../../sr
 import type { SessionFacts } from '../../src/server/roleCheck.ts'
 import { openStore } from '../../src/server/store.ts'
 import type { Store } from '../../src/server/store.ts'
+import { createTrash } from '../../src/server/trash.ts'
 import { createWorkflows } from '../../src/server/workflows.ts'
 import type { Helper } from '../../src/server/workflows.ts'
 import { importText } from '../../src/shared/imports.ts'
@@ -189,8 +190,9 @@ describe('who leads a workflow', () => {
       allowed.mockClear()
       app = Fastify()
       const q = queue()
-      addQueue(app, { store, queue: q, changed: q.changed })
-      addWorkflows(app, { store, helperFor, allowHelpers: allowed })
+      const trash = createTrash(store)
+      addQueue(app, { store, trash, queue: q, changed: q.changed })
+      addWorkflows(app, { store, trash, helperFor, allowHelpers: allowed })
     })
     it('refuses a helper that can run commands, also when the workflow had it under the worker', async () => {
       const w = flow([step('worker'), step('tester')])

@@ -6,9 +6,10 @@ import type { Workflow } from '../shared/workflows.ts'
 import type { HelperRole } from '../shared/types.ts'
 import { projectsOf } from './config.ts'
 import type { Store } from './store.ts'
+import type { Trash } from './trash.ts'
 import type { HelperFor } from './workflows.ts'
 
-interface Deps { store: Store; helperFor: HelperFor; /** Lets the research lead start these. Gives the reason when that isn't possible. */ allowHelpers: (agents: string[]) => string | null }
+interface Deps { store: Store; trash: Trash; helperFor: HelperFor; /** Lets the research lead start these. Gives the reason when that isn't possible. */ allowHelpers: (agents: string[]) => string | null }
 
 const step = z.object({
   id: z.uuid(),
@@ -28,7 +29,7 @@ const workflow = z.object({
 
 const refuse = (reply: FastifyReply, status: number, message: string) => reply.code(status).send({ message })
 
-export function addWorkflows(app: FastifyInstance, { store, helperFor, allowHelpers }: Deps): void {
+export function addWorkflows(app: FastifyInstance, { store, helperFor, allowHelpers, trash }: Deps): void {
   /** Null when all is well. A role that was in the workflow before may have a problem now: that is shown, and no reason to lose other changes. */
   const problemOf = ({ id, repo, name, steps, lead }: Workflow, before: Workflow | undefined): string | null => {
     if (!projectsOf(store.config()).includes(repo) || (before && before.repo !== repo)) return 'Unknown project'
@@ -68,9 +69,17 @@ export function addWorkflows(app: FastifyInstance, { store, helperFor, allowHelp
     store.saveWorkflow(next, new Date().toISOString())
     return reply.code(204).send()
   })
+  trash.restores<Workflow & { at: string }>('workflow', ({ at, ...flow }) => {
+    const problem = problemOf(flow, flow) ?? (flow.lead ? allow([...store.workflows(), flow]) : null)
+    if (!problem) store.saveWorkflow(flow, at)
+    return problem
+  })
   app.delete<{ Params: { id: string } }>('/api/workflows/:id', (request, reply) => {
     const found = store.workflows().find((w) => w.id === request.params.id)
-    if (found) store.deleteWorkflow(found)
+    if (found) {
+      store.deleteWorkflow(found)
+      trash.put({ kind: 'workflow', name: found.name, project: found.repo }, found)
+    }
     if (found?.lead) allow(store.workflows())
     return reply.code(204).send()
   })

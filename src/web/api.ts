@@ -1,3 +1,4 @@
+import type { TrashEntry } from '../shared/trash.ts'
 import type { OpenSession } from '../shared/duplicates.ts'
 import type { CheckedFile, Merged, RoleContent, RoleDetails } from '../shared/imports.ts'
 import type { FolderKind } from '../shared/tools.ts'
@@ -26,6 +27,8 @@ const json = (method: string, body: object): RequestInit => ({ method, headers: 
 export async function send(method: 'POST' | 'PATCH' | 'DELETE' | 'PUT', url: string, body?: object): Promise<void> {
   await check(await fetch(url, body ? json(method, body) : { method }))
 }
+
+export const loadTrash = async (): Promise<TrashEntry[]> => (await check(await fetch('/api/trash'))).json() as Promise<TrashEntry[]>
 
 export const loadSessions = async (personId: string): Promise<OpenSession[]> =>
   ((await (await check(await fetch(`/api/people/${encodeURIComponent(personId)}/sessions`))).json()) as { sessions: OpenSession[] }).sessions
