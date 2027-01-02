@@ -19,6 +19,8 @@ import { projectsToMeetIn } from './projectFolders.ts'
 import type { Closer } from './closer.ts'
 import type { Employer } from './employ.ts'
 import { addSessions } from './sessionRoutes.ts'
+import { addStart } from './startRoutes.ts'
+import type { Woken } from './wake.ts'
 import type { Outbox } from './outbox.ts'
 import type { SignalService } from './signal.ts'
 import { timingInput } from './signalTiming.ts'
@@ -56,7 +58,7 @@ const MAX_PHOTO_BYTES = 2 * 1024 * 1024
 const KEEP_ALIVE_MS = 25_000
 const CONTENT_POLICY = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-interface Deps { /** Without it, nobody introduces the work to candidates. */ meetings?: Pick<Meetings, 'look'>; /** Without it, no sessions can be closed. */ closer?: Closer; /** Without it, nobody can be replaced. */ replacements?: Replacements; config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; /** Without it, nobody briefs a new coordinator. */ briefing?: Pick<Briefing, 'begin' | 'look'>; /** Without it, no messages between agents are passed on. */ post?: Pick<Post, 'state' | 'pause' | 'subscribe' | 'passReply'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
+interface Deps { /** Without it, nobody introduces the work to candidates. */ meetings?: Pick<Meetings, 'look'>; /** Without it, no sessions can be closed. */ closer?: Closer; /** Without it, nobody can be started again. */ wake?: (sessionId: string) => Promise<Woken>; /** Without it, nobody can be replaced. */ replacements?: Replacements; config: Config; store: Store; collector: Collector; outbox: Outbox; /** Without them, the page offers none. */ workflows?: Pick<Workflows, 'list'>; /** Without it, there are no tasks. */ queue?: Queue; /** Without them, no workflows can be imported. */ imports?: ImportFolder; adviser?: Adviser; /** Without it, nobody new can be started. */ employer?: Employer; /** Without it, no replies are suggested. */ suggester?: Suggester; /** Without it, the user's phone can't be connected. */ signal?: SignalService; /** Without them, the page doesn't say where EverTower looks. */ places?: Pick<Places, 'list' | 'subscribe'>; /** Without it, nobody briefs a new coordinator. */ briefing?: Pick<Briefing, 'begin' | 'look'>; /** Without it, no messages between agents are passed on. */ post?: Pick<Post, 'state' | 'pause' | 'subscribe' | 'passReply'>; settings?: { file: string; /** Null when only the user can start EverTower again. */ restart: (() => void) | null } }
 
 const name = z.string().trim().min(1, 'Please enter a name').max(80, 'The name is too long')
 /** Longer ones would hide the message they come with. */
@@ -550,6 +552,7 @@ export function buildServer(deps: Deps): FastifyInstance {
   addConversations(app, deps, trash)
   addPeople(app, deps, photosDir)
   if (deps.closer) addSessions(app, { store, collector, closer: deps.closer })
+  if (deps.closer && deps.wake) addStart(app, { store, collector, closer: deps.closer, wake: deps.wake })
   addYourPhoto(app, photosDir)
   if (deps.replacements) addReplacements(app, deps.replacements)
   const ownRoles = createOwnRoles({ store, config, roles: collector.rolesWithFiles })

@@ -1074,3 +1074,9 @@ p.queue-hold { display: block; }
 .message-dialog .decision { margin-top: 14px; }
 .message-dialog .decision label { margin: 0; }
 .decision.calm { border-color: var(--line); background: var(--panel); }
+
+.start-agent { margin: 10px 0 14px; }
+.start-agent > .button { width: 100%; }
+.start-agent .button:disabled { opacity: .5; cursor: default; }
+.start-agent p { margin: 6px 0 0; }
+.start-agent .actions { margin-top: 10px; }

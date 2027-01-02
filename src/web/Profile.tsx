@@ -11,6 +11,7 @@ import type { Console, Item, Obstacle, Person, PersonState, Role, WorkflowState 
 import { leads, whenText } from '../shared/workflows.ts'
 import { Refusal, send, sendPhoto } from './api.ts'
 import { AssignmentPart } from './Assignment.tsx'
+import { StartAgent } from './StartAgent.tsx'
 import { ChatButton } from './ChatButton.tsx'
 import { Consoles } from './Consoles.tsx'
 import { ClosedSessions } from './Duplicates.tsx'
@@ -119,6 +120,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onChat,
         <h1>{person.name}</h1>
         <p className="role">{jobOf(person)} <Reincarnated person={person} />{state.roleProblem && <RoleOff />}</p>
         {!person.former && <ChatButton person={person} onChat={onChat} />}
+        <StartAgent person={person} state={state} onSaved={onSaved} />
         {person.tookOver && <p className="role hint">Took over from {person.tookOver.name} on {formatDay(person.tookOver.at)}, and doesn’t know what {person.tookOver.name} did or said.</p>}
         {person.former && <p className="role hint">{person.former.replaced ? 'You have replaced this agent.' : 'Couldn’t come back.'} {person.former.name} took over on {formatDay(person.former.at)}. Earlier messages stay here.</p>}
         {person.replaces && <p className="role hint">Also does the work of {person.replaces.map((r) => `${r.name} (since ${formatDay(r.at)})`).join(' and ')}.</p>}
@@ -143,7 +145,7 @@ export function Profile({ person, roles, state, items, onClose, onSaved, onChat,
         <ClosedSessions person={person} />
         {state.restart && (
           <>
-            <h2>How to start {person.name} again</h2>
+            <h2>{person.tool ? `How to start ${person.name} again` : `Start ${person.name} in a terminal`}</h2>
             <p>When the session is closed, run this in a terminal. It keeps the role and the history. Other commands start a new session, which remembers nothing.</p>
             <Command text={state.restart} />
           </>

@@ -83,7 +83,7 @@ async function main(): Promise<void> {
   mkdirSync(photosDir, { recursive: true, mode: 0o700 })
   const adviser = createAdviser({ think: thinkQuietly, isThere: (tool) => (tool === 'claude' || config[tool] !== undefined) && hasProgram(tool) })
   const imports = createImportFolder({ dir: config.workflowsDir ?? resolve(config.dataDir, 'workflows'), store, ai: adviser.ai })
-  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, closer, suggester, signal, places, post, briefing, meetings, replacements, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
+  const app = buildServer({ config, store, collector, outbox, workflows, queue, imports, adviser, employer, closer, wake, suggester, signal, places, post, briefing, meetings, replacements, settings: { file: file ? resolve(file) : SETTINGS_FILE, restart } })
   await app.listen({ host: HOST, port: config.port })
   await collector.start()
   catchUp.findOlder()
