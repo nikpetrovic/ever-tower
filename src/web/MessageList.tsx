@@ -231,6 +231,8 @@ export function MessageList({ items, render, header, label = 'Messages', empty =
     if (beyond > 0) box.current.scrollLeft += beyond + EDGE_PX
     box.current.scrollTop = element.offsetTop - box.current.clientHeight / 3
     box.current.style.scrollBehavior = ''
+    toEnd.current = false
+    setAligned(null)
     setFollowing(false)
     setHighlighted(target)
     onTargetShown?.()

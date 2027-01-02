@@ -18,14 +18,14 @@ import { canJoin } from './signal.tsx'
 import { SignalDialog } from './SignalDialog.tsx'
 import { SignalFace } from './SignalFace.tsx'
 import { ConversationDialog } from './ConversationDialog.tsx'
-import { EMPTY_DRAFT } from './draft.ts'
+import { EMPTY_DRAFT, sessionOf as nameOfSession, withAnswer } from './draft.ts'
+import { placeOf, toolOf } from '../shared/asks.ts'
 import type { Draft } from './draft.ts'
 import { LanesView } from './LanesView.tsx'
 import { parseChoice, showEveryone } from './lanes.ts'
 import { Logo } from './Logo.tsx'
 import { Message } from './Message.tsx'
 import { AtWork } from './AtWork.tsx'
-import { MessageDialog } from './MessageDialog.tsx'
 import { MessageList } from './MessageList.tsx'
 import { DirectoryContext, PersonButton } from './people.tsx'
 import { Profile } from './Profile.tsx'
@@ -57,6 +57,8 @@ import { Welcome } from './Welcome.tsx'
 import { WindowsView } from './WindowsView.tsx'
 
 const VIEWS = ['List', 'Windows', 'Lanes']
+const VIEW_HELP: Record<string, string> = { List: 'Everything the agents write to you and to each other, by time', Windows: 'Several conversations side by side', Lanes: 'One column for each agent' }
+const TASKS_PAGE = '#tasks'
 const EVERYTHING = 'everything'
 const KINDS: { kind: Item['kind']; label: string }[] = [
   { kind: 'cross', label: 'Between repos' }, { kind: 'within', label: 'Within a repo' }, { kind: 'update', label: 'Updates' }, { kind: 'closing', label: 'Closing replies' },
@@ -149,7 +151,11 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   /** With whom the user chats beside the tasks. Empty while that is closed. */
   const [tasksChat, setTasksChat] = useStored('tasksChat', '')
   const [lastTasksChat, setLastTasksChat] = useStored('tasksChatLast', '')
-  const partner = isOnTasks && profileId === null ? people.find((p) => p.id === tasksChat) : undefined
+  /** A message the user wants to answer or see in "To you", for as long as they stay where they found it. A new object each time, so that it is shown again. */
+  const [asked, setAsked] = useState<{ id: string; where: string } | null>(null)
+  const where = isOnTasks ? TASKS_PAGE : isOnPage ? '' : conversation.id
+  const askedHere = asked?.where === where ? asked : null
+  const partner = isOnTasks && profileId === null && !askedHere ? people.find((p) => p.id === tasksChat) : undefined
   /** The chat on the screen: the conversation itself, or the one beside the tasks. */
   const openChat = isOnPage ? (partner && directChat(conversations, partner.id)) ?? null : chat
   const draftKey = openChat?.id ?? EVERYTHING
@@ -174,11 +180,22 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const suggests = suggestions === 'on'
   const [sessionsOf, setSessionsOf] = useState<string | null>(null)
   const closeSessions = useCallback(() => setSessionsOf(null), [])
-  const [messageId, setMessageId] = useState<string | null>(null)
-  const closeMessage = useCallback(() => setMessageId(null), [])
-  const openedMessage = allItems.find((i) => i.id === messageId)
-  const messageKey = `message ${messageId}`
-  const directory = useMemo(() => ({ openMessage: setMessageId, people, everyone, states, yourPhoto, openPerson, chooseSession, showSessions: setSessionsOf, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal])
+  const openMessage = (id: string) => {
+    const item = allItems.find((i) => i.id === id)
+    if (!item) return
+    setProfileId(null)
+    setAsked({ id, where })
+    if (!isOnPage) setToYou('open')
+    const { from } = item
+    const author = from.type === 'person' && !item.outgoing ? people.find((p) => p.id === from.personId) : undefined
+    const place = author && placeOf(item, states.find((s) => s.personId === author.id), toolOf(item, author))?.place
+    // The panel always has this draft, also where a chat is open now.
+    setDrafts((all) => {
+      const before = all[EVERYTHING] ?? EMPTY_DRAFT
+      return !author || place === 'console' || before.edits ? all : { ...all, [EVERYTHING]: withAnswer(before, item, nameOfSession(item, states)) }
+    })
+  }
+  const directory = useMemo(() => ({ openMessage, people, everyone, states, yourPhoto, openPerson, chooseSession, showSessions: setSessionsOf, suggests, signal: state.signal }), [people, everyone, states, yourPhoto, state.conversations, suggests, state.signal, allItems, where])
   const reading = useReadMessages()
   useUsing(state.signal)
   const repos = useMemo(() => [...new Set(people.map((p) => p.repo))], [people])
@@ -193,14 +210,14 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
   const closeProfile = useCallback(() => setProfileId(null), [])
   // The windows show several conversations at once, so they have the panel too.
   const hasPanel = conversation.id === EVERYTHING || view === 'Windows'
-  const showsPanel = !isOnPage && hasPanel && everyone.length > 0 && toYou === 'open' && profileId === null
+  const showsPanel = everyone.length > 0 && profileId === null && (askedHere !== null || (!isOnPage && hasPanel && toYou === 'open'))
   const chatItems = useMemo(() => (openChat ? selectItems(allItems, openChat, filters) : []), [allItems, openChat, filters])
   const toYouItems = useMemo(() => forYou.filter((i) => !i.outgoing), [forYou])
   const windows = useMemo(() => conversations.filter((c) => !candidates.some((p) => c.members.includes(p.id))), [conversations, candidates])
   const inChats = useMemo(() => allForYou.filter((i) => !i.outgoing), [allForYou])
   const onScreen = useMemo(() => {
     if (openChat) return chatItems.filter((i) => !i.outgoing)
-    if (isOnPage) return []
+    if (isOnPage) return showsPanel ? toYouItems : []
     // Only what the windows show, so without the kinds that are turned off.
     const inWindows = view === 'Windows' ? windows.filter(isChat).flatMap((c) => selectItems(items, c, filters)) : []
     return [...(showsPanel ? toYouItems : []), ...inWindows.filter((i) => !i.outgoing)]
@@ -259,6 +276,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
     const id = await readyChat(person)
     setTasksChat(person.id)
     setLastTasksChat(person.id)
+    setAsked(null)
     setProfileId(null)
     setTypesIn(id)
   }
@@ -286,7 +304,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         </div>}
         {isOnTasks && <main>
           <Notices connected={connected} warnings={warnings} />{changes}
-          <TasksPage place={tasksPlace} onPlace={setTasksPlace} queue={state.queue!} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} items={items} onSaved={reload} onShow={setMessageId} onMeet={() => setMeeting({})} chats={taskChats} />
+          <TasksPage place={tasksPlace} onPlace={setTasksPlace} queue={state.queue!} projects={[...new Set([...state.projects, ...people.filter((p) => leads(p.role)).map((p) => p.repo)])]} people={everyone} workflows={state.workflows ?? []} items={items} onSaved={reload} onShow={openMessage} onMeet={() => setMeeting({})} chats={taskChats} />
         </main>}
         {isOnSettings && <main>
           <Notices connected={connected} warnings={warnings} />{changes}
@@ -308,7 +326,7 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
               {KINDS.map(({ kind, label }) => <button key={kind} type="button" aria-pressed={kinds.has(kind)} onClick={() => toggleKind(kind)}>{label}</button>)}
             </div>}
             {!chat && !isNew && <div className="views" role="group" aria-label="View">
-              {VIEWS.map((v) => <button key={v} type="button" aria-pressed={v === view} onClick={() => setView(v)}>{v}</button>)}
+              {VIEWS.map((v) => <button key={v} type="button" aria-pressed={v === view} title={VIEW_HELP[v]} onClick={() => setView(v)}>{v}</button>)}
             </div>}
             {unseen.length > 0 && !isNew && <button type="button" className="new-agents" onClick={() => openAgent(unseen[0]!)}>{unseen.length} new agent{unseen.length > 1 && 's'}</button>}
             {hasPanel && !isNew && <button type="button" className={openCount > 0 ? 'to-you-button waiting' : 'to-you-button'} aria-pressed={toYou === 'open'} onClick={() => setToYou(toYou === 'open' ? 'closed' : 'open')}>To you ({openCount})</button>}
@@ -329,9 +347,8 @@ export function Tower({ state, connected, reload }: { state: TowerState; connect
         {showsRoles && <RoleDialog ai={state.imports?.ai ?? null} canMerge={state.imports !== undefined} places={state.places} rolesDir={state.rolesDir} roles={roles} people={people} onClose={closeRoles} onSaved={reload} />}
         {agent && <AgentDialog key={agent.sessionId} agent={running.find((r) => r.sessionId === agent.sessionId) ?? agent} people={everyone} usedPhotos={state.usedPhotos} seed={state.seed} onClose={closeAgent} onAdded={reload} />}
         {isOnTasks && partner && openChat && <TaskChatPane person={partner} people={people} chats={taskChats}>{chatView}</TaskChatPane>}
-        {showsPanel && <ToYouPanel items={forYou} feed={items} draft={draft} onDraft={setDraft} onClose={() => setToYou('closed')} onShow={showInList} />}
+        {showsPanel && <ToYouPanel items={forYou} feed={items} asked={askedHere} draft={draft} onDraft={setDraft} onClose={() => { setAsked(null); if (!isOnPage) setToYou('closed') }} onShow={showInList} />}
         {everyone.filter((p) => p.id === sessionsOf).map((p) => <DuplicatesDialog key={p.id} person={p} onClose={closeSessions} />)}
-        {openedMessage && <MessageDialog key={openedMessage.id} item={openedMessage} feed={allItems} draft={drafts[messageKey] ?? EMPTY_DRAFT} onDraft={(next) => setDrafts((all) => ({ ...all, [messageKey]: next }))} onClose={closeMessage} onShowInList={(id) => { closeMessage(); showInList(id) }} />}
         {replacing && <ReplaceDialog person={replacing} people={people} states={states} onClose={closeReplacing} onSaved={reload} />}
         {profile && <Profile key={profile.id} person={profile} onReplace={state.replacements && (() => setReplacing(profile))} cantWrite={state.mail?.cant[profile.id]} roles={roles} items={items} state={states.find((s) => s.personId === profile.id) ?? { personId: profile.id, status: 'offline', sessions: [] }} onClose={closeProfile} onSaved={reload} onChat={startChat} workflows={state.workflows} onWorkflows={openWorkflows} onOnlyFrom={showOnlyFrom} onSomeoneElse={(console) => openAgent(sessionOf(profile, console))} onSuccessor={!candidates.some((p) => p.succeeds === profile.id) ? () => { setProfileId(null); setMeeting({ succeeds: profile }) } : undefined} />}
       </div>

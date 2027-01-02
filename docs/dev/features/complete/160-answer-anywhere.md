@@ -1,6 +1,6 @@
 # 160: Answer a message wherever it is shown
 
-**Status:** complete (EVRTWR-160-FEAT, 2 January 2027)
+**Status:** complete (EVRTWR-160-FEAT, 2 January 2027). The window was replaced by the "To you" panel in 173.
 
 **Asked for:** "Show the message" on the Tasks page jumped to the list, where nothing could be answered. Messages should be answerable wherever they are, also those that are only information.
 

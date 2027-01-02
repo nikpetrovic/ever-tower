@@ -11,5 +11,5 @@ export function useMessageActions(item: Item): ReactNode {
   const { author, place } = useAnswering(item)
   if (item.outgoing) return <RemoveMessage item={item} />
   if (!author || !openMessage) return null
-  return <button type="button" onClick={() => openMessage(item.id)}>{place?.place === 'console' ? 'How to answer' : 'Answer'}</button>
+  return <button type="button" className="answer" onClick={() => openMessage(item.id)}>{place?.place === 'console' ? 'How to answer' : 'Answer'}</button>
 }
