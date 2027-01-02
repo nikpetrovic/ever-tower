@@ -252,6 +252,21 @@ test('answers a note, and interrupts two agents only after confirming', async ({
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'u-sent.png') })
 })
 
+test('keeps the agent list still when someone starts to work', async ({ page }) => {
+  setAgents({ ...nora(), status: 'idle' }, robin(), sam())
+  await page.goto(`http://localhost:${port}`)
+  const sidebar = page.locator('.sidebar')
+  await expect(sidebar.getByRole('button', { name: /^Nora L News/ })).toContainText('Idle', { timeout: 7000 })
+  const places = () => sidebar.locator('.agent').evaluateAll((all) => all.map((e) => [e.getBoundingClientRect().top, e.getBoundingClientRect().height]))
+  const before = await places()
+  setAgents(nora(), robin(), { ...sam(), name: 'A session with quite a long name that says a lot', status: 'busy' })
+  await expect(sidebar.getByRole('button', { name: /^Sam W News/ })).toContainText('Working', { timeout: 7000 })
+  expect(await places()).toEqual(before)
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'list-steady.png') })
+  await sidebar.getByRole('button', { name: 'Chat with Sam W News' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Sam W News' })).toBeVisible()
+})
+
 test('answers a message where it is found, in the list and in the lanes', async ({ page }) => {
   const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
   setAgents(nora(), robin(), sam())
