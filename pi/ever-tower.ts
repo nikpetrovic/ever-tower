@@ -113,7 +113,9 @@ export interface Deed { kind: 'change' | 'push' | 'merge'; path: string | null }
 
 /** Stands for a part of a word that is only known when the command runs. */
 const UNKNOWN = '\0'
-type Token = { type: 'word'; text: string } | { type: 'end' | 'open' | 'close' | 'out' | 'in' }
+type Mark = 'end' | 'pipe' | 'open' | 'close' | 'out' | 'in' | 'here'
+/** `inner` is a command inside another one, as in `$(…)`. `body` is the text after `<<`. */
+type Token = { type: 'word' | 'inner'; text: string } | { type: 'body'; text: string; isPlain: boolean } | { type: Mark }
 
 /** The end of a `$(…)` that begins before `from`. */
 function closing(text: string, from: number): number {
@@ -127,12 +129,24 @@ function closing(text: string, from: number): number {
   return text.length
 }
 
-/** Splits a command like a shell does. Commands inside others, as in `$(…)`, are in `inner`. */
-function tokensOf(command: string): { tokens: Token[]; inner: string[] } {
+/** The commands in a text where a shell only looks for `$(…)` and backticks. */
+function commandsInText(text: string): string[] {
+  const found: string[] = []
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\') i++
+    else if (text.startsWith('$(', i)) { const end = closing(text, i + 2); found.push(text.slice(i + 2, end)); i = end }
+    else if (text[i] === '`') { const end = text.indexOf('`', i + 1); if (end < 0) break; found.push(text.slice(i + 1, end)); i = end }
+  }
+  return found
+}
+/** A calculation without commands in it, where `<<` and `>` mean something else. */
+const SUM = /^\(\((?:[^()`]|(?<!\$)\([^()`]*\))*\)\)/
+
+/** Splits a command like a shell does. */
+function tokensOf(command: string): Token[] {
   const tokens: Token[] = []
-  const inner: string[] = []
   const known = new Map<string, string>()
-  const heredocs: string[] = []
+  const heredocs: { mark: string; body: { type: 'body'; text: string; isPlain: boolean } }[] = []
   let word: string | null = null
   let isStart = true
   let i = 0
@@ -146,15 +160,17 @@ function tokensOf(command: string): { tokens: Token[]; inner: string[] } {
     else if (text !== 'export') isStart = false
     tokens.push({ type: 'word', text })
   }
-  const mark = (type: 'end' | 'open' | 'close' | 'out' | 'in') => {
+  const mark = (type: Mark) => {
     endWord()
     tokens.push({ type })
-    if (type !== 'out' && type !== 'in') isStart = true
+    if (type !== 'out' && type !== 'in' && type !== 'here') isStart = true
   }
   const expand = () => {
+    const [sum] = SUM.exec(command.slice(i + 1)) ?? []
+    if (sum) { i += 1 + sum.length; return add(UNKNOWN) }
     if (command[i + 1] === '(') {
       const end = closing(command, i + 2)
-      inner.push(command.slice(i + 2, end))
+      tokens.push({ type: 'inner', text: command.slice(i + 2, end) })
       i = end + 1
       return add(UNKNOWN)
     }
@@ -166,7 +182,7 @@ function tokensOf(command: string): { tokens: Token[]; inner: string[] } {
   }
   const backticks = () => {
     const end = command.indexOf('`', i + 1)
-    inner.push(command.slice(i + 1, end < 0 ? undefined : end))
+    tokens.push({ type: 'inner', text: command.slice(i + 1, end < 0 ? undefined : end) })
     i = end < 0 ? command.length : end + 1
     add(UNKNOWN)
   }
@@ -180,14 +196,14 @@ function tokensOf(command: string): { tokens: Token[]; inner: string[] } {
     }
     i++
   }
-  /** What follows is text for a program, not commands. */
-  const skipHeredocs = () => {
-    for (const mark of heredocs.splice(0)) {
+  const readHeredocs = () => {
+    for (const { mark, body } of heredocs.splice(0)) {
       while (i < command.length) {
         const end = command.indexOf('\n', i)
         const line = command.slice(i, end < 0 ? undefined : end)
         i = end < 0 ? command.length : end + 1
         if (line.trim() === mark) break
+        body.text += `${line}\n`
       }
     }
   }
@@ -201,11 +217,17 @@ function tokensOf(command: string): { tokens: Token[]; inner: string[] } {
     else if (c === '$') expand()
     else if (c === '`') backticks()
     else if (c === '#' && word === null) { const end = command.indexOf('\n', i); i = end < 0 ? command.length : end }
-    else if (c === '\n') { mark('end'); i++; skipHeredocs() }
+    else if (c === '\n') { mark('end'); i++; readHeredocs() }
     else if (/\s/.test(c)) { endWord(); i++ }
-    else if (rest.startsWith('<<<')) { mark('in'); i += 3 }
-    else if (heredoc) { endWord(); heredocs.push(heredoc[2]!); i += heredoc[0].length }
-    else if (/^[<>]\(/.test(rest)) { const end = closing(command, i + 2); inner.push(command.slice(i + 2, end)); add(UNKNOWN); i = end + 1 }
+    else if (rest.startsWith('<<<')) { mark('here'); i += 3 }
+    else if (heredoc) {
+      endWord()
+      const body = { type: 'body' as const, text: '', isPlain: heredoc[1] !== '' }
+      tokens.push(body)
+      heredocs.push({ mark: heredoc[2]!, body })
+      i += heredoc[0].length
+    }
+    else if (/^[<>]\(/.test(rest)) { const end = closing(command, i + 2); tokens.push({ type: 'inner', text: command.slice(i + 2, end) }); add(UNKNOWN); i = end + 1 }
     else if (c === '<') { mark('in'); i++ }
     else if (c === '>' || rest.startsWith('&>')) {
       // The number before it says which output is meant.
@@ -215,113 +237,213 @@ function tokensOf(command: string): { tokens: Token[]; inner: string[] } {
       const [copy] = /^&(\d+|-)/.exec(command.slice(i, i + 20)) ?? []
       if (copy) { endWord(); i += copy.length } else { if (command[i] === '&') i++; mark('out') }
     }
+    else if (word === null && SUM.test(command.slice(i))) { i += SUM.exec(command.slice(i))![0].length; add(UNKNOWN) }
     else if (c === '(') { mark('open'); i++ }
     else if (c === ')') { mark('close'); i++ }
-    else if (c === ';' || c === '&' || c === '|') { mark('end'); i++ }
+    else if (rest.startsWith('||')) { mark('end'); i += 2 }
+    else if (c === '|') { mark('pipe'); i += rest.startsWith('|&') ? 2 : 1 }
+    else if (c === ';' || c === '&') { mark('end'); i++ }
     else { add(c); i++ }
   }
   endWord()
-  return { tokens, inner }
+  return tokens
 }
 
-const BEFORE_A_COMMAND = ['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', 'time', 'sudo', 'command', 'nohup', 'exec', 'env', 'xargs', 'export']
-const CHANGES_ALL = ['touch', 'mkdir', 'rmdir', 'tee', 'truncate', 'mv', 'chmod', 'chown']
+/** Words before a command, and those of their flags that have a value after them. */
+const BEFORE_A_COMMAND: Record<string, string> = {
+  if: '', then: '', else: '', elif: '', do: '', while: '', until: '', '!': '', '{': '', command: '', nohup: '', export: '', exec: 'a', doas: 'Cu',
+  time: 'fo', sudo: 'CDRTUghpu', env: 'CPSu', xargs: 'EIJLPRSadns', nice: 'n', timeout: 'ks', stdbuf: 'eio', caffeinate: 'tw',
+}
+const CHANGES_ALL = ['touch', 'mkdir', 'rmdir', 'rm', 'unlink', 'tee', 'truncate', 'mv', 'chmod', 'chown']
 const CHANGES_LAST = ['cp', 'ln', 'install', 'rsync']
-const ONLY_READS = ['status', 'log', 'diff', 'show', 'fetch', 'ls-files', 'ls-remote', 'ls-tree', 'rev-parse', 'rev-list', 'blame', 'grep', 'cat-file', 'describe', 'shortlog', 'merge-base', 'for-each-ref', 'reflog', 'push', 'help', 'version']
+const HANDLED = ['cd', 'pushd', 'git', 'gh', 'sed', 'perl', 'sh', 'bash', 'zsh', 'dash', 'eval', 'find', 'dd', ...CHANGES_ALL, ...CHANGES_LAST]
+const GIT_READS = ['status', 'log', 'diff', 'show', 'fetch', 'ls-files', 'ls-remote', 'ls-tree', 'rev-parse', 'rev-list', 'blame', 'grep', 'cat-file', 'describe', 'shortlog', 'merge-base', 'merge-tree', 'for-each-ref', 'show-ref', 'reflog', 'help', 'version', 'range-diff', 'name-rev', 'cherry', 'check-ignore', 'check-attr', 'count-objects', 'fsck', 'var', 'whatchanged', 'difftool']
+const GIT_CHANGES = ['add', 'am', 'apply', 'archive', 'bisect', 'checkout', 'cherry-pick', 'clean', 'clone', 'commit', 'commit-tree', 'format-patch', 'gc', 'hash-object', 'init', 'maintenance', 'merge', 'mv', 'notes', 'prune', 'pull', 'rebase', 'repack', 'replace', 'reset', 'restore', 'revert', 'rm', 'sparse-checkout', 'submodule', 'switch', 'symbolic-ref', 'update-index', 'update-ref', 'write-tree']
 const LISTS_OR_CHANGES = ['branch', 'tag', 'remote', 'worktree', 'config', 'stash']
+const GIT_FLAGS_WITH_VALUE = ['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix', '--attr-source']
+const GIT_FLAGS = /^(-[pPvh]|--(paginate|no-pager|bare|no-replace-objects|no-lazy-fetch|no-optional-locks|no-advice|(literal|glob|noglob|icase)-pathspecs|(exec|html|man|info)-path(=.*)?|version|help))$/
+const MAIN = /^(?:(?:refs\/heads\/|origin\/))?(main|master|develop)$/
+const NOWHERE: Deed = { kind: 'change', path: null }
 const isFlag = (text: string) => text.startsWith('-') && text !== '-'
 
 /** What a command does outside of reading, as far as it can be seen. Relative paths begin at `cwd`. */
 export function deedsIn(command: string, cwd: string | null, depth = 0): Deed[] {
-  if (depth > 4) return []
-  const { tokens, inner } = tokensOf(command)
+  if (depth > 4) return [NOWHERE]
   const deeds: Deed[] = []
   const folders: (string | null)[] = []
+  /** Whether a folder is on a main branch after a checkout in this command. */
+  const branches = new Map<string | null, boolean>()
+  const gitPlaces = new Map<string, string>()
   let here = cwd
-  const placeOf = (text: string): string | null => {
+  const placeOf = (text: string, base = here): string | null => {
     const at = text.indexOf(UNKNOWN)
     const sure = at < 0 ? text : text.slice(0, text.lastIndexOf('/', at) + 1)
     if (at >= 0 && sure === '') return null
     const full = sure === '~' || sure.startsWith('~/') ? join(homedir(), sure.slice(1)) : sure
     if (isAbsolute(full)) return resolve(full)
-    return here === null ? null : resolve(here, full)
+    return base === null ? null : resolve(base, full)
   }
   const change = (text: string) => { if (!/^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(text)) deeds.push({ kind: 'change', path: placeOf(text) }) }
+  const inside = (text: string) => { deeds.push(...deedsIn(text, here, depth + 1)) }
 
-  const git = (args: string[]) => {
+  const git = (args: string[], places: Map<string, string>) => {
     let folder = here
+    const set = (name: string, value: string) => { places.set(name, value) }
     let i = 0
     for (; i < args.length && isFlag(args[i]!); i++) {
-      if (args[i] === '-C') folder = placeOf(args[++i] ?? '')
-      else if (args[i] === '-c') i++
+      const [, flag = args[i]!, joined] = /^(--[\w-]+)=([\s\S]*)$/.exec(args[i]!) ?? []
+      if (!GIT_FLAGS_WITH_VALUE.includes(flag)) {
+        if (!GIT_FLAGS.test(args[i]!)) deeds.push(NOWHERE)
+        continue
+      }
+      const value = joined ?? args[++i] ?? ''
+      if (flag === '-C') folder = placeOf(value, folder)
+      else if (flag === '--git-dir') set('GIT_DIR', value)
+      else if (flag === '--work-tree') set('GIT_WORK_TREE', value)
+      // An alias can be any command.
+      else if (/^(-c|--config-env)$/.test(flag) && /^alias\./i.test(value)) return void deeds.push(NOWHERE)
     }
+    const named = places.get('GIT_WORK_TREE') ?? places.get('GIT_DIR')?.replace(/\/?\.git\/?$/, '')
+    if (named !== undefined) folder = placeOf(named || '.', folder)
     const [sub, ...others] = args.slice(i)
     if (!sub) return
+    const plain = others.filter((a) => !isFlag(a))
+    const isOnMain = () => folder === null || (branches.get(folder) ?? isMainBranch(folder))
     if (sub === 'push') return void deeds.push({ kind: 'push', path: folder })
+    if (sub === 'worktree' && others[0] === 'add' && plain[1]) deeds.push({ kind: 'change', path: placeOf(plain[1], folder) })
+    if ((sub === 'clone' && plain[1]) || (sub === 'init' && plain[0])) return void deeds.push({ kind: 'change', path: placeOf(plain.at(-1)!, folder) })
     const isListing = LISTS_OR_CHANGES.includes(sub) && (/^(list|show|get-url|--get.*|--list|-l)$/.test(others[0] ?? '') || (sub !== 'stash' && others.every(isFlag) && !others.some((a) => /^-[dD]$|^--delete$/.test(a))))
-    if (ONLY_READS.includes(sub) || isListing) return
-    if (sub === 'merge' && !others.some((a) => /^--(abort|quit)$/.test(a)) && (folder === null || isMainBranch(folder))) deeds.push({ kind: 'merge', path: folder })
+    if (GIT_READS.includes(sub) || isListing) return
+    if (!GIT_CHANGES.includes(sub) && !LISTS_OR_CHANGES.includes(sub)) return void deeds.push(NOWHERE)
+    const isMerge = (sub === 'merge' && !others.some((a) => /^--(abort|quit)$/.test(a))) || (sub === 'pull' && plain.slice(1).some((b) => !MAIN.test(b)))
+    if (isMerge && isOnMain()) deeds.push({ kind: 'merge', path: folder })
+    // With `--`, only files are brought back.
+    if ((sub === 'checkout' || sub === 'switch') && !others.includes('--') && others.length > 0) {
+      const target = others.find((a) => a === '-' || !isFlag(a))
+      branches.set(folder, target === undefined || target === '-' || target.includes(UNKNOWN) || MAIN.test(target))
+    }
     deeds.push({ kind: 'change', path: folder })
   }
   /** The files of `sed -i` and `perl -i`, without the script. */
-  const inPlace = (args: string[]) => {
-    if (!args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))) return
+  const inPlace = (args: string[]): string[] | null => {
+    if (!args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))) return null
     const files: string[] = []
     let hasScript = false
     for (let i = 0; i < args.length; i++) {
       if (/^-[a-zA-Z]*[ef]$/.test(args[i]!)) { hasScript = true; i++ } else if (args[i] !== '' && !isFlag(args[i]!)) files.push(args[i]!)
     }
-    files.slice(hasScript ? 0 : 1).forEach(change)
+    return files.slice(hasScript ? 0 : 1)
   }
-  const run = (words: string[]) => {
+  /** What the command gets to read: a text, something unknown from another command, or nothing. */
+  let fed: string | null | undefined
+  /** The paths named earlier in the same row of pipes, which `xargs` may pass on. */
+  let named: string[] = []
+
+  const find = (args: string[], places: Map<string, string>) => {
+    const first = args.findIndex((a) => isFlag(a) || a === '(' || a === '!')
+    const start = first < 0 ? args : args.slice(0, first)
+    const roots = start.length > 0 ? start : ['.']
+    if (args.includes('-delete')) roots.forEach(change)
+    args.forEach((a, at) => {
+      if (!/^-(exec|ok)(dir)?$/.test(a)) return
+      const rest = args.slice(at + 1)
+      const end = rest.findIndex((w) => w === ';' || w === '+')
+      for (const root of roots) run(rest.slice(0, end < 0 ? undefined : end).map((w) => w.replaceAll('{}', root)), places)
+    })
+  }
+  const run = (words: string[], outer = new Map(gitPlaces)): void => {
+    const places = new Map(outer)
+    const before = here
     let i = 0
-    while (i < words.length && (BEFORE_A_COMMAND.includes(words[i]!) || /^[A-Za-z_]\w*=/.test(words[i]!) || (i > 0 && isFlag(words[i]!)))) i++
-    const [first, ...args] = words.slice(i)
-    if (!first) return
-    const name = basename(first)
+    let isWrapped = false
+    let isFromList = false
+    for (; i < words.length; i++) {
+      const word = words[i]!
+      const [, name, value] = /^([A-Za-z_]\w*)=([\s\S]*)$/.exec(word) ?? []
+      if (name) { if (/^GIT_(DIR|WORK_TREE)$/.test(name)) places.set(name, value!); continue }
+      const takes = Object.hasOwn(BEFORE_A_COMMAND, word) ? BEFORE_A_COMMAND[word]! : null
+      if (takes === null) break
+      isWrapped ||= takes !== ''
+      isFromList ||= word === 'xargs'
+      while (isFlag(words[i + 1] ?? '')) {
+        const flag = words[++i]!
+        if (flag.length !== 2 || !takes.includes(flag[1]!)) continue
+        const given = words[++i] ?? ''
+        if (word === 'env' && flag === '-S') return inside([given, ...words.slice(i + 1)].join(' '))
+        if ((word === 'env' && flag === '-C') || (word === 'sudo' && flag === '-D')) here = placeOf(given)
+      }
+      if (word === 'timeout') i++
+    }
+    if (i >= words.length) { for (const [k, v] of places) gitPlaces.set(k, v); here = before; return }
+    // A flag that isn't known here may have a value, which looks like the command.
+    if (isWrapped && !HANDLED.includes(basename(words[i]!))) {
+      const at = words.findIndex((w, n) => n > i && HANDLED.includes(basename(w)))
+      if (at > 0) i = at
+    }
+    const name = basename(words[i]!)
+    const args = words.slice(i + 1)
     const plain = args.filter((a) => a !== '' && !isFlag(a))
-    if (name === 'cd' || name === 'pushd') here = plain[0] === undefined ? homedir() : plain[0] === '-' ? null : placeOf(plain[0])
-    else if (name === 'git') git(args)
+    const list = isFromList ? ['.', ...named] : []
+    if (name === 'cd' || name === 'pushd') { here = plain[0] === undefined ? homedir() : plain[0] === '-' ? null : placeOf(plain[0]); return }
+    if (name === 'git') git(args, places)
     else if (name === 'gh') {
       const isMerge = plain.some((a, n) => a === 'pr' && plain[n + 1] === 'merge') || (plain.includes('api') && plain.some((a) => /\/pulls\/[^/]+\/merge$/.test(a)))
       if (isMerge) deeds.push({ kind: 'merge', path: here })
-    } else if (name === 'sed' || name === 'perl') inPlace(args)
+    } else if (name === 'sed' || name === 'perl') { const files = inPlace(args); if (files) [...files, ...list].forEach(change) }
     else if (/^(ba|z|da)?sh$/.test(name)) {
       const at = args.findIndex((a) => /^-[a-z]*c$/.test(a))
-      if (at >= 0 && args[at + 1]) deeds.push(...deedsIn(args[at + 1]!, here, depth + 1))
-    } else if (name === 'eval') deeds.push(...deedsIn(args.join(' '), here, depth + 1))
-    else if (CHANGES_ALL.includes(name)) plain.slice(name === 'chmod' || name === 'chown' ? 1 : 0).forEach(change)
+      if (at >= 0) inside(args[at + 1] ?? '')
+      else if (fed !== undefined && (plain.length === 0 || args.some((a) => /^-[a-z]*s$/.test(a)))) { if (fed === null) deeds.push(NOWHERE); else inside(fed) }
+    } else if (name === 'eval') inside(args.join(' '))
+    else if (name === 'find') find(args, places)
+    else if (name === 'dd') args.filter((a) => a.startsWith('of=')).forEach((a) => change(a.slice(3)))
+    else if (CHANGES_ALL.includes(name)) [...plain.slice(name === 'chmod' || name === 'chown' ? 1 : 0), ...list].forEach(change)
     else if (CHANGES_LAST.includes(name)) {
       const at = args.findIndex((a) => a === '-t' || a === '--target-directory')
-      const target = at >= 0 ? args[at + 1] : plain.length > 1 ? plain.at(-1) : undefined
+      const target = at >= 0 ? args[at + 1] : plain.length > 1 || isFromList ? plain.at(-1) : undefined
       if (target && !(name === 'rsync' && /^[\w.@-]+:/.test(target))) change(target)
     }
+    here = before
   }
   let words: string[] = []
-  const end = () => { run(words); words = [] }
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i]!
-    if (token.type === 'word') words.push(token.text)
-    else if (token.type === 'out' || token.type === 'in') {
-      const next = tokens[i + 1]
-      if (next?.type !== 'word') continue
-      if (token.type === 'out') change(next.text)
-      i++
-    } else {
-      end()
+  let next: 'out' | 'in' | 'here' | null = null
+  const end = (isPipe = false) => {
+    run(words)
+    named = isPipe ? [...named, ...words.filter((w) => !isFlag(w) && !w.includes(UNKNOWN) && /^[.~]{1,2}$|\//.test(w))] : []
+    // `cat` passes on what it gets.
+    if (!isPipe) fed = undefined
+    else if (!(words[0] === 'cat' && words.length === 1 && typeof fed === 'string')) fed = null
+    words = []
+    next = null
+  }
+  for (const token of tokensOf(command)) {
+    if (token.type === 'word') {
+      if (next === 'out') change(token.text)
+      else if (next === 'in') fed = null
+      else if (next === 'here') fed = token.text
+      else words.push(token.text)
+      next = null
+    } else if (token.type === 'inner') inside(token.text)
+    else if (token.type === 'body') {
+      fed = token.text
+      if (!token.isPlain) commandsInText(token.text).forEach(inside)
+    } else if (token.type === 'out' || token.type === 'in' || token.type === 'here') next = token.type
+    else {
+      end(token.type === 'pipe')
       if (token.type === 'open') folders.push(here)
       if (token.type === 'close' && folders.length > 0) here = folders.pop()!
     }
   }
   end()
-  return [...deeds, ...inner.flatMap((c) => deedsIn(c, cwd, depth + 1))]
+  return deeds
 }
 
 function isMainBranch(folder: string): boolean {
   try {
     return /^(main|master|develop)$/.test(execFileSync('git', ['-C', folder, 'branch', '--show-current'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim())
   } catch {
-    return false
+    // Better one question too many.
+    return true
   }
 }
 /** Without links, also when it doesn't exist yet. */
@@ -376,9 +498,11 @@ function createGuard() {
       if (open.size === 0) return undefined
       const what = [...open.values()].map((o) => `- ${WORDS[o.kind]} ${o.folder}${o.path && o.path !== o.folder ? ` (${o.path})` : ''}`).join('\n')
       if (!hasUI) return { block: true, reason: `Blocked, because this needs the user’s yes and nobody can answer here:\n${what}\nSay in your answer what should be done.` }
+      // A yes for the session to an unknown place would be one for every place.
+      const isKnown = [...open.values()].every((o) => o.path !== '')
       isAsking = true
       try {
-        const answer = await ui.select(`EverTower: the agent wants to\n${what}\n${typeof input.command === 'string' ? `\n${input.command.slice(0, 1000)}\n` : ''}\nAllow this?`, [NO, ONCE, FOR_SESSION])
+        const answer = await ui.select(`EverTower: the agent wants to\n${what}\n${typeof input.command === 'string' ? `\n${input.command.slice(0, 1000)}\n` : ''}\nAllow this?`, isKnown ? [NO, ONCE, FOR_SESSION] : [NO, ONCE])
         if (answer === FOR_SESSION) for (const key of open.keys()) allowed.add(key)
         return answer === ONCE || answer === FOR_SESSION ? undefined : { block: true, reason: `The user said no to this:\n${what}\nDon’t try it another way. Ask the user how to go on.` }
       } finally {
