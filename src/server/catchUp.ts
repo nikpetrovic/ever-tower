@@ -6,7 +6,7 @@ import type { Conversation, Item, PersonState } from '../shared/types.ts'
 import type { Outbox } from './outbox.ts'
 import type { OutgoingRow, Store } from './store.ts'
 
-interface Deps { store: Store; items: () => Item[]; states: () => PersonState[]; outbox: Pick<Outbox, 'carry' | 'hearsOthers'>; now?: () => number }
+interface Deps { store: Store; items: () => Item[]; states: () => PersonState[]; outbox: Pick<Outbox, 'carry' | 'hearsOthers' | 'staysLimited'>; now?: () => number }
 export type CatchUp = ReturnType<typeof createCatchUp>
 
 const BACK_TO_MS = 7 * 24 * 60 * 60 * 1000
@@ -22,8 +22,6 @@ export const reachableSession = (state: PersonState | undefined): string | null 
 export function createCatchUp({ store, items, states, outbox, now = Date.now }: Deps) {
   const underWay = new Set<string>()
   const failedAt = new Map<string, number>()
-  /** When a session in pi got words of other agents, and so can only read and answer. */
-  const limitedAt = new Map<string, string>()
 
   const missedIn = (chat: Conversation, person: string, rows: OutgoingRow[]): Missed[] => {
     const people = store.people()
@@ -40,19 +38,9 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
     const hears = yours.length === missed.length ? 'yes' : outbox.hearsOthers(to)
     const send = (text: string, limited: boolean) => outbox.carry({ id: `${CATCH_UP}${randomUUID()}:${to.personId}`, to, chat, text, rows, limited })
     // Once limited, only something the user wrote after that lifts the limit, whatever fails or changes in between.
-    const key = `${to.personId} ${to.session}`
-    const since = limitedAt.get(key)
-    const staysLimited = since !== undefined && rows.every((r) => r.at <= since)
-    const sendLimited = async (text: string): Promise<boolean> => {
-      // Before it is sent: it counts also when nobody knows whether it arrived.
-      const at = new Date(now()).toISOString()
-      const isSent = await send(text, true)
-      if (isSent) limitedAt.set(key, at)
-      return isSent
-    }
-    if (staysLimited) return sendLimited(hears === 'no' ? catchUpText(chat.name, yours, 'left out') : catchUpText(chat.name, missed, 'limited'))
+    if (outbox.staysLimited(to, rows)) return send(hears === 'no' ? catchUpText(chat.name, yours, 'left out') : catchUpText(chat.name, missed, 'limited'), true)
     if (hears === 'yes') return send(catchUpText(chat.name, missed), false)
-    if (hears === 'limited' && await sendLimited(catchUpText(chat.name, missed, 'limited'))) return true
+    if (hears === 'limited' && await send(catchUpText(chat.name, missed, 'limited'), true)) return true
     // Paused, or an add-on that is too old to limit pi.
     return send(catchUpText(chat.name, yours, 'left out'), false)
   }
