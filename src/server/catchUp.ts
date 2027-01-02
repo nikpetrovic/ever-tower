@@ -6,7 +6,7 @@ import type { Conversation, Item, PersonState } from '../shared/types.ts'
 import type { Outbox } from './outbox.ts'
 import type { OutgoingRow, Store } from './store.ts'
 
-interface Deps { store: Store; items: () => Item[]; states: () => PersonState[]; outbox: Pick<Outbox, 'carry'>; now?: () => number }
+interface Deps { store: Store; items: () => Item[]; states: () => PersonState[]; outbox: Pick<Outbox, 'carry' | 'hearsOthers'>; now?: () => number }
 export type CatchUp = ReturnType<typeof createCatchUp>
 
 const BACK_TO_MS = 7 * 24 * 60 * 60 * 1000
@@ -31,6 +31,18 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
     return [...rows.map((r) => ({ at: r.at, by: null, text: r.text, ...(r.background && { isBackground: true }) })), ...answers]
   }
 
+  /** The same rule as for any message of the user that brings along what agents said. */
+  const carry = async (chat: Conversation, to: { personId: string; session: string }, rows: OutgoingRow[]): Promise<boolean> => {
+    const missed = missedIn(chat, to.personId, rows)
+    const yours = missed.filter((m) => m.by === null)
+    const hears = yours.length === missed.length ? 'yes' : outbox.hearsOthers(to)
+    const send = (text: string, limited: boolean) => outbox.carry({ id: `${CATCH_UP}${randomUUID()}:${to.personId}`, to, chat, text, rows, limited })
+    if (hears === 'yes') return send(catchUpText(chat.name, missed), false)
+    if (hears === 'limited' && await send(catchUpText(chat.name, missed, 'limited'), true)) return true
+    // Paused, or an add-on that is too old to limit pi.
+    return send(catchUpText(chat.name, yours, 'left out'), false)
+  }
+
   const bring = async (person: string, waiting: OutgoingRow[]): Promise<void> => {
     const chats = store.conversations().filter((c) => !c.closed && Array.isArray(c.members) && c.members.includes(person))
     for (const chat of chats) {
@@ -40,7 +52,7 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
       const rows = waiting.filter((r) => r.chat === chat.id && still.has(r.id))
       if (session === null) return
       if (rows.length === 0) continue
-      const isSent = await outbox.carry({ id: `${CATCH_UP}${randomUUID()}:${person}`, to: { personId: person, session }, chat, text: catchUpText(chat.name, missedIn(chat, person, rows)), rows })
+      const isSent = await carry(chat, { personId: person, session }, rows)
       if (!isSent) {
         failedAt.set(person, now())
         return
