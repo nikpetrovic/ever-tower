@@ -389,7 +389,7 @@ export function openStore(file: string, config: Config) {
     passedTo: (person: string): Set<string> => new Set(all<{ item: string }>('SELECT item FROM passed WHERE person = ?', person).map((r) => r.item)),
     /** When a session in pi last got words of another agent, and so can only read and answer until the user writes. */
     limitedAt: (session: string): string | null => all<{ at: string }>('SELECT at FROM limited WHERE session = ?', session)[0]?.at ?? null,
-    setLimited: (session: string, at: string): void => { run('INSERT INTO limited VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET at = excluded.at', session, at) },
+    setLimited: (session: string, at: string | null): void => { if (at === null) run('DELETE FROM limited WHERE session = ?', session); else run('INSERT INTO limited VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET at = excluded.at', session, at) },
     setPassed: (items: string[], person: string): void => items.forEach((item) => { run('INSERT OR IGNORE INTO passed VALUES (?, ?)', item, person) }),
     letter: (id: string): LetterRow | undefined => get<LetterRow>(`${SELECT_LETTER} WHERE id = ?`, id),
     waitingLetters: (): LetterRow[] => all<LetterRow>(`${SELECT_LETTER} WHERE state = 'waiting' ORDER BY rowid`),

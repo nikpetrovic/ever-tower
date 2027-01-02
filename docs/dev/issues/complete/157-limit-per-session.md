@@ -7,3 +7,5 @@
 Now the time is saved in the database by the id of the session, in the one place through which every message with words of other agents goes to pi (`passText` in `src/server/outbox.ts`). Catching up asks there (`staysLimited`).
 
 What still lifts the limit, on purpose: anything the user has written after it, and what EverTower sends for a decision of the user, such as a task they have put into the queue.
+
+Follow-up: [158](158-one-after-another.md).

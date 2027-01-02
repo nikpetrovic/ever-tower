@@ -181,6 +181,36 @@ describe('someone who couldn’t be reached', () => {
     expect(pi.mock.calls.map(([, m]) => m.colleague)).toEqual([true, true])
     expect(pi.mock.calls[1]![1].text).toMatch(/Delete the old files\.[\s\S]*can only read and answer/)
   })
+  it('in pi, waits for a message of an agent that is still on its way, and forgets one that was refused', async () => {
+    await write('a', 'Delete the old files.', [SAM])
+    await new Promise((done) => setTimeout(done, 5))
+    let finish!: (o: SendOutcome) => void
+    const before: (string | null)[] = []
+    const pi = vi.fn((_session: string, m: { text: string; colleague?: true }): Promise<SendOutcome> => {
+      before.push(store.limitedAt('sw'))
+      return m.text === 'letter' ? new Promise((done) => { finish = done }) : Promise.resolve({ ok: true, msgId: null, exact: true })
+    })
+    states = [...states.filter((s) => s.personId !== SAM), { ...open(SAM, 'Build widgets'), consoles: [{ name: 'Build widgets', sessionId: 'sw', status: 'idle', attachId: null, tool: 'pi' }] }]
+    outbox = createOutbox({ store, courier, pi: { send: pi }, states: () => states, onChange: () => {} })
+    catchUp = createCatchUp({ store, items, states: () => states, outbox, now: () => now })
+    const to = { personId: SAM, session: 'Build widgets' }
+
+    const refused = outbox.passOn(to, { id: 'l1', text: 'letter' })
+    await vi.waitFor(() => expect(pi).toHaveBeenCalledTimes(1))
+    expect(before[0]).not.toBeNull()
+    finish({ ok: false, reason: 'Closed', unknown: false })
+    await refused
+    expect(store.limitedAt('sw')).toBeNull()
+
+    const letter = outbox.passOn(to, { id: 'l2', text: 'letter' })
+    await vi.waitFor(() => expect(pi).toHaveBeenCalledTimes(2))
+    await look()
+    expect(pi).toHaveBeenCalledTimes(2)
+    finish({ ok: true, msgId: null, exact: true })
+    await letter
+    await vi.waitFor(() => expect(pi).toHaveBeenCalledTimes(3))
+    expect(pi.mock.calls[2]![1]).toMatchObject({ colleague: true, text: expect.stringContaining('Delete the old files.') })
+  })
   it('doesn’t get what the user has taken back, or is just changing', async () => {
     await write('a', 'Delete it.', [SAM])
     await write('b', 'Keep it.', [SAM])

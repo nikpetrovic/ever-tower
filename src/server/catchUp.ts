@@ -6,7 +6,7 @@ import type { Conversation, Item, PersonState } from '../shared/types.ts'
 import type { Outbox } from './outbox.ts'
 import type { OutgoingRow, Store } from './store.ts'
 
-interface Deps { store: Store; items: () => Item[]; states: () => PersonState[]; outbox: Pick<Outbox, 'carry' | 'hearsOthers' | 'staysLimited'>; now?: () => number }
+interface Deps { store: Store; items: () => Item[]; states: () => PersonState[]; outbox: Pick<Outbox, 'carry' | 'hearsOthers' | 'staysLimited' | 'alone'>; now?: () => number }
 export type CatchUp = ReturnType<typeof createCatchUp>
 
 const BACK_TO_MS = 7 * 24 * 60 * 60 * 1000
@@ -59,7 +59,8 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
       const rows = waiting.filter((r) => r.chat === chat.id && still.has(r.id))
       if (session === null) return
       if (rows.length === 0) continue
-      const isSent = await carry(chat, { personId: person, session }, rows)
+      const to = { personId: person, session }
+      const isSent = await outbox.alone(to, () => carry(chat, to, rows))
       if (!isSent) {
         failedAt.set(person, now())
         return
