@@ -31,7 +31,7 @@ const RETRY_AFTER_MS = 60_000
 const MOST_TRIES = 5
 const SETUP = 'Run “npm run setup” in EverTower’s folder once'
 const HOW: Record<Tool, string> = {
-  claude: `${SETUP}, then close this session and continue it.`,
+  claude: `${SETUP}, then click Restart in the agent’s profile.`,
   pi: `${SETUP}, then type /reload in this session.`,
   copilot: `${SETUP}, then close this session and continue it.`,
 }
@@ -69,7 +69,7 @@ export function createPost({ store, personOf, states, links, pass, onChange, now
     const { consoles = [], mail } = all.find((s) => s.personId === person.id) ?? {}
     if (consoles.length === 0) return null
     // In pi, EverTower knows what is meant.
-    if (mail === 'none' || (mail === 'old' && consoles.some((c) => c.tool !== 'pi'))) return `The file of the role “${person.role}” doesn’t allow ${mail === 'none' ? 'messages' : 'messages to every tool'}. Add these to its tools: SendMessage, ListAgents, send_message, mcp__ever-tower__send_message. Then close the session and continue it.`
+    if (mail === 'none' || (mail === 'old' && consoles.some((c) => c.tool !== 'pi'))) return `The file of the role “${person.role}” doesn’t allow ${mail === 'none' ? 'messages' : 'messages to every tool'}. Add these to its tools: SendMessage, ListAgents, send_message, mcp__ever-tower__send_message. ${consoles.some((c) => c.tool) ? 'Then close the session and continue it.' : 'Then click Restart in the agent’s profile.'}`
     const missing = consoles.find((c) => c.sessionId && connected.has(c.tool ?? 'claude') && !connected.get(c.tool ?? 'claude')!.has(c.sessionId))
     if (!missing) return null
     const tool = missing.tool ?? 'claude'

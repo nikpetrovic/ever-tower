@@ -1446,6 +1446,31 @@ test('wakes an offline agent that is tagged, and delivers the message', async ({
   expect(readFileSync(transcript, 'utf8')).toContain('Now fix the snow.')
 })
 
+test('starts an agent again from the profile, and restarts it', async ({ page }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}.png`) }) }
+  const sessionId = '11111111-2222-4333-8444-555555555555'
+  const listFile = join(root, 'bin/agents.json')
+  const sessionNow = () => (JSON.parse(readFileSync(listFile, 'utf8')) as { agents: { sessionId: string; pid?: number }[] }).agents.filter((a) => a.sessionId === sessionId && a.pid).length
+  mkdirSync(repo('ever-news'), { recursive: true })
+  writeFileSync(listFile, JSON.stringify({ ...JSON.parse(readFileSync(listFile, 'utf8')), closed: [{ sessionId, name: 'Fix rain', cwd: repo('ever-news') }] }))
+  append('ever-news', sessionId, fx.agentName('Fix rain', sessionId), fx.closing('The rain is fixed.', { sessionId, cwd: repo('ever-news') }))
+  await page.goto(`http://localhost:${port}`)
+  await page.locator('.menu').getByRole('button', { name: /^Sam W News/ }).first().click()
+  const profile = page.getByRole('complementary', { name: 'Profile of Sam W News' })
+  await expect(profile.getByRole('button', { name: 'Start Sam W News' })).toBeVisible({ timeout: 6000 })
+  await shot('agent-start')
+  await profile.getByRole('button', { name: 'Start Sam W News' }).click()
+  await expect(profile.getByRole('button', { name: 'Restart' })).toBeEnabled({ timeout: 8000 })
+  expect(sessionNow()).toBe(1)
+  await profile.getByRole('button', { name: 'Restart' }).click()
+  await shot('agent-restart')
+  await profile.getByRole('button', { name: 'Yes, restart' }).click()
+  await expect(profile.getByRole('button', { name: 'Yes, restart' })).toBeHidden({ timeout: 8000 })
+  await expect(profile.getByRole('alert')).toBeHidden()
+  await expect(profile).toContainText('Fix rain')
+  expect(sessionNow()).toBe(1)
+})
+
 test('opens the installation guide from the menu, and copies a command', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.goto(`http://localhost:${port}`)
