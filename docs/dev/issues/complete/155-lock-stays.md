@@ -8,3 +8,5 @@ The security check of 154 found two ways around the limit that lets an agent in 
 2. The add-on recognised such a message only by its exact text. Now it also looks for the sentence about the limit, wherever it stands. An open session has this after `/reload`; until then the exact text still counts.
 
 Not changed: what the user wrote to someone who was away counts as their message once it arrives, so it lifts a limit set before, like any message of the user.
+
+Follow-up: [156](156-only-new-words-lift.md).

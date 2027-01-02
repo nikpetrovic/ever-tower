@@ -127,6 +127,44 @@ describe('someone who couldn’t be reached', () => {
     await look()
     expect(pi.mock.calls.map(([, m]) => [m.text.includes('Something else.'), m.colleague])).toEqual([[true, undefined], [false, true]])
   })
+  it('in pi, stays limited when something fails in between, until the user writes something new', async () => {
+    store.saveConversation({ ...chat, id: 'chat2', name: 'Second' })
+    const answered = async (id: string, chatId: string, ms: number) => {
+      await write(id, `Plan ${id}`, [SAM], { chat: chatId })
+      const text = courier.mock.calls.findLast(([to]) => to === 'Admin')![1]
+      parseLine(fx.received(text, { sessionId: 'aw', cwd: '/x/ever-admin', at: new Date(Date.now() + ms).toISOString(), msgId: `${id}:${ALEX}`, name: 'EverTower' })).events.forEach((e) => joiner.apply(e))
+      parseLine(fx.closing(`Answer ${id}`, { sessionId: 'aw', cwd: '/x/ever-admin', id: `c${id}`, at: new Date(Date.now() + ms + 5).toISOString() })).events.forEach((e) => joiner.apply(e))
+    }
+    await answered('a', 'chat1', 0)
+    await answered('b', 'chat2', 20)
+    let fails = false
+    const pi = vi.fn(async (_session: string, m: { text: string; colleague?: true }): Promise<SendOutcome> => {
+      if (fails && m.colleague) return { ok: false, reason: 'No answer', unknown: false }
+      fails = true
+      return { ok: true, msgId: null, exact: true }
+    })
+    states = [...states.filter((s) => s.personId !== SAM), { ...open(SAM, 'Build widgets'), consoles: [{ name: 'Build widgets', sessionId: 'sw', status: 'idle', attachId: null, tool: 'pi' }] }]
+    outbox = createOutbox({ store, courier, pi: { send: pi }, states: () => states, onChange: () => {} })
+    catchUp = createCatchUp({ store, items, states: () => states, outbox, now: () => now })
+    now = Date.now() + 1000
+    await look()
+    expect(pi.mock.calls.length).toBeGreaterThan(1)
+    expect(pi.mock.calls.every(([, m]) => m.colleague)).toBe(true)
+    // Nor when it is tried again, even if the answer is gone.
+    fails = false
+    now += 61_000
+    store.setMailPaused(true)
+    pi.mockClear()
+    await look()
+    expect(pi.mock.calls.map(([, m]) => m.colleague)).toEqual([true])
+    expect(row(`b:${SAM}`)).toMatchObject({ state: 'sent' })
+    // Something new does.
+    store.addOutgoing({ id: `n:${SAM}`, at: new Date(now + 1000).toISOString(), to: SAM, text: 'Go on.', urgent: false, answers: null, chat: 'chat2', state: 'waiting', reason: null, msgId: null })
+    fails = false
+    pi.mockClear()
+    await look()
+    expect(pi.mock.calls.map(([, m]) => m.colleague)).toEqual([undefined])
+  })
   it('doesn’t get what the user has taken back, or is just changing', async () => {
     await write('a', 'Delete it.', [SAM])
     await write('b', 'Keep it.', [SAM])
