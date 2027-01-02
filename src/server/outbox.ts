@@ -20,7 +20,7 @@ export interface Receiver { personId: string; /** Name of the session that gets 
 /** `id` is made by the page, so that a repeated request can't send the message again. */
 export interface NewMessage { id: string; to: Receiver[]; text: string; urgent: boolean; answers: string | null; audience?: Outgoing['audience'] | null; /** The conversation it is written in. */ chat?: string; /** The message that this one is a new version of. */ replaces?: string; /** Members of the conversation who can't be reached now. They get it when they are back. */ waits?: string[] }
 /** Several messages in one, for someone who couldn't be reached before. */
-export interface Carried { id: string; to: Receiver; chat: Conversation; text: string; rows: OutgoingRow[] }
+export interface Carried { id: string; to: Receiver; chat: Conversation; text: string; rows: OutgoingRow[]; /** It has words of other agents, so pi only lets its agent read and answer. */ limited?: boolean }
 
 /** Notes that ask an agent to wait begin with this. */
 export const HOLD = 'hold-'
@@ -106,12 +106,13 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
     const held = id.startsWith(HOLD) && removes ? store.outgoingOf(removes)[0] : undefined
     return held !== undefined && store.readerOf(held) !== undefined
   }
-  const pass = (row: OutgoingRow, session: string): Promise<SendOutcome> => passText(row.to, session, { id: row.id, text: sentText(row), urgent: row.urgent || isUrgentHold(row) })
-  /** Whether the words of other agents may come along with a message of the user. pi asks nobody before it acts, and only limits what comes from agents. */
-  const mayHearOthers = ({ personId, session }: Receiver): boolean => {
+  const pass = (row: OutgoingRow, session: string, limited: boolean): Promise<SendOutcome> => passText(row.to, session, { id: row.id, text: sentText(row), urgent: row.urgent || isUrgentHold(row), ...(limited && { colleague: true as const }) })
+  /** Whether the words of other agents may come along with a message of the user. pi asks nobody before it acts, so there only with the limit for messages of agents. */
+  const hearsOthers = ({ personId, session }: Receiver): 'yes' | 'limited' | 'no' => {
     const person = store.people().find((p) => p.id === personId)
     const console = states().find((s) => s.personId === personId)?.consoles?.find((c) => c.name === session)
-    return !store.isMailPaused() && (person?.candidate === true || (console ?? person)?.tool !== 'pi')
+    if (store.isMailPaused()) return 'no'
+    return person?.candidate === true || (console ?? person)?.tool !== 'pi' ? 'yes' : 'limited'
   }
   const passText = async (to: string, session: string, message: PiMessage): Promise<SendOutcome> => {
     // The session decides, not the person: an older one may be in another tool.
@@ -128,9 +129,9 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
     if (woken.ok && woken.name !== row.session) store.setOutgoingSession(row.id, woken.name)
     return woken
   }
-  const deliver = async (row: OutgoingRow, to: Omit<Receiver, 'personId'>, /** What it says besides, by its items. */ said: string[] = []) => {
+  const deliver = async (row: OutgoingRow, to: Omit<Receiver, 'personId'>, /** What it says besides, by its items. */ said: string[] = [], limited = false) => {
     const woken: Woken = to.wake ? await open(row, to.wake) : { ok: true, name: to.session }
-    const outcome = !woken.ok ? { ...woken, unknown: false } : await pass(row, woken.name).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: true }))
+    const outcome = !woken.ok ? { ...woken, unknown: false } : await pass(row, woken.name, limited).catch((error: Error): SendOutcome => ({ ok: false, reason: error.message, unknown: true }))
     store.setOutgoing(row.id, resultOf(outcome))
     if (outcome.ok || outcome.unknown) store.setPassed(said, row.to)
     if (outcome.ok && row.intro) store.setIntroduction(to.wake ?? sessionKey(row.to, to.session), row.intro, row.at)
@@ -208,8 +209,9 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
       checkReceiver(to)
       return passText(to.personId, to.session, { id, text, urgent: false, colleague: true })
     },
+    hearsOthers,
     /** Brings waiting messages to someone who is back. False when nothing was sent, and they wait on. Never twice: when it isn't known whether it arrived, it counts as sent. */
-    async carry({ id, to, chat, text, rows }: Carried): Promise<boolean> {
+    async carry({ id, to, chat, text, rows, limited = false }: Carried): Promise<boolean> {
       checkReceiver(to)
       const at = new Date().toISOString()
       const intro = introFor(to, false, at)
@@ -218,7 +220,7 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
         store.addOutgoing(row)
         rows.forEach((r) => store.setCarrier(r.id, id))
       })
-      await deliver(row, to)
+      await deliver(row, to, [], limited)
       const sent = store.outgoingOf(id)[0]
       if (!sent || sent.state === 'failed') {
         store.dropCarrier(id)
@@ -300,7 +302,7 @@ export function createOutbox({ store, saidIn = () => null, personOf, workflows, 
         const known = before && knownText(before)
         return known && startOf(known)
       }
-      const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at), due: dueFor(receiver, urgent), said: chat && !urgent ? saidIn(chat.id, receiver.personId, !mayHearOthers(receiver)) : null, start: replaces(receiver) })).map(({ receiver, intro, due: tasks, said, start }) => ({ receiver, intro, start, said, due: [said && alsoSaid(said.text), tasks].filter(Boolean).join('\n\n') })).map(({ receiver, intro, due, said, start }) => ({
+      const planned = to.map((receiver) => ({ receiver, intro: introFor(receiver, urgent, at), due: dueFor(receiver, urgent), said: chat && !urgent ? saidIn(chat.id, receiver.personId, hearsOthers(receiver) !== 'yes') : null, start: replaces(receiver) })).map(({ receiver, intro, due: tasks, said, start }) => ({ receiver, intro, start, said, due: [said && alsoSaid(said.text), tasks].filter(Boolean).join('\n\n') })).map(({ receiver, intro, due, said, start }) => ({
         receiver, said: said?.items, row: { id: `${id}:${receiver.personId}`, at, to: receiver.personId, session: receiver.session, text, urgent, answers, ...(audience && { audience }), ...(chat && { chat: chat.id }), ...(((chat && hasSignal(chat)) || isFromPhone(id)) && { phone: true }), ...(isShared && { also: othersIn([...to, ...later.map((r) => ({ personId: r.to, session: '' }))], receiver.personId) }), ...(start && { replaces: start }), ...(due && { due }), ...(intro && { intro }), state: 'sending', reason: null, msgId: null } satisfies OutgoingRow,
       }))
       const isNew = planned.filter(({ row }) => !store.hasOutgoing(row.id))

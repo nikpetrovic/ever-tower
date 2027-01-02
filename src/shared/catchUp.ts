@@ -27,8 +27,8 @@ function newest(entries: string[]): string[] {
   return entries.slice(first + 1)
 }
 
-/** What someone gets who couldn't be reached while others went on. Oldest first. */
-export function catchUpText(chat: string, missed: Missed[]): string {
+/** What someone gets who couldn't be reached while others went on. Oldest first. `others`: their answers are left out, or the session can only read because of them. */
+export function catchUpText(chat: string, missed: Missed[], others: 'left out' | 'limited' | null = null): string {
   const all = missed.toSorted((a, b) => a.at.localeCompare(b.at)).map(entry)
   const kept = newest(all)
   return [
@@ -37,6 +37,8 @@ export function catchUpText(chat: string, missed: Missed[]): string {
     missed.some((m) => m.isBackground) && `Where it says “${NOT_SURE.slice(1, -1)}”, take it only as background, and ask me before you act on it.`,
     kept.length < all.length && `The beginning is left out, because it is too long: ${all.length - kept.length} of ${all.length} messages.`,
     ...kept,
+    others === 'limited' && '(Because this has words of other agents, you can only read and answer until I write to you again. So tell me what you would do next.)',
+    others === 'left out' && '(Others have answered in the meantime. EverTower leaves that out, so things may have been settled that you don’t see. Tell me what you would do next, and ask me before you do anything.)',
     '(End of what you missed)',
   ].filter((part) => part !== false).join('\n\n')
 }
