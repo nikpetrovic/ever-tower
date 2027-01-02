@@ -15,5 +15,5 @@ export function resultIn(text: string): { title: string; text: string } | null {
   const phone = [...plain.matchAll(PHONE)].at(-1)?.index ?? text.length
   const end = line.index + line[0].length
   const result = (phone < line.index ? text.slice(0, phone) : `${text.slice(0, line.index)}${text.slice(end, phone)}`).trim()
-  return result === '' ? null : { title: title.slice(0, 120), text: result }
+  return result === '' ? null : { title, text: result }
 }
