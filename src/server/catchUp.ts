@@ -45,7 +45,12 @@ export function createCatchUp({ store, items, states, outbox, now = Date.now }: 
 
   const bring = async (person: string, waiting: OutgoingRow[]): Promise<void> => {
     const chats = store.conversations().filter((c) => !c.closed && Array.isArray(c.members) && c.members.includes(person))
-    for (const chat of chats) {
+    const hasOthers = (chat: Conversation) => {
+      const rows = waiting.filter((r) => r.chat === chat.id)
+      return rows.length > 0 && missedIn(chat, person, rows).some((m) => m.by !== null)
+    }
+    // What limits pi comes last: a message with only the user's words would lift the limit.
+    for (const chat of [...chats.filter((c) => !hasOthers(c)), ...chats.filter(hasOthers)]) {
       const session = reachableSession(states().find((s) => s.personId === person))
       // The user may have taken something back in the meantime.
       const still = new Set(store.waitingOutgoing().map((r) => r.id))
