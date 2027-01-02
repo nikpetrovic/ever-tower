@@ -27,7 +27,7 @@ import { describing, DirectoryContext, Face, Reincarnated, useActivity } from '.
 
 interface Props {
   conversations: Conversation[]; /** New messages per conversation id. */ unread: Record<string, number>; people: Person[]; candidates: Person[]; onMeet: () => void; running: RunningAgent[]; current: string
-  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; mail?: MailState | undefined; onSignal: () => void; places?: Place[] | undefined; isOnSettings?: boolean; onSettings: () => void
+  onChoose: (id: string) => void; onNew: () => void; onClosed: (c: Conversation, closed: boolean) => Promise<void>; onPerson: (id: string) => void; onChat: (person: Person) => Promise<void>; onAgent: (agent: RunningAgent) => void; onRoles: () => void; onWorkflows: () => void; onTrash: () => void; /** Missing without tasks. */ onGroups?: (() => void) | undefined; /** Missing when there is no queue. */ isOnTasks?: boolean; onTasks?: ((task?: Task) => void) | undefined; /** What the workers have at the moment. */ atWork?: { task: Task; progress: Progress | undefined }[]; /** Tasks that wait for the user. */ tasksForYou?: number; mail?: MailState | undefined; onSignal: () => void; places?: Place[] | undefined; isOnSettings?: boolean; onSettings: () => void
 }
 
 /** What someone works on, or else their role, as at the top of the lanes. Always one line. */
@@ -94,7 +94,7 @@ function Chats({ chats, unread, people, current, onChoose, onNew, onClosed }: Ch
   )
 }
 
-export function Sidebar({ conversations, unread, people, candidates, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, mail, onSignal, places, isOnSettings = false, onSettings }: Props) {
+export function Sidebar({ conversations, unread, people, candidates, onMeet, running, current, onChoose, onNew, onClosed, onPerson, onChat, onAgent, onRoles, onWorkflows, onTrash, onGroups, onTasks, isOnTasks = false, atWork = [], tasksForYou, mail, onSignal, places, isOnSettings = false, onSettings }: Props) {
   const { states, signal } = useContext(DirectoryContext)
   const isWith = (p: Person) => (c: Conversation) => isChat(c) && c.members.includes(p.id)
   const readyMade = (c: Conversation) => (
@@ -177,6 +177,7 @@ export function Sidebar({ conversations, unread, people, candidates, onMeet, run
       <Part title="Setup">
         <button type="button" className="entry" onClick={onRoles}>Roles</button>
         <button type="button" className="entry" onClick={onWorkflows}>Workflows</button>
+        <button type="button" className="entry" onClick={onTrash}>Trash</button>
         <button type="button" className="entry" aria-current={isOnSettings || undefined} onClick={onSettings}><span>Settings{notes.map((n) => <Fragment key={n}>{' '}<small>{n}</small></Fragment>)}</span></button>
       </Part>
       <Part title="Help"><a className="entry" href="/guide/index.html" target="_blank" title="Opens in a new tab">Installation guide</a></Part>

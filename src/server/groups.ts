@@ -10,6 +10,7 @@ import type { Item, Person, PersonState } from '../shared/types.ts'
 import { projectsOf } from './config.ts'
 import type { Config } from './config.ts'
 import type { Store } from './store.ts'
+import type { Trash } from './trash.ts'
 import { folderOfProject } from './projectFolders.ts'
 
 const MOST_TEXT = 50_000
@@ -77,7 +78,7 @@ export const liaisonOf = (store: Store, id: string): Person | undefined => store
 
 const refuse = (reply: FastifyReply, status: number, message: string) => reply.code(status).send({ message })
 
-export function addGroups(app: FastifyInstance, { store, states }: { store: Store; states: () => PersonState[] }): void {
+export function addGroups(app: FastifyInstance, { store, states, trash }: { store: Store; states: () => PersonState[]; trash: Trash }): void {
   const content = z.object({ name: z.string().trim().min(1, 'Please enter a name').max(60, 'The name is too long'), projects: z.array(z.string()).max(30) })
   const parse = (body: unknown, id?: string): { name: string; projects: string[] } | string => {
     const { name, projects: chosen } = content.parse(body)
@@ -109,11 +110,21 @@ export function addGroups(app: FastifyInstance, { store, states }: { store: Stor
     })
     return reply.code(204).send()
   })
+  trash.restores<Group>('group', (group) => {
+    const checked = parse({ name: group.name, projects: group.projects }, group.id)
+    if (typeof checked === 'string') return checked
+    store.saveGroup(group)
+    return null
+  })
   app.delete<{ Params: { id: string } }>('/api/groups/:id', (request, reply) => {
     const liaison = liaisonOf(store, request.params.id)
     if (liaison) return refuse(reply, 409, `${liaison.name} is still the shared liaison of this group. Remove ${liaison.name} first.`)
     // The folder with the agreement stays.
-    store.deleteGroup(request.params.id)
+    const group = store.groups().find((g) => g.id === request.params.id)
+    if (group) {
+      store.deleteGroup(group.id)
+      trash.put({ kind: 'group', name: group.name }, group)
+    }
     return reply.code(204).send()
   })
 }

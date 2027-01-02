@@ -1013,6 +1013,17 @@ test('writes a task, and gives it to a worker only after a click', async ({ page
   if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await shot('task-narrow') }
   await tasks.getByRole('button', { name: 'Delete' }).click()
   await expect(tasks).toContainText('No tasks yet')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.getByRole('button', { name: 'Trash', exact: true }).click()
+  const trash = page.getByRole('dialog', { name: 'Trash' })
+  await expect(trash.getByRole('listitem').filter({ hasText: 'Export all orders' })).toContainText('7 days left')
+  await shot('trash')
+  if (process.env.SHOTS) { await page.setViewportSize({ width: 420, height: 800 }); await shot('trash-narrow'); await page.setViewportSize({ width: 1280, height: 800 }) }
+  await trash.getByRole('button', { name: 'Restore Export all orders' }).click()
+  await expect(trash.getByRole('status')).toContainText('is back')
+  await trash.getByRole('button', { name: 'Done' }).click()
+  await expect(tasks.getByRole('region', { name: 'Drafts' })).toContainText('Export all orders')
+  await tasks.getByRole('button', { name: 'Delete' }).click()
 })
 
 test('shows the questions that hold a queue, and goes on once they are put aside', async ({ page }) => {

@@ -179,6 +179,8 @@ When an agent waits for an answer, the empty text box shows a **suggested reply*
 
 **Remove** takes a message out of the history for good. When you remove your own message, the agents who got it are told to ignore it, or to finish it if they have already started. A message from an agent is only hidden here, and nobody is told. Nothing changes in the agents' own sessions.
 
+**Trash** in the menu, under Setup, keeps what you delete for 7 days: tasks, requests with their tasks, workflows, roles, conversations and groups of connected projects. **Restore** puts it back. Tasks that were in the queue come back as drafts, so nothing starts by itself, and a conversation with Signal comes back closed. After 7 days, it is deleted for good. Removed messages don’t go into the trash, because agents have already been told to ignore yours.
+
 ## Auditors
 
 An auditor examines one project and reports flaws. It never changes the project. The five auditors are roles that come with EverTower, so after `npm run setup` they work in every project, in Claude Code, pi and Copilot. Click **+ New candidate** on the page and choose an auditor role, or give the role to a running session. In a terminal, this starts one from the ever-tower folder, for a project beside it:

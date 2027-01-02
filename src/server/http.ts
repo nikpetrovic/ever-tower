@@ -9,7 +9,7 @@ import { isChat } from '../shared/chat.ts'
 import { TOOLS } from '../shared/tools.ts'
 import { hasSignal, SIGNAL } from '../shared/signal.ts'
 import { canSuggest } from '../shared/suggest.ts'
-import type { Conversation, TowerEvent, TowerState } from '../shared/types.ts'
+import type { Conversation, Role, TowerEvent, TowerState } from '../shared/types.ts'
 import { serveFiles } from './files.ts'
 import type { Collector } from './collector.ts'
 import { isCurrent, repoForPath } from './config.ts'
@@ -47,6 +47,8 @@ import { isFixed, isSameRole, ROLE_ACCESS } from '../shared/roles.ts'
 import type { RoleAccess } from '../shared/roles.ts'
 import { addPerson, changeRole, problemOfLead, projectName, comesBack, continueIn, succeed } from './roster.ts'
 import type { Store } from './store.ts'
+import { addTrash, createTrash } from './trash.ts'
+import type { Trash } from './trash.ts'
 
 const PAGE_DIR = resolve(import.meta.dirname, '../../dist')
 const MAX_TEXT_LENGTH = 10_000
@@ -92,7 +94,7 @@ const canGetMessages = (store: Store) => (id: string) => store.config().people.s
 /** Not a candidate either: they are employed first. */
 const isPersonIn = (store: Store) => (id: string) => store.config().people.some((p) => p.id === id && isCurrent(p) && !p.candidate)
 
-function addConversations(app: FastifyInstance, { store, signal }: Deps): void {
+function addConversations(app: FastifyInstance, { store, signal }: Deps, trash: Trash): void {
   const isPerson = isPersonIn(store)
   const isMember = (id: string) => isPerson(id) || (id === SIGNAL && signal !== undefined)
   const newConversation = z.object({
@@ -128,10 +130,15 @@ function addConversations(app: FastifyInstance, { store, signal }: Deps): void {
     store.saveConversation(changed)
     return reply.send(changed)
   })
+  // With Signal in it, it comes back closed: nothing goes to the phone before the user opens it again.
+  trash.restores<Conversation>('conversation', (c) => { store.saveConversation(hasSignal(c) ? { ...c, closed: true } : c); return null })
   app.delete<{ Params: { id: string } }>('/api/conversations/:id', (request, reply) => {
     const conversation = find(request.params.id)
     if (conversation && !isChat(conversation)) return refuse(reply, 400, 'Only conversations you created can be deleted')
-    store.deleteConversation(request.params.id)
+    if (conversation) {
+      store.deleteConversation(conversation.id)
+      trash.put({ kind: 'conversation', name: conversation.name }, conversation)
+    }
     return reply.code(204).send()
   })
 }
@@ -143,7 +150,7 @@ const UPLOADED = /^\/photos\/[0-9a-f-]{36}\.(?:png|jpg|webp)$/
 const NEEDS_MAN = 'A technical role needs a man’s photo'
 const isFitting = (photo: string, role: string) => PORTRAITS.every((p) => p.photo !== photo || fitsRole(p, role)) && fitsRole({ isMan: createdIsMan(photo) ?? true }, role)
 
-function addRoles(app: FastifyInstance, { store, collector, config }: Deps, ownRoles: OwnRoles): void {
+function addRoles(app: FastifyInstance, { store, collector, config }: Deps, ownRoles: OwnRoles, trash: Trash): void {
   const newRole = z.object({
     name: z.string().trim().min(1, 'Please enter a name').max(40, 'The name is too long'),
     description: z.string().trim().max(500, 'The description is too long'),
@@ -188,6 +195,11 @@ function addRoles(app: FastifyInstance, { store, collector, config }: Deps, ownR
     store.saveRole(role)
     return reply.send(role)
   })
+  trash.restores<Role>('role', (role) => {
+    if (isTaken(role.name)) return `The role “${role.name}” exists already`
+    store.saveRole(role)
+    return null
+  })
   app.delete<{ Params: { id: string } }>('/api/roles/:id', (request, reply) => {
     const role = find(request.params.id)
     if (!role) return refuse(reply, 404, 'This role no longer exists')
@@ -197,6 +209,7 @@ function addRoles(app: FastifyInstance, { store, collector, config }: Deps, ownR
     const using = store.workflows().filter((w) => w.steps.some((s) => isSameRole(s.role, role.name)))
     if (using.length > 0) return refuse(reply, 409, `Still used in ${using.map((w) => `“${w.name}” of ${w.repo}`).join(', ')}`)
     store.deleteRole(role)
+    trash.put({ kind: 'role', name: role.name }, role)
     return reply.code(204).send()
   })
 }
@@ -525,19 +538,21 @@ export function buildServer(deps: Deps): FastifyInstance {
   addLiveEvents(app, [collector, ...(queue ? [queue] : []), ...(signal ? [signal] : []), ...(places ? [places] : []), ...(post ? [post] : []), ...(imports ? [imports] : []), ...(deps.replacements ? [deps.replacements] : [])])
   if (settings) addPlaces(app, settings, config.claudeDir)
   if (signal) addSignal(app, signal)
-  addConversations(app, deps)
+  const trash = createTrash(store)
+  addTrash(app, trash)
+  addConversations(app, deps, trash)
   addPeople(app, deps, photosDir)
   if (deps.closer) addSessions(app, { store, collector, closer: deps.closer })
   addYourPhoto(app, photosDir)
   if (deps.replacements) addReplacements(app, deps.replacements)
   const ownRoles = createOwnRoles({ store, config, roles: collector.rolesWithFiles })
-  addRoles(app, deps, ownRoles)
+  addRoles(app, deps, ownRoles, trash)
   if (imports && adviser) addImports(app, { store, ownRoles, roles: collector.rolesWithFiles, imports, adviser })
   addMessages(app, deps)
   addItems(app, deps)
-  if (queue) addQueue(app, { store, queue, changed: queue.changed })
-  addGroups(app, { store, states: collector.states })
-  if (workflows) addWorkflows(app, { store, helperFor: collector.helperFor, allowHelpers: ownRoles.allowHelpers })
+  if (queue) addQueue(app, { store, queue, changed: queue.changed, trash })
+  addGroups(app, { store, states: collector.states, trash })
+  if (workflows) addWorkflows(app, { store, helperFor: collector.helperFor, allowHelpers: ownRoles.allowHelpers, trash })
 
   app.get('/api/state', (_request, reply) => {
     const state: TowerState = {

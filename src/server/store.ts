@@ -11,6 +11,7 @@ import type { InboxNote } from './inbox.ts'
 import { withAdded } from './roster.ts'
 import type { AddedRow, Found, OwnedSession, Succession } from './roster.ts'
 import type { Tool } from '../shared/tools.ts'
+import type { TrashEntry } from '../shared/trash.ts'
 import type { Step, Workflow } from '../shared/workflows.ts'
 import type { RoleContent } from '../shared/imports.ts'
 import type { Group } from '../shared/groups.ts'
@@ -151,6 +152,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS limited (session TEXT PRIMARY KEY, at TEXT);
   CREATE TABLE IF NOT EXISTS passed (item TEXT, person TEXT, PRIMARY KEY (item, person));
   CREATE TABLE IF NOT EXISTS rests (item TEXT PRIMARY KEY);
+  CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, kind TEXT, name TEXT, project TEXT, at TEXT, content TEXT);
   CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, repo TEXT, name TEXT, is_default INTEGER, steps TEXT, at TEXT);
 `
 
@@ -324,6 +326,15 @@ export function openStore(file: string, config: Config) {
     readRest: (item: string): boolean => run('INSERT OR IGNORE INTO rests VALUES (?)', item),
     setReportFile: (id: string, file: string) => run('UPDATE tasks SET file = ? WHERE id = ?', file, id),
     deleteTask: (id: string) => run("UPDATE tasks SET deleted = 1 WHERE id = ? AND status IN ('draft', 'onHold', 'waiting', 'done')", id),
+    /** What was in the queue comes back as a draft: nothing starts because it was restored. */
+    undeleteTask: (id: string) => run("UPDATE tasks SET deleted = 0, status = CASE status WHEN 'waiting' THEN 'draft' ELSE status END WHERE id = ? AND deleted = 1", id),
+    /** For good. Only its id stays, so that the same draft never comes back. */
+    forgetTask: (id: string): void => { run("UPDATE tasks SET title = '', goal = '', not_included = '', done_when = '', report = NULL, request = NULL WHERE id = ? AND deleted = 1", id) },
+    /** Newest first. */
+    trash: (): (TrashEntry & { content: unknown })[] => all<Omit<TrashEntry, 'project'> & { project: string | null; content: string }>('SELECT id, kind, name, project, at, content FROM trash ORDER BY at DESC, rowid DESC')
+      .map(({ project, content, ...e }) => ({ ...e, ...(project && { project }), content: JSON.parse(content) as unknown })),
+    addTrash: (e: TrashEntry & { content: unknown }) => run('INSERT INTO trash (id, kind, name, project, at, content) VALUES (?, ?, ?, ?, ?, ?)', e.id, e.kind, e.name, e.project ?? null, e.at, JSON.stringify(e.content)),
+    dropTrash: (id: string) => run('DELETE FROM trash WHERE id = ?', id),
     ensureDefault(repo: string): void {
       for (const lead of ['yes', null]) run('UPDATE workflows SET is_default = 1 WHERE rowid = (SELECT MIN(rowid) FROM workflows WHERE repo = ?1 AND lead IS ?2) AND NOT EXISTS (SELECT 1 FROM workflows WHERE repo = ?1 AND lead IS ?2 AND is_default = 1)', repo, lead)
     },

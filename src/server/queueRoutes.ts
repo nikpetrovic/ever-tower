@@ -7,6 +7,7 @@ import type { Task } from '../shared/tasks.ts'
 import { projectsOf } from './config.ts'
 import type { Queue } from './queue.ts'
 import type { Store } from './store.ts'
+import type { Trash } from './trash.ts'
 
 const text = z.string().trim().max(10_000, 'The text is too long')
 const content = z.object({
@@ -29,7 +30,7 @@ const CHANGED = 'This task has changed in the meantime. Look at it again.'
 const refuse = (reply: FastifyReply, status: number, message: string) => reply.code(status).send({ message })
 
 /** The user's own buttons. Agents have no way in here: they only write drafts in their replies. */
-export function addQueue(app: FastifyInstance, { store, queue, changed }: { store: Store; queue: Queue; changed: () => void }): void {
+export function addQueue(app: FastifyInstance, { store, queue, changed, trash }: { store: Store; queue: Queue; changed: () => void; trash: Trash }): void {
   const find = (id: string) => store.tasks().find((t) => t.id === id)
   const problemWith = ({ repo, workflow, lead }: Pick<Task, 'repo' | 'workflow' | 'lead'>): string | null => {
     if (!projectsOf(store.config()).includes(repo)) return `EverTower knows no project called “${repo}”. Choose one.`
@@ -93,8 +94,22 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
     const task = find(request.params.id)
     if (task && isNeeded(task, store.tasks())) return refuse(reply, 409, 'Other tasks of the request need this one. Delete those first, or the whole request.')
     if (task && !store.deleteTask(task.id)) return refuse(reply, 409, 'The worker has this task at the moment. Mark it as done first.')
+    if (task) trash.put({ kind: 'task', name: task.title, project: task.repo }, [task.id])
     changed()
     return reply.code(204).send()
+  })
+  for (const kind of ['task', 'request'] as const) trash.restores<string[]>(kind, (ids) => {
+    store.transaction(() => ids.forEach(store.undeleteTask))
+    const all = store.tasks()
+    const needed = all.filter((t) => ids.includes(t.id)).flatMap((t) => t.request?.after ?? []).filter((id) => !all.some((t) => t.id === id))
+    const holder = trash.holderOf(needed)
+    if (holder !== undefined) {
+      ids.forEach(store.deleteTask)
+      return `This task needs another one that is in the trash too. Restore “${holder}” first.`
+    }
+    changed()
+    queue.look()
+    return null
   })
 
   const findRequest = (id: string) => requestsIn(store.tasks()).find((r) => r.id === id)
@@ -121,9 +136,11 @@ export function addQueue(app: FastifyInstance, { store, queue, changed }: { stor
     return finish(reply, open.map((t) => store.updateTask(onHold(t), t.status)).every(Boolean))
   })
   app.delete<{ Params: { id: string } }>('/api/requests/:id', (request, reply) => {
-    const tasks = findRequest(request.params.id)?.tasks ?? []
+    const found = findRequest(request.params.id)
+    const tasks = found?.tasks ?? []
     if (tasks.some((t) => t.status === 'working' || t.status === 'needsYou')) return refuse(reply, 409, 'A worker has one of these tasks at the moment. Mark it as done first.')
     tasks.forEach((t) => store.deleteTask(t.id))
+    if (found) trash.put({ kind: 'request', name: found.name }, tasks.map((t) => t.id))
     changed()
     queue.look()
     return reply.code(204).send()
