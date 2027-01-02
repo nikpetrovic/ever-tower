@@ -19,12 +19,12 @@
  *   {"type":"role","sessionId":"…","role":{"name":"…","print":"…","text":"…","tools":["read"]}}
  *   {"type":"helpers","sessionId":"…","helpers":[{"name":"…","print":"…","text":"…","tools":["read"]}]}
  */
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
-import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 
 /** The few parts of pi that are used here, so that the file needs nothing installed. */
 interface Context {
@@ -32,16 +32,18 @@ interface Context {
   hasUI: boolean
   isIdle: () => boolean
   model?: { provider: string; id: string }
-  ui: { notify: (text: string, kind: 'warning') => void }
+  ui: { notify: (text: string, kind: 'warning') => void; select: (title: string, options: string[]) => Promise<string | undefined> }
   sessionManager: { getSessionId: () => string; getSessionName: () => string | undefined; getEntries: () => { type: string; customType?: string; data?: unknown }[] }
 }
+interface ToolCall { toolName: string; input?: Record<string, unknown> }
+type Blocked = { block: true; reason: string } | undefined
 interface TurnEvent { systemPromptOptions: { sections?: Record<string, string> } }
 interface Pi {
   on: {
     (event: 'session_start' | 'session_shutdown', handler: (event: unknown, ctx: Context) => void): void
     (event: 'before_agent_start', handler: (event: TurnEvent) => void): void
     (event: 'message_start', handler: (event: { message?: { role?: string; content?: string | { type?: string; text?: string }[] } }) => void): void
-    (event: 'tool_call', handler: (event: { toolName: string }) => { block: true; reason: string } | undefined): void
+    (event: 'tool_call', handler: (event: ToolCall, ctx: Context) => Blocked | Promise<Blocked>): void
   }
   appendEntry: (customType: string, data: object) => void
   registerTool: (tool: {
@@ -101,12 +103,304 @@ function reportIn(output: string): { text: string; failed: string | null } {
   return { text, failed: last?.stopReason === 'stop' && text ? null : last?.errorMessage ?? 'It ended without a report.' }
 }
 
+/* ---- The guard: asks the user before an agent changes other projects, pushes or merges. It prevents mistakes: a script can still do what nobody sees here. ---- */
+
+const GUARD_VERSION = 1
+/** `projects` are the folders of all projects in EverTower. The agent may change those in `own`, and the one its session is in. */
+interface Rules { projects: string[]; own: string[] }
+/** Something a command does. The path is null when it can't be told. */
+export interface Deed { kind: 'change' | 'push' | 'merge'; path: string | null }
+
+/** Stands for a part of a word that is only known when the command runs. */
+const UNKNOWN = '\0'
+type Token = { type: 'word'; text: string } | { type: 'end' | 'open' | 'close' | 'out' | 'in' }
+
+/** The end of a `$(…)` that begins before `from`. */
+function closing(text: string, from: number): number {
+  let depth = 1
+  for (let i = from; i < text.length; i++) {
+    if (text[i] === '\\') i++
+    else if (text[i] === "'") i = Math.max(i, text.indexOf("'", i + 1))
+    else if (text[i] === '(') depth++
+    else if (text[i] === ')' && --depth === 0) return i
+  }
+  return text.length
+}
+
+/** Splits a command like a shell does. Commands inside others, as in `$(…)`, are in `inner`. */
+function tokensOf(command: string): { tokens: Token[]; inner: string[] } {
+  const tokens: Token[] = []
+  const inner: string[] = []
+  const known = new Map<string, string>()
+  const heredocs: string[] = []
+  let word: string | null = null
+  let isStart = true
+  let i = 0
+  const add = (text: string) => { word = (word ?? '') + text }
+  const endWord = () => {
+    if (word === null) return
+    const text = word
+    word = null
+    const [, name, value] = /^([A-Za-z_]\w*)=([\s\S]*)$/.exec(text) ?? []
+    if (isStart && name) known.set(name, value!)
+    else if (text !== 'export') isStart = false
+    tokens.push({ type: 'word', text })
+  }
+  const mark = (type: 'end' | 'open' | 'close' | 'out' | 'in') => {
+    endWord()
+    tokens.push({ type })
+    if (type !== 'out' && type !== 'in') isStart = true
+  }
+  const expand = () => {
+    if (command[i + 1] === '(') {
+      const end = closing(command, i + 2)
+      inner.push(command.slice(i + 2, end))
+      i = end + 1
+      return add(UNKNOWN)
+    }
+    const [all, braced, plain] = /^\$(?:\{([^}]*)\}|(\w+|[@*#?$!-]))/.exec(command.slice(i)) ?? []
+    if (!all) { i++; return add('$') }
+    i += all.length
+    const name = braced ?? plain!
+    add(known.get(name) ?? process.env[name] ?? UNKNOWN)
+  }
+  const backticks = () => {
+    const end = command.indexOf('`', i + 1)
+    inner.push(command.slice(i + 1, end < 0 ? undefined : end))
+    i = end < 0 ? command.length : end + 1
+    add(UNKNOWN)
+  }
+  const quoted = () => {
+    add('')
+    for (i++; i < command.length && command[i] !== '"';) {
+      if (command[i] === '\\') { add(command[i + 1] ?? ''); i += 2 }
+      else if (command[i] === '$') expand()
+      else if (command[i] === '`') backticks()
+      else add(command[i++]!)
+    }
+    i++
+  }
+  /** What follows is text for a program, not commands. */
+  const skipHeredocs = () => {
+    for (const mark of heredocs.splice(0)) {
+      while (i < command.length) {
+        const end = command.indexOf('\n', i)
+        const line = command.slice(i, end < 0 ? undefined : end)
+        i = end < 0 ? command.length : end + 1
+        if (line.trim() === mark) break
+      }
+    }
+  }
+  while (i < command.length) {
+    const c = command[i]!
+    const rest = command.slice(i, i + 200)
+    const heredoc = /^<<-?[ \t]*(['"]?)([\w.-]+)\1/.exec(rest)
+    if (c === '\\') { if (command[i + 1] !== '\n') add(command[i + 1] ?? ''); i += 2 }
+    else if (c === "'") { const end = command.indexOf("'", i + 1); add(command.slice(i + 1, end < 0 ? undefined : end)); i = end < 0 ? command.length : end + 1 }
+    else if (c === '"') quoted()
+    else if (c === '$') expand()
+    else if (c === '`') backticks()
+    else if (c === '#' && word === null) { const end = command.indexOf('\n', i); i = end < 0 ? command.length : end }
+    else if (c === '\n') { mark('end'); i++; skipHeredocs() }
+    else if (/\s/.test(c)) { endWord(); i++ }
+    else if (rest.startsWith('<<<')) { mark('in'); i += 3 }
+    else if (heredoc) { endWord(); heredocs.push(heredoc[2]!); i += heredoc[0].length }
+    else if (/^[<>]\(/.test(rest)) { const end = closing(command, i + 2); inner.push(command.slice(i + 2, end)); add(UNKNOWN); i = end + 1 }
+    else if (c === '<') { mark('in'); i++ }
+    else if (c === '>' || rest.startsWith('&>')) {
+      // The number before it says which output is meant.
+      if (word !== null && /^\d+$/.test(word)) word = null
+      const [arrow] = /^(?:&>>?|>>|>\||>)/.exec(rest)!
+      i += arrow.length
+      const [copy] = /^&(\d+|-)/.exec(command.slice(i, i + 20)) ?? []
+      if (copy) { endWord(); i += copy.length } else { if (command[i] === '&') i++; mark('out') }
+    }
+    else if (c === '(') { mark('open'); i++ }
+    else if (c === ')') { mark('close'); i++ }
+    else if (c === ';' || c === '&' || c === '|') { mark('end'); i++ }
+    else { add(c); i++ }
+  }
+  endWord()
+  return { tokens, inner }
+}
+
+const BEFORE_A_COMMAND = ['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', 'time', 'sudo', 'command', 'nohup', 'exec', 'env', 'xargs', 'export']
+const CHANGES_ALL = ['touch', 'mkdir', 'rmdir', 'tee', 'truncate', 'mv', 'chmod', 'chown']
+const CHANGES_LAST = ['cp', 'ln', 'install', 'rsync']
+const ONLY_READS = ['status', 'log', 'diff', 'show', 'fetch', 'ls-files', 'ls-remote', 'ls-tree', 'rev-parse', 'rev-list', 'blame', 'grep', 'cat-file', 'describe', 'shortlog', 'merge-base', 'for-each-ref', 'reflog', 'push', 'help', 'version']
+const LISTS_OR_CHANGES = ['branch', 'tag', 'remote', 'worktree', 'config', 'stash']
+const isFlag = (text: string) => text.startsWith('-') && text !== '-'
+
+/** What a command does outside of reading, as far as it can be seen. Relative paths begin at `cwd`. */
+export function deedsIn(command: string, cwd: string | null, depth = 0): Deed[] {
+  if (depth > 4) return []
+  const { tokens, inner } = tokensOf(command)
+  const deeds: Deed[] = []
+  const folders: (string | null)[] = []
+  let here = cwd
+  const placeOf = (text: string): string | null => {
+    const at = text.indexOf(UNKNOWN)
+    const sure = at < 0 ? text : text.slice(0, text.lastIndexOf('/', at) + 1)
+    if (at >= 0 && sure === '') return null
+    const full = sure === '~' || sure.startsWith('~/') ? join(homedir(), sure.slice(1)) : sure
+    if (isAbsolute(full)) return resolve(full)
+    return here === null ? null : resolve(here, full)
+  }
+  const change = (text: string) => { if (!/^\/dev\/(null|stdout|stderr|tty|fd\/\d+)$/.test(text)) deeds.push({ kind: 'change', path: placeOf(text) }) }
+
+  const git = (args: string[]) => {
+    let folder = here
+    let i = 0
+    for (; i < args.length && isFlag(args[i]!); i++) {
+      if (args[i] === '-C') folder = placeOf(args[++i] ?? '')
+      else if (args[i] === '-c') i++
+    }
+    const [sub, ...others] = args.slice(i)
+    if (!sub) return
+    if (sub === 'push') return void deeds.push({ kind: 'push', path: folder })
+    const isListing = LISTS_OR_CHANGES.includes(sub) && (/^(list|show|get-url|--get.*|--list|-l)$/.test(others[0] ?? '') || (sub !== 'stash' && others.every(isFlag) && !others.some((a) => /^-[dD]$|^--delete$/.test(a))))
+    if (ONLY_READS.includes(sub) || isListing) return
+    if (sub === 'merge' && !others.some((a) => /^--(abort|quit)$/.test(a)) && (folder === null || isMainBranch(folder))) deeds.push({ kind: 'merge', path: folder })
+    deeds.push({ kind: 'change', path: folder })
+  }
+  /** The files of `sed -i` and `perl -i`, without the script. */
+  const inPlace = (args: string[]) => {
+    if (!args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))) return
+    const files: string[] = []
+    let hasScript = false
+    for (let i = 0; i < args.length; i++) {
+      if (/^-[a-zA-Z]*[ef]$/.test(args[i]!)) { hasScript = true; i++ } else if (args[i] !== '' && !isFlag(args[i]!)) files.push(args[i]!)
+    }
+    files.slice(hasScript ? 0 : 1).forEach(change)
+  }
+  const run = (words: string[]) => {
+    let i = 0
+    while (i < words.length && (BEFORE_A_COMMAND.includes(words[i]!) || /^[A-Za-z_]\w*=/.test(words[i]!) || (i > 0 && isFlag(words[i]!)))) i++
+    const [first, ...args] = words.slice(i)
+    if (!first) return
+    const name = basename(first)
+    const plain = args.filter((a) => a !== '' && !isFlag(a))
+    if (name === 'cd' || name === 'pushd') here = plain[0] === undefined ? homedir() : plain[0] === '-' ? null : placeOf(plain[0])
+    else if (name === 'git') git(args)
+    else if (name === 'gh') {
+      const isMerge = plain.some((a, n) => a === 'pr' && plain[n + 1] === 'merge') || (plain.includes('api') && plain.some((a) => /\/pulls\/[^/]+\/merge$/.test(a)))
+      if (isMerge) deeds.push({ kind: 'merge', path: here })
+    } else if (name === 'sed' || name === 'perl') inPlace(args)
+    else if (/^(ba|z|da)?sh$/.test(name)) {
+      const at = args.findIndex((a) => /^-[a-z]*c$/.test(a))
+      if (at >= 0 && args[at + 1]) deeds.push(...deedsIn(args[at + 1]!, here, depth + 1))
+    } else if (name === 'eval') deeds.push(...deedsIn(args.join(' '), here, depth + 1))
+    else if (CHANGES_ALL.includes(name)) plain.slice(name === 'chmod' || name === 'chown' ? 1 : 0).forEach(change)
+    else if (CHANGES_LAST.includes(name)) {
+      const at = args.findIndex((a) => a === '-t' || a === '--target-directory')
+      const target = at >= 0 ? args[at + 1] : plain.length > 1 ? plain.at(-1) : undefined
+      if (target && !(name === 'rsync' && /^[\w.@-]+:/.test(target))) change(target)
+    }
+  }
+  let words: string[] = []
+  const end = () => { run(words); words = [] }
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!
+    if (token.type === 'word') words.push(token.text)
+    else if (token.type === 'out' || token.type === 'in') {
+      const next = tokens[i + 1]
+      if (next?.type !== 'word') continue
+      if (token.type === 'out') change(next.text)
+      i++
+    } else {
+      end()
+      if (token.type === 'open') folders.push(here)
+      if (token.type === 'close' && folders.length > 0) here = folders.pop()!
+    }
+  }
+  end()
+  return [...deeds, ...inner.flatMap((c) => deedsIn(c, cwd, depth + 1))]
+}
+
+function isMainBranch(folder: string): boolean {
+  try {
+    return /^(main|master|develop)$/.test(execFileSync('git', ['-C', folder, 'branch', '--show-current'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim())
+  } catch {
+    return false
+  }
+}
+/** Without links, also when it doesn't exist yet. */
+function realPath(path: string): string {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    const parent = dirname(path)
+    return parent === path ? path : join(realPath(parent), basename(path))
+  }
+}
+const isIn = (path: string, folder: string) => path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep)
+const WRITES = /write|edit|patch|create|delete|move|rename/i
+
+const NO = 'No'
+const ONCE = 'Yes, once'
+const FOR_SESSION = 'Yes, for this session'
+const WORDS: Record<Deed['kind'], string> = { change: 'change files in', push: 'push from', merge: 'merge in' }
+
+function createGuard() {
+  let rules: Rules | null = null
+  let isAsking = false
+  /** What the user has allowed until the session ends. */
+  let allowed = new Set<string>()
+  /** The folder a yes is for, or null when the agent may do this anyway. */
+  const concerns = ({ kind, path }: Deed, cwd: string): { key: string; folder: string; path: string } | null => {
+    if (path === null) return { key: `${kind} ?`, folder: 'a place that can’t be told in advance', path: '' }
+    const projects = (rules?.projects ?? []).map(realPath)
+    const ownerOf = (p: string) => projects.filter((f) => isIn(p, f)).toSorted((a, b) => b.length - a.length)[0]
+    const [real, start] = [realPath(path), realPath(cwd)]
+    const [owner, home] = [ownerOf(real), ownerOf(start) ?? start]
+    if (kind === 'change') {
+      if (owner ? owner === home || (rules?.own ?? []).map(realPath).includes(owner) : isIn(real, home)) return null
+      if (!owner && [tmpdir(), '/tmp'].map(realPath).some((t) => isIn(real, t))) return null
+    }
+    const folder = owner ?? (kind === 'change' ? dirname(real) : real)
+    return { key: `${kind} ${folder}`, folder, path: real }
+  }
+  return {
+    get isAsking() { return isAsking },
+    get rules() { return rules },
+    setRules(next: Rules | null): void { rules = next },
+    forget(): void { allowed = new Set() },
+    async check({ toolName, input = {} }: ToolCall, { cwd, hasUI, ui }: Context): Promise<{ block: true; reason: string } | undefined> {
+      const path = input.path ?? input.file_path
+      const deeds = typeof input.command === 'string' ? deedsIn(input.command, cwd)
+        : WRITES.test(toolName) && typeof path === 'string' ? [{ kind: 'change' as const, path: resolve(cwd, path.replace(/^~(?=\/|$)/, homedir())) }] : []
+      const open = new Map(deeds.flatMap((d) => {
+        const found = concerns(d, cwd)
+        return found && !allowed.has(found.key) ? [[found.key, { ...found, kind: d.kind }] as const] : []
+      }))
+      if (open.size === 0) return undefined
+      const what = [...open.values()].map((o) => `- ${WORDS[o.kind]} ${o.folder}${o.path && o.path !== o.folder ? ` (${o.path})` : ''}`).join('\n')
+      if (!hasUI) return { block: true, reason: `Blocked, because this needs the user’s yes and nobody can answer here:\n${what}\nSay in your answer what should be done.` }
+      isAsking = true
+      try {
+        const answer = await ui.select(`EverTower: the agent wants to\n${what}\n${typeof input.command === 'string' ? `\n${input.command.slice(0, 1000)}\n` : ''}\nAllow this?`, [NO, ONCE, FOR_SESSION])
+        if (answer === FOR_SESSION) for (const key of open.keys()) allowed.add(key)
+        return answer === ONCE || answer === FOR_SESSION ? undefined : { block: true, reason: `The user said no to this:\n${what}\nDon’t try it another way. Ask the user how to go on.` }
+      } finally {
+        isAsking = false
+      }
+    },
+  }
+}
+const isRules = (r: Partial<Rules> | null | undefined): r is Rules =>
+  [r?.projects, r?.own].every((l) => Array.isArray(l) && l.every((p) => typeof p === 'string' && isAbsolute(p)))
+/** The user's own add-on, which asks before deleting and installing. Whether it runs can't be seen from here, only whether it was there to be loaded. */
+const hasSafeGuard = (): boolean => {
+  const folder = join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent'), 'extensions')
+  return ['safe-guard.ts', 'safe-guard.js', 'safe-guard/index.ts'].some((f) => existsSync(join(folder, f)))
+}
+
 /** Runs one helper to its end. It remembers nothing, and can't start helpers of its own. */
-function runHelper({ text, tools }: Role, task: string, { cwd, model }: Context, signal: AbortSignal | undefined): Promise<string> {
+function runHelper({ text, tools }: Role, task: string, rules: Rules | null, { cwd, model }: Context, signal: AbortSignal | undefined): Promise<string> {
   const [command, ...first] = ownProgram()
   const args = [...first, '--mode', 'json', '-p', '--no-session', ...(model ? ['--model', `${model.provider}/${model.id}`] : []), ...(tools ? ['--tools', tools.join(',')] : []), '--append-system-prompt', text, '--', `Your task: ${task}`]
   return new Promise((done, fail) => {
-    const child = spawn(command!, args, { cwd, env: { ...process.env, EVER_TOWER_HELPER: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(command!, args, { cwd, env: { ...process.env, EVER_TOWER_HELPER: '1', EVER_TOWER_GUARD: JSON.stringify(rules) }, stdio: ['ignore', 'pipe', 'pipe'] })
     const stop = () => child.kill()
     let [output, errors] = ['', '']
     child.stdout.setEncoding('utf8').on('data', (part: string) => { output += part })
@@ -125,8 +419,15 @@ function runHelper({ text, tools }: Role, task: string, { cwd, model }: Context,
 }
 
 export default function (pi: Pi): void {
-  // A helper is part of the session that started it, and nobody of its own in EverTower.
-  if (process.env.EVER_TOWER_HELPER) return
+  const guard = createGuard()
+  let safeGuard = false
+  // A helper is part of the session that started it, and nobody of its own in EverTower. The guard counts for it too.
+  if (process.env.EVER_TOWER_HELPER) {
+    const rules = JSON.parse(process.env.EVER_TOWER_GUARD ?? 'null')
+    guard.setRules(isRules(rules) ? rules : null)
+    pi.on('tool_call', (event, ctx) => guard.check(event, ctx))
+    return
+  }
   let server: Server | null = null
   let path = ''
   const seen = new Set<string>()
@@ -177,7 +478,7 @@ export default function (pi: Pi): void {
       execute: async (_id, { name = '', task = '' }, signal, _onUpdate, ctx) => {
         const helper = helpers.find((h) => h.name === name)
         if (!helper) throw new Error(`There is no helper “${name}” in the workflow now.`)
-        const work = turn.then(() => runHelper(helper, task, ctx, signal))
+        const work = turn.then(() => runHelper(helper, task, guard.rules, ctx, signal))
         turn = work.catch(() => undefined)
         return { content: [{ type: 'text', text: await work }], details: { agent: name } }
       },
@@ -219,6 +520,8 @@ export default function (pi: Pi): void {
         busy: !ctx.isIdle(),
         tools: pi.getAllTools().map((t) => t.name),
         role: role && { name: role.name, print: role.print },
+        waiting: guard.isAsking,
+        guard: { version: GUARD_VERSION, rules: guard.rules, safeGuard },
         helpers: helpers.map((h) => h.print),
         letters: [...waiting.values()].map((l) => { l.isSeen = true; return { id: l.id, to: l.to, text: l.text } }),
       }
@@ -246,6 +549,12 @@ export default function (pi: Pi): void {
       const before = request.role?.tools ? toolsBefore ?? pi.getActiveTools() : null
       pi.appendEntry(ROLE_ENTRY, { sessionId, role: request.role, before })
       setRole(request.role)
+      return { ok: true }
+    }
+    if (request?.type === 'guard') {
+      if (request.sessionId !== ctx.sessionManager.getSessionId()) return { ok: false, error: 'other-session' }
+      if (!isRules(request.rules)) return { ok: false, error: 'invalid' }
+      guard.setRules({ projects: request.rules.projects, own: request.rules.own })
       return { ok: true }
     }
     if (request?.type === 'helpers') {
@@ -290,6 +599,10 @@ export default function (pi: Pi): void {
     // pi can go on with another session in the same process. EverTower then says again who helps there.
     if (helpers.length > 0) setHelpers([])
     isLocked = false
+    guard.forget()
+    // What is the user's own depends on who works in the session, so EverTower says it again.
+    guard.setRules(guard.rules && { ...guard.rules, own: [] })
+    safeGuard = hasSafeGuard()
     letters.clear()
     for (const l of [...waiting.values()]) l.finish({ ok: false, text: 'Not sent: the session has changed.' })
     restore(ctx)
@@ -320,11 +633,12 @@ export default function (pi: Pi): void {
   })
 
   // Other add-ons can switch their tools on again, so every call is checked too.
-  pi.on('tool_call', ({ toolName }) => (isLocked && !ALLOWED_FOR_LETTERS.includes(toolName)
+  pi.on('tool_call', (event, ctx) => limitOf(event) ?? guard.check(event, ctx))
+  const limitOf = ({ toolName }: ToolCall): Blocked => (isLocked && !ALLOWED_FOR_LETTERS.includes(toolName)
     ? { block: true, reason: `You are working on a message from a colleague, so you can only read and answer. ${toolName} is possible again when the user writes to you. Tell the user in your reply if something should be done.` }
     : role?.tools && !role.tools.includes(toolName)
     ? { block: true, reason: `The role “${role.name}” doesn’t allow the tool ${toolName}.` }
-      : undefined))
+      : undefined)
 
   pi.on('session_shutdown', stop)
 }

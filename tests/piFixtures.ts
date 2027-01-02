@@ -4,7 +4,7 @@ import type { PiSession } from '../src/server/piLink.ts'
 
 /** An open session as the add-on reports it. */
 export const open = (sessionId: string, cwd: string, o: Partial<PiSession> = {}): PiSession =>
-  ({ sessionId, cwd, name: null, busy: false, takesRoles: true, tools: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'web_search', 'fetch_content'], role: null, ...o })
+  ({ sessionId, cwd, name: null, busy: false, takesRoles: true, tools: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'web_search', 'fetch_content'], role: null, guard: { version: 1, rules: { projects: [], own: [] }, safeGuard: true }, ...o })
 
 const line = (entry: object) => JSON.stringify(entry)
 const START = '2026-01-02T10:00:00.000Z'

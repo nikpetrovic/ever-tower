@@ -108,6 +108,8 @@ describe('what agents are told', () => {
     const inPi = introductionFor({ ...testConfig.people.find((p) => p.id === 'news-worker')!, role: 'researcher', tool: 'pi' }, testConfig.people, undefined, undefined, undefined, undefined, true, false, '/tower/data/team')
     expect(inPi).not.toContain('/tower/data/team')
     expect(inPi).toContain('SAVE FOR THE TEAM:')
+    expect(inPi).toContain('push or merge')
+    expect(about('researcher')).not.toContain('push or merge')
   })
   it('doesn’t ask those who have another place for their results', () => {
     for (const role of ['worker', 'liaison', 'security auditor']) expect(about(role)).not.toContain('SAVE FOR THE TEAM:')

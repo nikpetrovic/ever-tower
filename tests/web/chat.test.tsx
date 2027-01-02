@@ -104,7 +104,7 @@ describe('a conversation you created', () => {
   it('keeps a message for someone whose role isn’t active', async () => {
     render(tower([], states.map((s) => (s.personId === 'news-liaison' ? { ...s, roleProblem: { reason: 'Not started with it.', ways: [] } } : s))))
     await open()
-    expect(main().getByText('Role not active, so Nora L News gets this later.')).toBeTruthy()
+    expect(main().getByText('Not ready, so Nora L News gets this later.')).toBeTruthy()
     await userEvent.type(main().getByRole('combobox', { name: 'Message' }), 'Hello{Enter}')
     expect(sent().waits).toEqual(['news-liaison'])
   })

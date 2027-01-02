@@ -54,7 +54,7 @@ function Everyone({ audience, receivers, people }: { audience: 'all' | 'affected
     <div className="everyone" role="status">
       <p>{`To everyone running (${receivers.length}). ${audience === 'all' ? 'Everyone has to reply.' : 'Only agents affected by it reply.'}`}</p>
       {absent.length > 0 && <p className="role">Not running: {absent.map((p) => p.name).join(', ')}</p>}
-      {blocked.length > 0 && <p className="error">Role not active, so nothing is sent to: {blocked.map((p) => p.name).join(', ')}</p>}
+      {blocked.length > 0 && <p className="error">Not ready, so nothing is sent to: {blocked.map((p) => p.name).join(', ')}</p>}
     </div>
   )
 }
@@ -65,7 +65,7 @@ function ChatHints({ draft, onDraft, chat, getsLater, unreachable, blocked, outs
     <>
       {draft.only && <p className="role" role="status">Only to {listNames(chat.members.filter((p) => draft.only!.includes(p.id)))}. <button type="button" className="quiet" onClick={() => onDraft({ ...draft, only: undefined, onlyAsker: undefined })}>Send to everyone here</button></p>}
       {unreachable.length > 0 && <p className={getsLater ? 'role' : 'error'} role="status">{listNames(unreachable)} {unreachable.length > 1 ? 'are' : 'is'} not running and {getsLater ? `${unreachable.length > 1 ? 'get' : 'gets'} this later` : 'won’t get this'}.</p>}
-      {blocked.length > 0 && <p className={getsLater ? 'role' : 'error'} role="status">Role not active, so {getsLater ? <>{listNames(blocked)} {blocked.length > 1 ? 'get' : 'gets'} this later</> : <>nothing is sent to {listNames(blocked)}</>}.</p>}
+      {blocked.length > 0 && <p className={getsLater ? 'role' : 'error'} role="status">Not ready, so {getsLater ? <>{listNames(blocked)} {blocked.length > 1 ? 'get' : 'gets'} this later</> : <>nothing is sent to {listNames(blocked)}</>}.</p>}
       {outsiders.length > 0 && <p className="error" role="status">{listNames(outsiders)} {outsiders.length > 1 ? 'aren’t' : 'isn’t'} in this conversation and won’t get this.</p>}
     </>
   )

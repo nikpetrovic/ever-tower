@@ -5,7 +5,7 @@ import type { SessionFacts } from '../../src/server/roleCheck.ts'
 
 const file = (o: Partial<AgentFile> = {}): AgentFile => ({ name: 'researcher', description: 'd', instructions: 'Find it.', tools: ['Read', 'Glob', 'WebSearch'], denied: [], path: '/p/researcher.md', ...o })
 const claude = (startedWith: string | null | undefined, o: Partial<SessionFacts> = {}): SessionFacts => ({ tool: 'claude', sessionId: 'ab-12', path: "/x/it's news", project: 'news', startedWith, ...o })
-const pi = (o: Partial<NonNullable<SessionFacts['pi']>> = {}): SessionFacts => ({ tool: 'pi', sessionId: 'p1', path: '/x/news', project: 'news', startedWith: null, pi: { takesRoles: true, tools: ['read', 'find', 'ls', 'web_search', 'bash'], role: null, ...o } })
+const pi = (o: Partial<NonNullable<SessionFacts['pi']>> = {}): SessionFacts => ({ tool: 'pi', sessionId: 'p1', path: '/x/news', project: 'news', startedWith: null, pi: { takesRoles: true, tools: ['read', 'find', 'ls', 'web_search', 'bash'], role: null, guard: { version: 1, rules: { projects: [], own: [] }, safeGuard: true }, ...o } })
 const commands = (o: ReturnType<typeof checkRole>) => o!.ways.flatMap((w) => w.steps.flatMap((s) => s.command ?? []))
 
 describe('a role in Claude Code', () => {
@@ -58,6 +58,13 @@ describe('a role in pi', () => {
   it('works when the add-on can apply it and every tool is there', () => {
     expect(checkRole('researcher', pi(), [file()])).toBeNull()
     expect(checkRole('worker', pi({ takesRoles: false }), [])).toBeNull()
+  })
+  it('needs an add-on that asks before serious things, also for a worker', () => {
+    for (const guard of [undefined, { version: 0, rules: null, safeGuard: true }]) {
+      const problem = checkRole('worker', pi({ guard }), [])
+      expect(problem!.reason).toMatch(/safety check has failed/)
+      expect(commands(problem)).toEqual([expect.stringMatching(/^cp .*pi\/ever-tower\.ts.* ~\/\.pi\/agent\/extensions\/$/)])
+    }
   })
   it('needs the current add-on', () => {
     const problem = checkRole('researcher', pi({ takesRoles: false }), [file()])

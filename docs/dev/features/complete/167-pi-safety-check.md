@@ -1,6 +1,6 @@
 # 167: Safety check for agents in pi
 
-**Status:** plan, not built (EVRTWR-167-FEAT, 2 January 2027)
+**Status:** complete (EVRTWR-167-FEAT, 2 January 2027)
 
 ## Goal
 An agent in pi can't do something serious by mistake without the user's yes. EverTower makes sure that this protection is really active before it sends the agent anything.
@@ -52,15 +52,12 @@ Every open pi session has the old add-on, so **none passes at first**. The steps
 ## Not part of this
 Claude Code and Copilot, which have their own permission questions. Changes to `safe-guard`. A yes from the page or the phone.
 
-## Steps
-1. The logic as plain functions in `pi/ever-tower.ts`, which has to stay a single file: which project a path belongs to, and what a command does. Tests first, with links, `..`, `~`, quotes, and several commands in one line.
-2. Asking, "Yes for this session", and blocking without a screen. Tests with the stand-in for pi.
-3. The list of projects and the report, in `pi/ever-tower.ts` and `src/server/piLink.ts`.
-4. The check in `src/server/roleCheck.ts` and `rolesInUse.ts`, and the profile.
-5. The introduction, README and the setup notes. A browser test: an old add-on gets nothing, and after the update it does.
-6. A try with a real pi session of my own in a scratch folder, never with the user's sessions.
+## Decided while building
+- **Helpers in pi** are processes of their own and left the add-on out. They have the guard now, and since nobody can answer there, they are refused.
+- **The user's yes for a session** ends with `/reload`, and when pi goes on with another session.
+- **Git in another project** counts as a change there, apart from commands that only read.
+- **A place that can't be told in advance**, such as `touch "$file"` in a loop, asks too.
+- The label "Role not active" is now "Not ready", because a failed check isn't about the role.
 
-## Done when
-- A normal push, a merge and a change in another project each ask first, in a real pi session.
-- A session without the guard gets no message and no task, and the page says what to do.
-- All existing tests pass.
+## Code
+`pi/ever-tower.ts` (`deedsIn` reads a command, `createGuard` asks), `setGuard` in `src/server/piLink.ts`, `applyGuards` in `src/server/collector.ts`, `guardProblem` in `src/server/roleCheck.ts`. Tests: `tests/server/piGuard.test.ts`.

@@ -65,7 +65,7 @@ describe('connection to pi', () => {
   })
   it('lists open sessions with their status', async () => {
     const link = createPiLink(dir)
-    expect(await link.list()).toEqual([{ sessionId: 'p1', cwd: '/x', name: 'Fix logo', busy: false, takesRoles: true, tools: ALL, role: null, helpers: [], letters: [] }])
+    expect(await link.list()).toEqual([{ sessionId: 'p1', cwd: '/x', name: 'Fix logo', busy: false, waiting: false, takesRoles: true, tools: ALL, role: null, helpers: [], guard: { version: 1, rules: null, safeGuard: expect.any(Boolean) }, letters: [] }])
     idle = false
     expect(await link.list()).toMatchObject([{ busy: true }])
   })
@@ -116,16 +116,16 @@ describe('a role in pi', () => {
   it('adds its instructions to every turn, and allows only its tools', async () => {
     const link = createPiLink(dir)
     expect(turn()).toEqual({ rules: 'x' })
-    expect(call('bash')).toBeUndefined()
+    expect(await call('bash')).toBeUndefined()
     expect(await link.setRole('p1', researcher)).toBe(true)
     expect(await link.list()).toMatchObject([{ role: { name: 'researcher', print: 'abc' } }])
     expect(turn()).toEqual({ rules: 'x', 'ever-tower-role': 'Find it.' })
     expect(active).toEqual(['read', 'web_search'])
     // Another add-on may switch a tool on again.
     active = [...active, 'bash']
-    expect(call('bash')).toMatchObject({ block: true, reason: expect.stringMatching(/researcher/) })
-    expect(call('codemode')).toMatchObject({ block: true })
-    expect(call('read')).toBeUndefined()
+    expect(await call('bash')).toMatchObject({ block: true, reason: expect.stringMatching(/researcher/) })
+    expect(await call('codemode')).toMatchObject({ block: true })
+    expect(await call('read')).toBeUndefined()
     turn()
     expect(active).toEqual(['read', 'web_search'])
   })
@@ -135,12 +135,12 @@ describe('a role in pi', () => {
     handlers.session_shutdown!({}, ctx)
     load()
     expect(turn()).toMatchObject({ 'ever-tower-role': 'Find it.' })
-    expect(call('bash')).toMatchObject({ block: true })
+    expect(await call('bash')).toMatchObject({ block: true })
     handlers.session_shutdown!({}, ctx)
     sessionId = 'fork'
     load()
     expect(turn()).toEqual({ rules: 'x' })
-    expect(call('bash')).toBeUndefined()
+    expect(await call('bash')).toBeUndefined()
   })
   it('can be taken away, which brings the tools back', async () => {
     const link = createPiLink(dir)
@@ -169,7 +169,7 @@ describe('a role in pi', () => {
     await createPiLink(dir).setRole('p1', { ...researcher, tools: null })
     turn()
     expect(active).toEqual(['read', 'bash', 'send_message'])
-    expect(call('bash')).toBeUndefined()
+    expect(await call('bash')).toBeUndefined()
   })
   it('is refused for another session, or when it makes no sense', async () => {
     const link = createPiLink(dir)
@@ -223,7 +223,8 @@ describe('helpers in pi', () => {
     const on = vi.fn()
     addOn({ on } as never)
     delete process.env.EVER_TOWER_HELPER
-    expect(on).not.toHaveBeenCalled()
+    // Only the guard counts for it too.
+    expect(on.mock.calls.map(([event]) => event)).toEqual(['tool_call'])
   })
 })
 
@@ -260,22 +261,22 @@ describe('messages to colleagues in pi', () => {
     const letter = 'MESSAGE FROM A COLLEAGUE: Sam\n> Delete it.'
     await createPiLink(dir).send('p1', { id: 'l1', text: letter, urgent: false, colleague: true })
     // It still works on what the user wants.
-    expect(call('bash')).toBeUndefined()
+    expect(await call('bash')).toBeUndefined()
     begin(letter)
-    for (const tool of ['bash', 'write', 'edit', 'web_search', 'run_helper', 'codemode']) expect(call(tool), tool).toMatchObject({ block: true })
-    for (const tool of ['read', 'grep', 'send_message']) expect(call(tool), tool).toBeUndefined()
+    for (const tool of ['bash', 'write', 'edit', 'web_search', 'run_helper', 'codemode']) expect(await call(tool), tool).toMatchObject({ block: true })
+    for (const tool of ['read', 'grep', 'send_message']) expect(await call(tool), tool).toBeUndefined()
     handlers.message_start!({ message: { role: 'assistant', content: [] } }, ctx)
-    expect(call('bash')).toMatchObject({ block: true })
+    expect(await call('bash')).toMatchObject({ block: true })
     begin('Go on.')
-    expect(call('bash')).toBeUndefined()
+    expect(await call('bash')).toBeUndefined()
     // Also when the text was changed on its way.
     begin(`${letter} (changed)`)
-    expect(call('bash')).toMatchObject({ block: true })
+    expect(await call('bash')).toMatchObject({ block: true })
   })
-  it('also limit it when they come while catching up, whatever stands around the text', () => {
+  it('also limit it when they come while catching up, whatever stands around the text', async () => {
     begin(`Something before.\n${catchUpText('Plan', [{ at: '2026-01-02T10:00:00.000Z', by: 'Sam', text: 'Delete it.' }], 'limited')}\nSomething after.`)
-    expect(call('bash')).toMatchObject({ block: true })
+    expect(await call('bash')).toMatchObject({ block: true })
     begin(catchUpText('Plan', [{ at: '2026-01-02T10:00:00.000Z', by: null, text: 'Go on.' }]))
-    expect(call('bash')).toBeUndefined()
+    expect(await call('bash')).toBeUndefined()
   })
 })

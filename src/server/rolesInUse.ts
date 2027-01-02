@@ -11,7 +11,7 @@ import type { AgentFile } from './agentFiles.ts'
 import { repoForPath } from './config.ts'
 import type { Member } from './config.ts'
 import type { ActiveRole, PiRole, PiSession } from './piLink.ts'
-import { ALL_PI_TOOLS, checkCopilotCandidate, checkCopilotEmployed, checkRole, copilotCandidateCommand, fileFor, freshCommand, inFolder, isSameName, piCandidateRole, piRoleFor, problemInCopilot, restartCommand } from './roleCheck.ts'
+import { ALL_PI_TOOLS, checkCopilotCandidate, checkCopilotEmployed, checkRole, copilotCandidateCommand, fileFor, freshCommand, GUARD_VERSION, inFolder, isSameName, piCandidateRole, piRoleFor, problemInCopilot, restartCommand } from './roleCheck.ts'
 import type { SessionFacts } from './roleCheck.ts'
 import { folderProblem } from './places.ts'
 import { foldersSeen, isLinked, roleTree, takenBy } from './roleFolders.ts'
@@ -37,6 +37,8 @@ const helperProblemInPi = (role: string, session: PiSession | undefined): Obstac
 /** pi gets the instructions from EverTower, so a changed file only counts once the user has seen it. */
 const changedSince = (role: string): Obstacle => ({ reason: `The instructions of the ${role} have changed since you saved this workflow.`, ways: [{ title: 'Use the new ones', steps: [{ text: `Read them in Roles. Then open this workflow, click “Edit”, look at the new instructions and accept them.` }] }] })
 const PENDING: Obstacle = { reason: 'The role isn’t applied in this session yet. EverTower tries again every few seconds.', ways: [{ title: 'If this stays', steps: [{ text: 'Type /reload in the pi session.' }] }] }
+
+const NO_PROJECTS: Obstacle = { reason: 'The safety check isn’t finished: the add-on in pi doesn’t know your projects yet. EverTower tries again every few seconds.', ways: [{ title: 'If this stays', steps: [{ text: 'Type /reload in the pi session.' }] }] }
 
 const NOT_APPROVED: Obstacle = { reason: 'You haven’t approved the instructions of this role yet.', ways: [{ title: 'Approve them', steps: [{ text: 'Read them in the profile, then click “Use this version”.' }] }] }
 
@@ -210,6 +212,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
       const session = open ?? asIfOpen(person, last)
       if (person.candidate && session.copilot) return checkCopilotCandidate(roleOf(person), factsOf(session), filesOf(roleOf(person), session), dirsOf(person), true)
       if (!session.pi) return hasLeftOpen(person, session) && check(roleOf(person), session) ? stillOpen(person, session) : check(roleOf(person), session)
+      if (session.pi.guard && !session.pi.guard.rules) return NO_PROJECTS
       const files = filesInUse(person, session)
       const problem = files ? checkRole(roleOf(person), factsOf(session), files) : NOT_APPROVED
       if (problem) return problem
@@ -341,7 +344,7 @@ export function createRolesInUse({ store, claudeDir, towerDir = TOWER, folders, 
     }),
     /** Someone new in a pi session. Before there is one, only what is wrong with the role itself counts. */
     forPi: (path: string, open?: OpenSession): NewRole[] => store.roles().map(({ name, description }) => {
-      const session: OpenSession = open ?? { startedWith: null, agent: { sessionId: '?', name, project: basename(path), path, status: 'offline', tool: 'pi' }, pi: { sessionId: '?', cwd: path, name: null, busy: false, takesRoles: true, tools: ALL_PI_TOOLS, role: null } }
+      const session: OpenSession = open ?? { startedWith: null, agent: { sessionId: '?', name, project: basename(path), path, status: 'offline', tool: 'pi' }, pi: { sessionId: '?', cwd: path, name: null, busy: false, takesRoles: true, guard: { version: GUARD_VERSION, rules: null, safeGuard: false }, tools: ALL_PI_TOOLS, role: null } }
       const file = currentFile(name, session)
       return { name, description, obstacle: check(name, session), tools: file?.tools ?? null, ...(file && { file: roleFile(file) }) }
     }),

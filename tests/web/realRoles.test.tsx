@@ -140,9 +140,9 @@ describe('someone whose role isn’t active', () => {
   const now = { people: [...testConfig.people, marina], states: [...others, working, off] }
   it('is marked everywhere, with the reason in the profile', async () => {
     show(now)
-    expect(screen.getByRole('button', { name: /^Marina R News.*Role not active/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Marina R News.*Not ready/ })).toBeTruthy()
     await click('Lanes')
-    expect(document.querySelector('[data-lane="m"]')!.textContent).toMatch(/Role not active/)
+    expect(document.querySelector('[data-lane="m"]')!.textContent).toMatch(/Not ready/)
     await click(/^Marina R News/)
     const profile = within(screen.getByRole('complementary', { name: 'Profile of Marina R News' }))
     expect(profile.getByText('The role isn’t applied yet.')).toBeTruthy()
@@ -168,7 +168,7 @@ describe('someone whose role isn’t active', () => {
   it('gets a message in a chat only later', async () => {
     show({ ...now, conversations: [...towerState().conversations, { id: 'c1', name: 'Two', members: ['m', 'news-worker'], updates: 'none' }] })
     await click(/^Two/)
-    expect(screen.getByText('Role not active, so Marina R News gets this later.')).toBeTruthy()
+    expect(screen.getByText('Not ready, so Marina R News gets this later.')).toBeTruthy()
     await userEvent.type(screen.getByRole('combobox', { name: 'Message' }), 'Hi{Enter}')
     expect((posted()[0]![1] as { to: { personId: string }[] }).to.map((t) => t.personId)).toEqual(['news-worker'])
     expect((posted()[0]![1] as { waits: string[] }).waits).toEqual(['m'])

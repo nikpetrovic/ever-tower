@@ -28,7 +28,7 @@ const call = (method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, 
 const roles = async () => (await call('GET', '/api/state')).json<TowerState>().roles
 const role = async (name: string) => (await roles()).find((r) => r.name === name)
 const inUse = () => createRolesInUse({ store, claudeDir: config.claudeDir, folders: roleFolders(config.claudeDir, own()) })
-const session = (startedWith: string | null, tool?: 'pi'): OpenSession => ({ startedWith, agent: { sessionId: 'abc', name: 's', project: 'x', path: root, status: 'idle', ...(tool && { tool }) }, ...(tool && { pi: { sessionId: 'abc', cwd: root, name: null, busy: false, takesRoles: true, tools: ['read', 'grep', 'find', 'ls', 'bash'], role: null } as OpenSession['pi'] }) } as OpenSession)
+const session = (startedWith: string | null, tool?: 'pi'): OpenSession => ({ startedWith, agent: { sessionId: 'abc', name: 's', project: 'x', path: root, status: 'idle', ...(tool && { tool }) }, ...(tool && { pi: { sessionId: 'abc', cwd: root, name: null, busy: false, takesRoles: true, tools: ['read', 'grep', 'find', 'ls', 'bash'], role: null, guard: { version: 1, rules: { projects: [], own: [] }, safeGuard: true } } as OpenSession['pi'] }) } as OpenSession)
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'own-roles-')))

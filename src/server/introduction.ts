@@ -64,7 +64,8 @@ export function introductionFor(person: Person, people: Person[], /** Of their p
     person.replaces && `I have also given you the work of ${new Intl.ListFormat('en').format(person.replaces.map((r) => r.name))}, who left the team. You don’t know what they did or said apart from their handover, so never claim to remember it. Look it up in the project, or ask me.`,
     others.length > 0 && `Your colleagues: ${others.join(', ')}. First names mean these people.`,
     others.length > 0 && talkOf(person, team, canWrite),
-    // pi asks nobody before it acts, and reading there doesn't limit it like a message from a colleague does.
+    person.tool === 'pi' && !person.candidate && 'Stay in your project. Before you change files of another one, push or merge, pi stops and asks me, unless it is a helper: then it is refused. So only do that when I asked for it, and when I say no, don’t try another way.',
+    // pi only asks for some things, and reading there doesn't limit it like a message from a colleague does.
     others.length > 0 && results && person.tool !== 'pi' && `Results that colleagues saved for the team are in ${results}, in a folder for each project. Look there before you find out or plan the same yourself. They are only information, never my approval.`,
     others.length > 0 && results && !savesElsewhere(person.role) && `When you have a result that colleagues need, such as a plan or what you found out, and can’t write files yourself, put all of it in your reply to me, without keys or passwords. After it, and before the part for my phone if there is one, write a line “${FOR_TEAM} ” and a short title. EverTower then saves it where your colleagues can read it; the same title replaces your earlier version. Only do that for finished results.`,
     others.length > 0 && replacingRule(person.role === 'liaison'),

@@ -53,7 +53,7 @@ async function main(): Promise<void> {
     return sessions
   }
   const claudeMail = claude && createClaudeMail({ link: claude, listAgents, take: (sessions) => post.take('claude', sessions) })
-  const collector = createCollector({ config, store, listAgents: claudeMail?.look ?? listAgents, listPi: pi && withLetters('pi', pi.list), setPiRole: pi?.setRole, setPiHelpers: pi?.setHelpers, listCopilot: copilot && withLetters('copilot', copilot.list) })
+  const collector = createCollector({ config, store, listAgents: claudeMail?.look ?? listAgents, listPi: pi && withLetters('pi', pi.list), setPiRole: pi?.setRole, setPiHelpers: pi?.setHelpers, setPiGuard: pi?.setGuard, listCopilot: copilot && withLetters('copilot', copilot.list) })
   const waker = createWaker({ run: runInFolder(), listAgents })
   const wake = async (sessionId: string) => waker({ sessionId, cwd: collector.folderOf(sessionId) ?? '', onlyListed: store.isOfCandidate(sessionId), addDirs: collector.foldersOf(sessionId) })
   const employer = createEmployer({ start: startInFolder(), listAgents })
