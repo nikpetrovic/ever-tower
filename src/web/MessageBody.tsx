@@ -14,8 +14,6 @@ export interface Shown { isWhole: boolean; isRead: boolean }
 interface Props {
   item: Item
   actions?: ReactNode
-  /** The whole text at once. */
-  startsOpen?: boolean
   /** Ready-made answers. Nobody should say yes to something they haven't seen, so they get to know whether the message is whole, and was read. */
   answers?: (shown: Shown) => ReactNode
 }
@@ -30,8 +28,8 @@ export function MessageBody(props: Props) {
 
 const Saved = ({ item: { saved } }: { item: Item }) => saved ? <p className="passed">Saved for the team in <code>{saved}</code></p> : null
 
-function Body({ item, actions, startsOpen = false, answers, card }: Props & { card?: ReactNode }) {
-  const [open, setOpen] = useState(startsOpen)
+function Body({ item, actions, answers, card }: Props & { card?: ReactNode }) {
+  const [open, setOpen] = useState(false)
   const short = shortText(item)
   const parts = partsOf(item)
   const isWhole = open || short === null || parts?.hasMore === false
