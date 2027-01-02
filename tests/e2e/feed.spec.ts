@@ -291,7 +291,7 @@ test('saves a result for the whole team', async ({ page }) => {
   await page.goto(`http://localhost:${port}`)
   const message = page.locator('main article').filter({ hasText: 'Use the official pages' }).first()
   await expect(message).toContainText('Saved for the team in', { timeout: 10_000 })
-  expect(await message.locator('.passed').textContent()).toContain(join('team', 'ever-news', 'sports-sources-nora.md'))
+  expect(await message.locator('.passed').textContent()).toMatch(/team.ever-news.sports-sources-nora-[0-9a-f]{8}\.md/)
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, 'result-saved.png') })
 })
 

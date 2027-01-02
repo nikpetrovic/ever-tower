@@ -15,7 +15,11 @@ import * as fx from '../fixtures.ts'
 let dir: string, store: Store, joiner: ReturnType<typeof createJoiner>
 const say = (id: string, text: string, minute = 0) => parseLine(fx.closing(text, { sessionId: 'sw', cwd: '/x/ever-news', at: `2026-01-02T10:0${minute}:00.000Z`, id })).events.forEach((e) => joiner.apply(e))
 const items = () => { joiner.flush(); return joiner.items() }
-const look = () => createResults({ store, dir, onChange: joiner.outgoingChanged }).look(items())
+const make = () => createResults({ store, dir, items, onChange: joiner.outgoingChanged })
+const look = () => make().look(items())
+/** The name ends with a few signs that stand for the author. */
+const names = () => files().map((f) => f.replace(/-[0-9a-f]{8}\.md$/, ''))
+const first = () => read(files()[0]!)
 const files = () => (existsSync(join(dir, 'ever-news')) ? readdirSync(join(dir, 'ever-news')) : [])
 const read = (name: string) => readFileSync(join(dir, 'ever-news', name), 'utf8')
 
@@ -34,25 +38,25 @@ describe('a result for the team', () => {
   it('becomes a file that says whose it is and that it is only information', () => {
     say('c1', 'Use A.\n\nSAVE FOR THE TEAM: Sports: sources/../x')
     look()
-    expect(files()).toEqual(['sports-sources-x-sam.md'])
-    const text = read('sports-sources-x-sam.md')
+    expect(names()).toEqual(['sports-sources-x-sam'])
+    const text = first()
     expect(text).toContain('Sam W News')
     expect(text).toContain('only information')
     expect(text).toContain('Use A.')
     expect(statSync(join(dir, 'ever-news', files()[0]!)).mode & 0o777).toBe(0o600)
-    expect(items().find((i) => i.id === 'c1')!.saved).toBe(join(dir, 'ever-news', 'sports-sources-x-sam.md'))
+    expect(items().find((i) => i.id === 'c1')!.saved).toBe(join(dir, 'ever-news', files()[0]!))
   })
   it('replaces the earlier version, also when both are found at once', () => {
     say('c1', 'Use A.\n\nSAVE FOR THE TEAM: Sources')
     say('c2', 'Use B.\n\nSAVE FOR THE TEAM: Sources', 1)
     look()
-    expect(files()).toEqual(['sources-sam.md'])
-    expect(read('sources-sam.md')).toContain('Use B.')
+    expect(names()).toEqual(['sources-sam'])
+    expect(first()).toContain('Use B.')
   })
   it('stays away when the user has deleted the file', () => {
     say('c1', 'Use A.\n\nSAVE FOR THE TEAM: Sources')
     look()
-    rmSync(join(dir, 'ever-news', 'sources-sam.md'))
+    rmSync(join(dir, 'ever-news', files()[0]!))
     look()
     expect(files()).toEqual([])
   })
@@ -60,12 +64,36 @@ describe('a result for the team', () => {
     const key = `sk-${'a1B2'.repeat(10)}`
     say('c1', `The key is ${key}.\n\nSAVE FOR THE TEAM: Sources`)
     look()
-    expect(read('sources-sam.md')).not.toContain(key)
+    expect(first()).not.toContain(key)
+  })
+  it('has no keys in its title and name either, also not the start of one', () => {
+    const key = `sk-${'a1B2'.repeat(10)}`
+    say('c1', `Text.\n\nSAVE FOR THE TEAM: ${'Long '.repeat(20)}${key}`)
+    look()
+    expect(first()).not.toContain('sk-a1B2')
+    expect(files()[0]!.toLowerCase()).not.toContain('a1b2')
+  })
+  it('never replaces the result of someone else with the same first name', () => {
+    store.saveAdded({ id: 'sam2', path: '/x/ever-news', agent: 'researcher', tool: 'claude', repo: 'ever-news', role: 'researcher', name: 'Sam R News', photo: '/faces/sam.jpg', sessions: [] })
+    say('c1', 'Use A.\n\nSAVE FOR THE TEAM: Sources')
+    look()
+    make().look([{ ...items().find((i) => i.id === 'c1')!, id: 'c2', from: { type: 'person', personId: 'sam2' }, text: 'Use B.\n\nSAVE FOR THE TEAM: Sources' }])
+    expect(files()).toHaveLength(2)
+  })
+  it('waits while messages between agents are paused', () => {
+    store.setMailPaused(true)
+    say('c1', 'Use A.\n\nSAVE FOR THE TEAM: Sources')
+    const results = make()
+    results.look(items())
+    expect(files()).toEqual([])
+    store.setMailPaused(false)
+    results.look([])
+    expect(names()).toEqual(['sources-sam'])
   })
   it('isn’t taken from a candidate', () => {
     store.saveAdded({ id: 'clara', path: '/x/ever-news', agent: 'researcher', tool: 'claude', repo: 'ever-news', role: 'researcher', name: 'Clara R News', photo: '/faces/clara.jpg', sessions: [] })
     store.setCandidate('clara', 'cs', null)
-    createResults({ store, dir, onChange: () => {} }).look([{ ...items()[0]!, id: 'x', kind: 'closing', from: { type: 'person', personId: 'clara' }, text: 'Mine.\n\nSAVE FOR THE TEAM: Sources', at: '2026-01-02T10:00:00.000Z' } as never])
+    make().look([{ ...items()[0]!, id: 'x', kind: 'closing', from: { type: 'person', personId: 'clara' }, text: 'Mine.\n\nSAVE FOR THE TEAM: Sources', at: '2026-01-02T10:00:00.000Z' } as never])
     expect(files()).toEqual([])
   })
 })
@@ -75,6 +103,11 @@ describe('what agents are told', () => {
     expect(about('researcher')).toContain('/tower/data/team')
     expect(about('researcher')).toContain('SAVE FOR THE TEAM:')
     expect(about('worker')).toContain('/tower/data/team')
+  })
+  it('doesn’t send agents in pi there, because pi asks nobody before it acts', () => {
+    const inPi = introductionFor({ ...testConfig.people.find((p) => p.id === 'news-worker')!, role: 'researcher', tool: 'pi' }, testConfig.people, undefined, undefined, undefined, undefined, true, false, '/tower/data/team')
+    expect(inPi).not.toContain('/tower/data/team')
+    expect(inPi).toContain('SAVE FOR THE TEAM:')
   })
   it('doesn’t ask those who have another place for their results', () => {
     for (const role of ['worker', 'liaison', 'security auditor']) expect(about(role)).not.toContain('SAVE FOR THE TEAM:')

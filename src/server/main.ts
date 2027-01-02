@@ -71,8 +71,8 @@ async function main(): Promise<void> {
   collector.subscribe((event) => { if (event.type === 'items') queue.look(event.items); else if (event.type === 'states') queue.look() })
   // A message can wait for someone to be open again, also where no agent can write messages itself.
   collector.subscribe((event) => { if (event.type === 'states') post.look() })
-  const results = createResults({ store, dir: resultsDir, onChange: collector.outgoingChanged })
-  collector.subscribe((event) => { if (event.type === 'items') results.look(event.items) })
+  const results = createResults({ store, dir: resultsDir, items: collector.items, onChange: collector.outgoingChanged })
+  collector.subscribe((event) => { if (event.type === 'items') results.look(event.items); else if (event.type === 'states') results.look([]) })
   const suggester = createSuggester({ ask: runQuietly(), piModelOf: config.pi ? createPiModels(config.pi.dir) : () => null })
   const signal = createSignal({ cli: createSignalCli(), store, items: collector.items, states: collector.states, send: outbox.send })
   collector.subscribe((event) => { if (event.type === 'items') signal.itemsChanged(event.items) })
